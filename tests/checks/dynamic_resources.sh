@@ -65,6 +65,7 @@ Cases:
   bamsort_floor     an index larger than the allocation floors at 1 GB
   retry_by_exit     a retry doubles time after exit 140, memory after 137, both otherwise
   retry_via_task    attemptMemory/attemptTime, the modules' form, read attempt and trace from the task
+  retry_grow_on_timeout  attemptMemory(..., true) also doubles memory after exit 140 (METACELL2)
   as_strings        "8 GB" and "131m" read back as bytes and milliseconds
   prior_time        a GeneExt re-mapping's limit is the earlier pass's time x prior_factor
   star_elapsed      STAR's run time is read from Log.final.out, also across New Year
@@ -373,6 +374,18 @@ def viaTask = [
 ]
 def wantViaTask = ["2048 MB", "2048 MB", "4096 MB", "240m", "480m", "240m"]
 check("retry_via_task", viaTask == wantViaTask, viaTask.join(", ") + " (want " + wantViaTask.join(", ") + ")")
+
+// growOnTimeout (METACELL2): a wall-time kill doubles memory too, since a forked worker
+// lost to the OOM killer leaves the parent waiting until exit 140 instead of exit 137.
+def onTimeout = [
+    BcaResources.attemptMemory([attempt: 1], "4 GB", true),
+    BcaResources.attemptMemory([attempt: 2, previousTrace: prevTrace(140, 4, 240)], "4 GB", true),
+    BcaResources.attemptMemory([attempt: 2, previousTrace: prevTrace(137, 4, 240)], "4 GB", true),
+    BcaResources.attemptMemory([attempt: 2, previousTrace: prevTrace(140, 4, 240)], "4 GB"),
+]
+def wantOnTimeout = ["4096 MB", "8192 MB", "8192 MB", "4096 MB"]
+check("retry_grow_on_timeout", onTimeout == wantOnTimeout,
+      onTimeout.join(", ") + " (want " + wantOnTimeout.join(", ") + ")")
 
 // The strings this class writes read back as the values it meant.
 def asStrings = [BcaResources.asBytes("8 GB"), BcaResources.asBytes("512 MB"), BcaResources.asBytes("1024"),

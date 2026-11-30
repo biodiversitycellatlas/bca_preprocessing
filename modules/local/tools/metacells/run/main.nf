@@ -5,8 +5,10 @@ process METACELL2 {
     // A sample with too few cells is not an error: run_metacells.py writes a 'skipped'
     // summary and exits 0, so the task is cached like any other. Only real failures
     // land here, and those drop the sample from the report rather than end the run.
+    // Transient exit codes are retried on the first attempt only: past maxRetries a
+    // 'retry' stops the whole run instead of leaving this sample out.
     errorStrategy {
-        if (task.exitStatus in ((130..145) + 104 + 175 + 255)) {
+        if (task.exitStatus in ((130..145) + 104 + 175 + 255) && task.attempt == 1) {
             return 'retry'
         }
         log.warn "No metacells for ${meta.id} (${meta.mapping_method}): Metacell2 failed with exit status " +
@@ -16,17 +18,18 @@ process METACELL2 {
     }
     maxRetries 1
 
-    // Metacell2 splits its work by the processor count, and the grouping can depend on
-    // how it was split: the count is fixed rather than escalated, so a retry or a rerun
-    // on another node gives the assignment a selection was made against.
-    cpus 4
-    time { BcaResources.attemptTime(task, '4h') }
+    cpus 2
+    time { BcaResources.attemptTime(task, '1h') }
 
     // Memory tracks the cell-called h5ad. Of the raw (or full) h5ad only obs, var and the
     // called rows of the denoised layer are read, before the metacells are computed, so it
     // raises the floor (resident_factor in the entry) rather than adding to the input.
+    // --memory_gb lets Metacell2 run fewer piles at once to fit it (run_metacells.py); with
+    // one pile at a time nothing forks, and a shortage fails fast with exit 137. With
+    // several, the OOM killer can take a forked pile worker and the parent waits until the
+    // wall time runs out (exit 140), so a wall-time retry doubles memory too (growOnTimeout).
     memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(
-        params.dynamic_memory?.METACELL2, [cells_h5ad], 1, 36, ambient_h5ad)) }
+        params.dynamic_memory?.METACELL2, [cells_h5ad], 1, 36, ambient_h5ad), true) }
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
@@ -49,6 +52,7 @@ process METACELL2 {
     def max_excl_arg = params.mc2_max_excluded_genes_fraction != null
         ? "--max_excluded_genes_fraction ${params.mc2_max_excluded_genes_fraction}" : ""
     def removed_arg  = params.perform_doublet_filtering ? "--doublets_removed" : ""
+    def memory_arg   = task.memory ? "--memory_gb ${task.memory.toGiga()}" : ""
     """
     export METACELLS_PROCESSORS_COUNT=${task.cpus}
     export NUMBA_CACHE_DIR=\$PWD/.numba_cache
@@ -70,6 +74,7 @@ process METACELL2 {
         --min_cells ${params.mc2_min_cells} \\
         ${removed_arg} \\
         --cpus ${task.cpus} \\
+        ${memory_arg} \\
         --compression ${params.h5ad_compression ?: 'gzip'} \\
         --versions_yml versions.yml \\
         --process_name "${task.process}"
