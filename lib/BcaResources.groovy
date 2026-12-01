@@ -447,22 +447,17 @@ class BcaResources {
      * wall-time kill. Attempt 1, or a previous trace without a request, gets
      * `first x attempt`, the plain ladder.
      *
-     * @param previous      `task.previousTrace` (null on attempt 1).
-     * @param attempt       task.attempt.
-     * @param first         The attempt-1 request, such as "8 GB".
-     * @param growOnTimeout Also double after a wall-time kill, for a process that stalls
-     *                      rather than dies when short of memory (see attemptMemory()).
+     * @param previous `task.previousTrace` (null on attempt 1).
+     * @param attempt  task.attempt.
+     * @param first    The attempt-1 request, such as "8 GB".
      */
-    static String retryMemory(Object previous, int attempt, String first, boolean growOnTimeout = false) {
+    static String retryMemory(Object previous, int attempt, String first) {
         long prev = asBytes(traceField(previous, 'memory'))
         if (attempt <= 1 || prev <= 0L) {
             long bytes = asBytes(first) * Math.max(1, attempt)
             return "${bytes.intdiv(1024L * 1024L)} MB".toString()
         }
-        Object exit = traceField(previous, 'exit')
-        boolean timedOut = exit instanceof Number && ((exit as int) in TIME_EXIT_CODES)
-        boolean grow = retryGrows(previous, 'memory') || (growOnTimeout && timedOut)
-        long bytes = grow ? prev * 2L : prev
+        long bytes = retryGrows(previous, 'memory') ? prev * 2L : prev
         return "${bytes.intdiv(1024L * 1024L)} MB".toString()
     }
 
@@ -490,15 +485,10 @@ class BcaResources {
      * where `first` is the attempt-1 request ("2 GB", or scaledMemory(..., 1, ...)).
      * Retries follow retryMemory(): doubled after exit 137 or an unrecognised failure,
      * kept after a wall-time kill.
-     *
-     * `growOnTimeout` doubles it after a wall-time kill as well. Pass true for a process
-     * whose memory shortage shows up as a hang rather than exit 137: Metacell2 forks
-     * workers, the cgroup OOM killer takes one, and the parent waits for its result until
-     * the wall time runs out (exit 140). Keeping the memory would only repeat the hang.
      */
-    static String attemptMemory(Object task, String first, boolean growOnTimeout = false) {
+    static String attemptMemory(Object task, String first) {
         int attempt = Math.max(1, (task?.attempt ?: 1) as int)
-        return retryMemory(attempt > 1 ? task.previousTrace : null, attempt, first, growOnTimeout)
+        return retryMemory(attempt > 1 ? task.previousTrace : null, attempt, first)
     }
 
     /** The time directive's counterpart of attemptMemory(), with `first` such as "30m" or "4h". */

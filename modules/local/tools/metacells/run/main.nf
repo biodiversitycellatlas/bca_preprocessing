@@ -18,18 +18,18 @@ process METACELL2 {
     }
     maxRetries 1
 
+    // Piles are computed one at a time (run_metacells.py), so a large or pooled input
+    // takes longer than a single sample: 2 h, doubled after a wall-time kill.
     cpus 2
-    time { BcaResources.attemptTime(task, '1h') }
+    time { BcaResources.attemptTime(task, '2h') }
 
     // Memory tracks the cell-called h5ad. Of the raw (or full) h5ad only obs, var and the
     // called rows of the denoised layer are read, before the metacells are computed, so it
     // raises the floor (resident_factor in the entry) rather than adding to the input.
-    // --memory_gb lets Metacell2 run fewer piles at once to fit it (run_metacells.py); with
-    // one pile at a time nothing forks, and a shortage fails fast with exit 137. With
-    // several, the OOM killer can take a forked pile worker and the parent waits until the
-    // wall time runs out (exit 140), so a wall-time retry doubles memory too (growOnTimeout).
+    // No pile worker is forked, so a shortage fails at once with exit 137 and the retry
+    // doubles memory, instead of a killed worker stalling the task until the wall time.
     memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(
-        params.dynamic_memory?.METACELL2, [cells_h5ad], 1, 36, ambient_h5ad), true) }
+        params.dynamic_memory?.METACELL2, [cells_h5ad], 1, 36, ambient_h5ad)) }
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
@@ -52,7 +52,6 @@ process METACELL2 {
     def max_excl_arg = params.mc2_max_excluded_genes_fraction != null
         ? "--max_excluded_genes_fraction ${params.mc2_max_excluded_genes_fraction}" : ""
     def removed_arg  = params.perform_doublet_filtering ? "--doublets_removed" : ""
-    def memory_arg   = task.memory ? "--memory_gb ${task.memory.toGiga()}" : ""
     """
     export METACELLS_PROCESSORS_COUNT=${task.cpus}
     export NUMBA_CACHE_DIR=\$PWD/.numba_cache
@@ -74,7 +73,6 @@ process METACELL2 {
         --min_cells ${params.mc2_min_cells} \\
         ${removed_arg} \\
         --cpus ${task.cpus} \\
-        ${memory_arg} \\
         --compression ${params.h5ad_compression ?: 'gzip'} \\
         --versions_yml versions.yml \\
         --process_name "${task.process}"

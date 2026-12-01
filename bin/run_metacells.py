@@ -66,10 +66,6 @@ CS_OBS_COLS = [qcs.ALPHA_COL, "is_empty", "celltype"]
 # Below this many metacells a UMAP has fewer points than neighbours to place them by
 MIN_METACELLS_FOR_UMAP = 15
 
-# Share of --memory_gb offered to Metacell2's parallel-pile guess; the rest covers what
-# its estimate leaves out (the input AnnData and its float copy, Python itself)
-MEMORY_BUDGET = 0.8
-
 
 class TooFewCells(Exception):
     pass
@@ -218,19 +214,19 @@ def run_mc2(adata, info, args):
     lateral = _patterns(args.lateral_gene_patterns)
     mc.pl.mark_lateral_genes(clean, lateral_gene_names=[], lateral_gene_patterns=lateral)
 
-    if hasattr(mc.pl, "guess_max_parallel_piles"):
-        # Metacell2 sizes this from the whole machine's RAM (psutil), not the job's
-        # allocation: on a large shared node it forks a worker per pile up to the processor
-        # count, the cgroup OOM killer takes one, and multiprocessing's Pool.map waits for
-        # its result until the wall time runs out. Given the allocation, it computes fewer
-        # piles at a time instead -- slower, never a hang. The grouping does not change.
-        guess = {"target_metacell_size": args.target_metacell_size}
-        if args.memory_gb:
-            guess["max_gbs"] = args.memory_gb * MEMORY_BUDGET
-        piles = mc.pl.guess_max_parallel_piles(clean, **guess)
-        mc.pl.set_max_parallel_piles(piles)
-        logger.info(f"Computing at most {piles} pile(s) at a time"
-                    + (f" within {guess['max_gbs']:.1f} GB" if "max_gbs" in guess else ""))
+    # One pile at a time, in this process. With more, Metacell2 forks a multiprocessing
+    # Pool of pile workers; when the cgroup OOM killer takes one, Pool.map waits for its
+    # result until the wall time runs out (exit 140), and no memory retry can fix that.
+    # guess_max_parallel_piles cannot size it safely: it budgets the parent at nnz x 65
+    # bytes, not what this script holds (the input AnnData, its float copy, full, clean),
+    # and fills whatever it is given with more piles (cragig01, 72k cells: 3 piles in
+    # 8 GB, 9 in 16 GB, both OOM-killed and stalled). In-process, a shortage is a plain
+    # exit 137, which the retry answers with double the memory. The C++ kernels still
+    # use METACELLS_PROCESSORS_COUNT threads, and the grouping does not change.
+    # collect_metacells() below still forks per metacell, after the piles are freed.
+    if hasattr(mc.pl, "set_max_parallel_piles"):
+        mc.pl.set_max_parallel_piles(1)
+        logger.info("Computing piles one at a time (no forked workers)")
 
     mc.pl.divide_and_conquer_pipeline(
         clean, target_metacell_size=args.target_metacell_size, random_seed=args.random_seed
@@ -375,9 +371,6 @@ def main():
     parser.add_argument("--metacell_obs_col", default=None,
                         help="Take the assignment from this obs column instead of running Metacell2")
     parser.add_argument("--cpus", type=int, default=1)
-    parser.add_argument("--memory_gb", type=float, default=None,
-                        help="The task's memory allocation; caps how many piles Metacell2 computes at "
-                             "once (default: Metacell2 sizes it from the whole machine's RAM)")
     parser.add_argument("--compression", default="gzip")
     parser.add_argument("--versions_yml", default=None)
     parser.add_argument("--process_name", default="METACELL2")

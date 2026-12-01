@@ -590,6 +590,27 @@ assert "report.expected_cells" \
         __import__('generate_filtering_report')))" \
     "id=n pairs parsed (id may hold '='), unlisted sample null"
 
+# A METACELL2 input without a summary (its task failed and was ignored) is listed as
+# failed, with the reason and a pool's members, instead of missing from the report.
+# The tool logs a warning per failed id to stdout, so logging is off here.
+assert "report.failed_listed" \
+    "((lambda g: (lambda att: (lambda s: (lambda p: (
+        att == {'S1_starsolo': ('starsolo', []), 'G_starsolo': ('starsolo', ['A_starsolo', 'B_starsolo'])}
+        and [x['sample']['id'] for x in s] == ['G_starsolo', 'S1_starsolo']
+        and s[1]['sample']['status'] == 'ok'
+        and s[0]['sample']['status'] == 'failed' and s[0]['sample']['reason'] == g.FAILED_REASON
+        and [m['id'] for m in s[0]['sample']['members']] == ['A_starsolo', 'B_starsolo']
+        and [x['status'] for x in p['samples']] == ['failed', 'ok']
+        and g.add_failed([], g.parse_attempted([])) == [],
+        str([(x['id'], x['status']) for x in p['samples']])))(
+            g.build_payload(s, {}, {}, {}, {})))(
+            (__import__('logging').disable(__import__('logging').CRITICAL),
+             g.add_failed([{'schema': g.SUMMARY_SCHEMA, 'sample': {'id': 'S1_starsolo', 'status': 'ok'},
+                            'metacells': [], 'genes': None}], att))[1]))(
+            g.parse_attempted(['S1_starsolo=starsolo:', 'G_starsolo=starsolo:A_starsolo,B_starsolo'])))(
+        __import__('generate_filtering_report')))" \
+    "a failed input listed as 'failed' with its reason and members; none attempted, none added"
+
 # --------------------------------------------------------------------------
 # The selection: from the page's own script when possible
 #

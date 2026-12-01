@@ -27,6 +27,8 @@ process GENERATE_FILTERING_REPORT {
     path(logo)
     val(expected_cells)
     val(thresholds)
+    // id=mapping_method:member1,member2 for every METACELL2 input; one without a summary failed
+    val(attempted)
 
     output:
     path "filtering_report.html", emit: html
@@ -56,6 +58,7 @@ process GENERATE_FILTERING_REPORT {
         --antisense_metrics ${antisense_metrics} \\
         --cellreads_stats ${cellreads_args} \\
         --expected_cells ${expected_cells.join(' ')} \\
+        --attempted ${attempted.join(' ')} \\
         ${threshold_args} \\
         --pfam_presets '${thresholds.pfam_presets ?: ''}' \\
         --version "${workflow.manifest.version}" \\

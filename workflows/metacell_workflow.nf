@@ -179,7 +179,14 @@ workflow metacell_workflow {
                 .filter { meta, _summary -> meta.expected_cells != null }
                 .map { meta, _summary -> "${meta.id}=${meta.expected_cells}".toString() }
                 .collect(sort: true).ifEmpty([]),
-            thresholds
+            thresholds,
+            // Everything METACELL2 was given, so a sample whose task failed (and was
+            // ignored) is listed in the report as failed instead of missing from it
+            ch_mc_input
+                .map { meta, _cells, _ambient ->
+                    "${meta.id}=${meta.mapping_method}:${(meta.members ?: []).join(',')}".toString()
+                }
+                .collect(sort: true).ifEmpty([])
         )
 
         def ch_versions = MC_GENE_TABLE.out.versions.mix(
