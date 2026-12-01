@@ -195,6 +195,13 @@ def resolver(genes, aliases):
     return resolve
 
 
+def gtf_id_examples(genes, aliases, n=3):
+    """A few gene ids and transcript/protein ids of the GTF, to show next to unmatched keys."""
+    examples = list(genes)[:n]
+    examples += [a for a in list(aliases)[:n] if a not in examples]
+    return examples
+
+
 def _header_columns(line):
     """A header line's column names; eggNOG-mapper writes its first one as '#query'."""
     return [c.strip().lstrip("#") for c in line.rstrip("\r\n").split("\t")]
@@ -423,10 +430,24 @@ def main():
                 f"{ann_stats['annotation_name_conflicts']} rows named their gene differently from an earlier "
                 "row; the first name was kept"
             )
+        ann_stats["gtf_id_examples"] = gtf_examples = gtf_id_examples(genes, aliases)
+        if ann_stats["annotation_rows"] and not ann_stats["annotation_rows_resolved"]:
+            # Nothing to filter on: every gene would show up without domains, and the report
+            # could only hide its PFAM panel, so stop instead of producing that quietly
+            raise SystemExit(
+                f"None of the {ann_stats['annotation_rows']} ids of the domain annotation {args.annotation} "
+                f"(e.g. {', '.join(ann_stats['unresolved_examples'])}) is a gene, transcript or protein id "
+                f"of {args.gtf} (e.g. {', '.join(gtf_examples)}), not even without a version or "
+                "TransDecoder suffix. The annotation was probably made for another gene set than ref_gtf: "
+                "use one keyed on this GTF's genes, transcripts or proteins"
+                + (", or set pfam_annotation_id_col to the column holding them." if fmt in ("table", "emapper") else ".")
+            )
         if rate < 0.5:
             warnings.append(
                 f"Only {rate:.1%} of the domain annotation's rows matched a gene, transcript or protein id "
-                f"of the GTF (e.g. {ann_stats['unresolved_examples']}). Check annotation_id_col."
+                f"of the GTF (annotation: {', '.join(ann_stats['unresolved_examples'])}; "
+                f"GTF: {', '.join(gtf_examples)})."
+                + (" Check pfam_annotation_id_col." if fmt in ("table", "emapper") else "")
             )
 
     for w in warnings:

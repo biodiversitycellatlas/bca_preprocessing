@@ -273,6 +273,19 @@ else
     record PASS "gene_table.missing_column" "a 'table' read without the id column fails, naming it"
 fi
 
+# An annotation made for another gene set matches no id at all: that fails, naming ids of
+# both, instead of a report whose PFAM panel just says no annotation was given
+printf 'Acrmil_XM_029323402.2\t\tLipase_3/\nAcrmil_XM_029323403.2\tKLHL20\tBTB/BACK/TLD/\n' > "$WORKDIR/annot_other_geneset.tsv"
+if run_logged "$BCA_TEST_LOGDIR/metacell_filtering_gene_table_nomatch.log" "$PYTHON" "$GENE_TABLE_TOOL" \
+        --gtf "$FIX/genes.gtf" --annotation "$WORKDIR/annot_other_geneset.tsv" \
+        --output "$WORKDIR/gene_table_nomatch.tsv" --stats "$WORKDIR/gene_table_nomatch.json" \
+    || ! grep -q "None of the 2 ids of the domain annotation .*Acrmil_XM_029323402.2.* of .*genes.gtf (e.g. GENE001" \
+            "$BCA_TEST_LOGDIR/metacell_filtering_gene_table_nomatch.log"; then
+    record FAIL "gene_table.no_match" "an annotation matching no GTF id did not fail with ids of both"
+else
+    record PASS "gene_table.no_match" "an annotation matching no GTF id fails, naming ids of the annotation and the GTF"
+fi
+
 # alevin-fry's ids are the GTF id cut at its first '-'; a name-only axis matches by name
 assert "match_genes" \
     "((lambda r: (list(r[0]) == [0, 1, 4, -1] and r[1]['gene_id'] == 1 and r[1]['gene_name'] == 1
@@ -451,7 +464,19 @@ step "report.run" report "$PYTHON" "$REPORT_TOOL" \
     --cellreads_stats "S1_starsolo=$FIX/S1_starsolo_CellReads.stats" \
     --max_mito_pct 20 --max_doublet_pct 50 --min_gene_umis 2 \
     --pfam_presets '^Ribosomal;^PF00125' --version test \
+    --gene_table_stats "$WORKDIR/gene_table_stats.json" \
     --logo "$PROJECT_ROOT/assets/bca_logo.svg" --output "$REPORT"
+
+# The gene table's statistics travel with the report, so it can say why a sample has no domains
+assert "report_annotation" \
+    "((lambda a: (a is not None and a['annotation'] == 'pfam.tsv' and a['annotation_rows'] == 4
+                  and a['annotation_rows_resolved'] == 3 and a['unresolved_examples'] == ['UNKNOWN_KEY']
+                  and a['gtf_id_examples'][0] == F.GENE_IDS[0],
+                  f'annotation {a}'))(json.loads(__import__('re').search(
+        r'<script id=\"report-data\" type=\"application/json\">(.*?)</script>',
+        open(A[0], encoding='utf-8').read(), __import__('re').S).group(1))['annotation']))" \
+    "the payload carries the annotation's file name, row counts and example ids" \
+    "$REPORT"
 
 assert "report_escape" \
     "((lambda html: (lambda blocks: (

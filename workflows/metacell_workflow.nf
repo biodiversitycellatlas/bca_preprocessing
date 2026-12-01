@@ -151,6 +151,12 @@ workflow metacell_workflow {
             params.pfam_annotation ? file(params.pfam_annotation, checkIfExists: true) : []
         )
 
+        // The gene table's warnings (e.g. a domain annotation that only partly matches the
+        // GTF) are otherwise only in its .command.log
+        MC_GENE_TABLE.out.stats.subscribe { stats ->
+            (new groovy.json.JsonSlurper().parse(stats).warnings ?: []).each { w -> log.warn("MC_GENE_TABLE: ${w}") }
+        }
+
         METACELL2(ch_mc_input, MC_GENE_TABLE.out.gene_table)
 
         // Sorted, so the collected inputs hash the same on every -resume
@@ -186,7 +192,9 @@ workflow metacell_workflow {
                 .map { meta, _cells, _ambient ->
                     "${meta.id}=${meta.mapping_method}:${(meta.members ?: []).join(',')}".toString()
                 }
-                .collect(sort: true).ifEmpty([])
+                .collect(sort: true).ifEmpty([]),
+            // How the domain annotation matched the GTF, so the report can say why it has no domains
+            MC_GENE_TABLE.out.stats
         )
 
         def ch_versions = MC_GENE_TABLE.out.versions.mix(

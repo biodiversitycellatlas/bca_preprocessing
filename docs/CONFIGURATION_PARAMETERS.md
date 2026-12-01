@@ -565,8 +565,14 @@ themselves, with Pfam's gathering cut-offs, and every protein is listed. eggNOG-
 appear. Ortholog tables (`.hits`, `.orthologs`, `.seed_orthologs`, `diamond_bbh`),
 SignalP/TMHMM output and name-only lists carry no domains, so they cannot be used here.
 
-`gene_table_stats.json` in `<outdir>/metacells/gene_table/` records the detected format
-and how many rows resolved to a gene. A warning is logged when fewer than half resolve.
+The annotation must be made for the same gene set as `ref_gtf`: two annotations of one
+species (e.g. NCBI RefSeq transcripts `XM_029323402.2` and a lab's gene models
+`Amillepora16769-RA`) number their genes independently, and no id of one is an id of
+the other. When none of the annotation's rows resolve, `MC_GENE_TABLE` stops the run,
+naming example ids of the annotation and of the GTF. When fewer than half resolve, the
+run continues with a warning in the Nextflow log. `gene_table_stats.json` in
+`<outdir>/metacells/gene_table/` records the detected format and how many rows resolved
+to a gene, and the report's Genes tab says why a sample has no domains to filter on.
 
 
 ## External Pipeline Variables

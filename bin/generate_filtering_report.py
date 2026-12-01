@@ -456,8 +456,28 @@ def expression_block(expression, keep):
             "max": [r[1] for r in rows], "q": [r[2] for r in rows]}
 
 
+ANNOTATION_STAT_KEYS = ["annotation", "annotation_format", "annotation_rows", "annotation_rows_resolved",
+                        "unresolved_examples", "gtf_id_examples", "n_genes_with_domains", "n_domains"]
+
+
+def load_annotation_stats(path):
+    """
+    How pfam_annotation matched the GTF, from build_gene_table.py's stats; None when no
+    stats are given or no annotation was. The report uses it to tell a missing
+    annotation apart from one whose ids matched no gene.
+    """
+    if not path:
+        return None
+    with open(path, encoding="utf-8") as fh:
+        stats = json.load(fh)
+    if not stats.get("annotation"):
+        return None
+    stats["annotation"] = os.path.basename(stats["annotation"])
+    return {k: stats.get(k) for k in ANNOTATION_STAT_KEYS}
+
+
 def build_payload(summaries, mt_files, antisense_files, defaults, run_info, expected_cells=None,
-                  cellreads_files=None):
+                  cellreads_files=None, annotation=None):
     universes, domains, per_sample = build_universes(summaries)
     expected_cells = expected_cells or {}
     cellreads_files = cellreads_files or {}
@@ -495,6 +515,7 @@ def build_payload(summaries, mt_files, antisense_files, defaults, run_info, expe
         "run": run_info,
         "defaults": defaults,
         "domains": domains,
+        "annotation": annotation,
         "universes": universes,
         "samples": samples,
     }
@@ -555,6 +576,8 @@ def main():
     parser.add_argument("--attempted", nargs="*", default=[],
                         help="Every METACELL2 input as id=mapping_method:member1,member2 (members for a "
                              "pooled group only); one without a summary is listed as failed")
+    parser.add_argument("--gene_table_stats", default=None,
+                        help="build_gene_table.py's gene_table_stats.json: how pfam_annotation matched the GTF")
     parser.add_argument("--max_mito_pct", type=float, default=None, help="Initial mito %% threshold")
     parser.add_argument("--max_doublet_pct", type=float, default=None, help="Initial doublet %% threshold")
     parser.add_argument("--max_alpha_hat", type=float, default=None, help="Initial ambient-fraction threshold")
@@ -590,6 +613,7 @@ def main():
         defaults, run_info,
         parse_expected_cells(args.expected_cells),
         parse_pairs(args.cellreads_stats, "--cellreads_stats"),
+        load_annotation_stats(args.gene_table_stats),
     )
 
     with open(args.template, encoding="utf-8") as fh:

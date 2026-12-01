@@ -21,14 +21,12 @@ process GENERATE_FILTERING_REPORT {
     path(antisense_metrics)
     val(cellreads_ids)
     path(cellreads_stats, stageAs: 'cellreads*/*')
-    // Not under its own name, which is the output's: writing the report would follow
-    // the staged symlink and overwrite bin/filtering_report.html
     path(template, stageAs: 'filtering_report_template.html')
     path(logo)
     val(expected_cells)
     val(thresholds)
-    // id=mapping_method:member1,member2 for every METACELL2 input; one without a summary failed
     val(attempted)
+    path(gene_table_stats)
 
     output:
     path "filtering_report.html", emit: html
@@ -59,6 +57,7 @@ process GENERATE_FILTERING_REPORT {
         --cellreads_stats ${cellreads_args} \\
         --expected_cells ${expected_cells.join(' ')} \\
         --attempted ${attempted.join(' ')} \\
+        --gene_table_stats ${gene_table_stats} \\
         ${threshold_args} \\
         --pfam_presets '${thresholds.pfam_presets ?: ''}' \\
         --version "${workflow.manifest.version}" \\
