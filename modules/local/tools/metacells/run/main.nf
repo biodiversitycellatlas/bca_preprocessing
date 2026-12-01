@@ -5,18 +5,21 @@ process METACELL2 {
     // A sample with too few cells is not an error: run_metacells.py writes a 'skipped'
     // summary and exits 0, so the task is cached like any other. Only real failures
     // land here, and those drop the sample from the report rather than end the run.
-    // Transient exit codes are retried on the first attempt only: past maxRetries a
-    // 'retry' stops the whole run instead of leaving this sample out.
+    // Transient exit codes (a memory or wall-time kill above all) are retried up to
+    // maxRetries, each memory kill doubling the request, so an input the size-based
+    // estimate undershoots still gets two doublings before it is left out. The guard must
+    // match maxRetries: past it a 'retry' stops the whole run instead of leaving this
+    // sample out.
     errorStrategy {
-        if (task.exitStatus in ((130..145) + 104 + 175 + 255) && task.attempt == 1) {
+        if (task.exitStatus in ((130..145) + 104 + 175 + 255) && task.attempt <= 2) {
             return 'retry'
         }
         log.warn "No metacells for ${meta.id} (${meta.mapping_method}): Metacell2 failed with exit status " +
-            "${task.exitStatus} (see .command.log in the task work directory). The sample is left out of " +
-            "the filtering report."
+            "${task.exitStatus} on attempt ${task.attempt} (see .command.log in the task work directory). " +
+            "The sample is left out of the filtering report."
         return 'ignore'
     }
-    maxRetries 1
+    maxRetries 2
 
     // Piles are computed one at a time (run_metacells.py), so a large or pooled input
     // takes longer than a single sample: 2 h, doubled after a wall-time kill.

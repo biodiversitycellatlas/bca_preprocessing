@@ -43,9 +43,11 @@ Metacell2, for metacells computed elsewhere and for the tests.
 """
 
 import argparse
+import gc
 import logging
 import os
 import sys
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -69,6 +71,29 @@ MIN_METACELLS_FOR_UMAP = 15
 
 class TooFewCells(Exception):
     pass
+
+
+def log_memory(stage):
+    """
+    Current and peak resident memory after ``stage``, so a task the OOM killer stops
+    shows in .command.log how far it got and what it held there.
+    """
+    current = None
+    try:
+        with open("/proc/self/status") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    current = int(line.split()[1]) / 1024 ** 2  # kB -> GB
+                    break
+    except OSError:
+        pass
+    try:
+        import resource
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024 ** 2  # kB on Linux
+    except (ImportError, OSError):
+        peak = None
+    fmt = lambda v: "?" if v is None else f"{v:.1f} GB"
+    logger.info(f"Memory after {stage}: {fmt(current)} resident, {fmt(peak)} peak")
 
 
 # --------------------------------------------------------------------------
@@ -167,14 +192,21 @@ def run_mc2(adata, info, args):
     import anndata as ad
     import metacells as mc
 
+    # Raised once per pile and gene by metacells' own code (np.reciprocal with 'where'
+    # and no 'out'); harmless, and it buries the progress lines in .command.log
+    warnings.filterwarnings("ignore", message="'where' used without 'out'", category=UserWarning)
+
     if hasattr(mc.ut, "set_processors_count"):
         mc.ut.set_processors_count(args.cpus)
 
-    X = qcs.as_csr(adata.X).astype(np.float32)
+    # Shared with adata.X when that is float32 already: one copy of the matrix fewer
+    # held through the piles. Metacell2 only reads X; rounding below copies first.
+    X = qcs.as_csr(adata.X).astype(np.float32, copy=False)
     if X.nnz and not np.array_equal(X.data, np.rint(X.data)):
         # alevin-fry's EM splits UMIs into fractions; Metacell2 downsamples whole UMIs.
         # Rounded for the grouping only -- every number reported is on the original.
         logger.info("Counts are fractional; rounding them for Metacell2's grouping only")
+        X = X.copy()
         X.data = np.rint(X.data)
         X.eliminate_zeros()
 
@@ -203,6 +235,12 @@ def run_mc2(adata, info, args):
 
     clean = mc.pl.extract_clean_data(full, name=f"{args.sample_id}.clean")
     n_clean = 0 if clean is None else clean.n_obs
+    # clean is a copy; full (and the derived data Metacell2 cached on it) is not needed
+    # past its excluded-gene count, so it does not sit in memory through the piles
+    n_excluded_genes = int(np.asarray(full.var["excluded_gene"]).sum()) if "excluded_gene" in full.var else None
+    del full, X
+    gc.collect()
+    log_memory(f"clean data extracted ({n_clean} cells x {0 if clean is None else clean.n_vars} genes)")
     min_cells = max(2 * args.target_metacell_size, args.min_cells)
     if n_clean < min_cells:
         raise TooFewCells(
@@ -231,7 +269,9 @@ def run_mc2(adata, info, args):
     mc.pl.divide_and_conquer_pipeline(
         clean, target_metacell_size=args.target_metacell_size, random_seed=args.random_seed
     )
+    log_memory("piles computed")
     metacells = mc.pl.collect_metacells(clean, name=f"{args.sample_id}.metacells", random_seed=args.random_seed)
+    log_memory(f"{metacells.n_obs} metacells collected")
 
     index = clean.obs["metacell"].to_numpy().astype(np.int64)
     names = np.asarray(metacells.obs_names, dtype=object)
@@ -260,7 +300,7 @@ def run_mc2(adata, info, args):
         "n_clean_cells": int(n_clean),
         "n_excluded_cells": int(adata.n_obs - n_clean),
         "n_outlier_cells": int((index < 0).sum()),
-        "n_excluded_genes": int(np.asarray(full.var["excluded_gene"]).sum()) if "excluded_gene" in full.var else None,
+        "n_excluded_genes": n_excluded_genes,
         "metacells_version": package_version("metacells"),
     }
     return groups.to_numpy(), umap, stats
@@ -400,10 +440,13 @@ def main():
     adata.var_names = pd.Index(np.asarray(adata.var_names, dtype=object))
     adata.var_names_make_unique()
     adata.X = qcs.as_csr(adata.X)
-    logger.info(f"Read {adata.n_obs} called cells x {adata.n_vars} genes from {args.cells_h5ad}")
+    logger.info(f"Read {adata.n_obs} called cells x {adata.n_vars} genes from {args.cells_h5ad} "
+                f"({adata.X.nnz} non-zero, {adata.X.dtype})")
+    log_memory("reading the cells")
 
     if args.ambient_h5ad:
         lift_ambient(adata, args.ambient_h5ad)
+        log_memory("lifting the CellSweep annotations")
 
     info, how = qcs.gene_info(adata.var_names, qcs.load_gene_table(args.gene_table))
     logger.info(
@@ -439,6 +482,11 @@ def main():
                 raise TooFewCells(f"only {adata.n_obs} cells were called, fewer than min_cells = {args.min_cells}")
             groups, umap, stats = run_mc2(adata, info, args)
             params.update(stats)
+            # Metacell2 may have frozen the arrays it shared with adata.X (read-only
+            # numpy); a writable copy, now the piles are freed, keeps scipy's in-place
+            # index sorting below from failing on them
+            if not all(a.flags.writeable for a in (adata.X.data, adata.X.indices, adata.X.indptr)):
+                adata.X = adata.X.copy()
     except TooFewCells as exc:
         reason = str(exc)
         logger.warning(f"No metacells for {args.sample_id}: {reason}")
@@ -458,6 +506,7 @@ def main():
         raise RuntimeError("The fingerprint changed while annotating the cells; refusing to write a summary "
                            "a selection could not be applied against")
 
+    log_memory("the QC summary")
     compression = None if args.compression.lower() in ("", "none", "null") else args.compression
     adata.write_h5ad(f"{args.prefix}_mc2_cells.h5ad", compression=compression)
     metacell_object(adata, summary["metacells"], groups).write_h5ad(
