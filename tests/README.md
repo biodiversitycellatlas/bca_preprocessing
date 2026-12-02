@@ -349,9 +349,15 @@ genome index and STAR's own working memory, a pinned `params.star_limitBAMsortRA
 used verbatim, and the two degenerate cases — no allocation to derive from, and an
 index too large for the allocation to hold.
 
+The cases measure ~2.3 GB of input files written under
+`tests/.logs/<timestamp>/dynamic_resources/`. They are deleted when the check ends,
+pass or fail; `Spec.groovy`, `results.tsv` and `stderr.log` stay. Pass `--keep-fixtures`
+to keep them.
+
 ```bash
 bash tests/run_tests.sh dynamic_resources
 bash tests/run_tests.sh dynamic_resources -- --java /path/to/java --jar /path/to/nextflow-one.jar
+bash tests/run_tests.sh dynamic_resources -- --keep-fixtures
 ```
 
 Groovy comes from the Nextflow fat jar that Nextflow caches under

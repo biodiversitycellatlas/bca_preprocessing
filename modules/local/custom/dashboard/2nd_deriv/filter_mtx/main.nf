@@ -7,8 +7,8 @@ process FILTER_MATRICES {
 
     // Memory tracks the raw matrix, which is loaded in full: for STARsolo only the analysed
     // matrix in raw/ is measured, not the others next to it; alevin-fry's directory holds
-    // just its one. Coefficients live in params.dynamic_memory; without an entry the request
-    // is process_single_mem2's 10 GB.
+    // just its one. Coefficients live in params.dynamic_memory; without an entry the request is
+    // 10 GB.
     cpus   1
     time   { BcaResources.attemptTime(task, '30m') }
     memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(

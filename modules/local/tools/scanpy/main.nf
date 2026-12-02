@@ -4,9 +4,8 @@ process MTX_TO_H5AD {
 
     // Memory tracks the size of the matrix being read -- both of them, where CellSweep's
     // denoised counts are merged in. Coefficients live in params.dynamic_memory; without an
-    // entry the request is process_single_mem2's 10 GB. Deliberately no resource label,
-    // since a withLabel setting would take precedence over these: cpus and time are
-    // process_single_mem2's.
+    // entry the request is 10 GB. Deliberately no resource label, since a withLabel setting
+    // would take precedence over these.
     cpus   1
     time   { BcaResources.attemptTime(task, '30m') }
     memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(

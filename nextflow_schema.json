@@ -829,11 +829,6 @@
                 "hook_url": {
                     "description": "Incoming hook URL of a messaging service (Slack or Microsoft Teams) to post the run summary to.",
                     "type": "string"
-                },
-                "gpu_cluster_options": {
-                    "type": "string",
-                    "description": "Cluster options added with -profile gpu.",
-                    "hidden": true
                 }
             }
         },

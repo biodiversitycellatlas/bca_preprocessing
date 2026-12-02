@@ -3,8 +3,7 @@ process COLLAPSE_ALEVIN_USA {
     tag "${meta.id} | ${meta.datatype} | ${usa_counts}"
 
     // Memory tracks the USA matrix, which is loaded in full; the directory holds only that one.
-    // Coefficients live in params.dynamic_memory; without an entry the request is
-    // process_single_mem2's 10 GB.
+    // Coefficients live in params.dynamic_memory; without an entry the request is 10 GB.
     cpus   1
     time   { BcaResources.attemptTime(task, '30m') }
     memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(

@@ -3,7 +3,7 @@ process GENERATE_FILTERING_REPORT {
 
     // Memory tracks the summaries and the per-barcode CellReads.stats it parses, which
     // grow with the number of runs. Coefficients live in params.dynamic_memory; without
-    // an entry the request is process_single_mem2's 10 GB.
+    // an entry the request is 10 GB.
     cpus   1
     time   { BcaResources.attemptTime(task, '30m') }
     memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(

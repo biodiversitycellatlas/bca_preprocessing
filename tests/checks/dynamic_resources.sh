@@ -20,6 +20,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/common.sh"
 
 JAVA_BIN="${BCA_JAVA:-}"
 JAR="${BCA_NEXTFLOW_JAR:-}"
+KEEP_FIXTURES=false
 
 usage() {
     cat <<EOF
@@ -34,6 +35,9 @@ Options:
   --jar PATH      Nextflow fat jar providing Groovy and the config parser
                   (default: \$BCA_NEXTFLOW_JAR, else the newest under
                   \$NXF_HOME/framework/*/nextflow-*-one.jar).
+  --keep-fixtures Keep the ~2.3 GB of input files the cases measure, in
+                  tests/.logs/<timestamp>/dynamic_resources/. By default they
+                  are deleted when the check ends, pass or fail.
   -h, --help      Show this message.
 
 Cases:
@@ -82,6 +86,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --java) JAVA_BIN="${2:?--java needs a value}"; shift 2 ;;
         --jar)  JAR="${2:?--jar needs a value}"; shift 2 ;;
+        --keep-fixtures) KEEP_FIXTURES=true; shift ;;
         -h|--help) usage; exit 0 ;;
         *) log_error "unknown argument: $1"; usage >&2; exit 2 ;;
     esac
@@ -106,6 +111,15 @@ if [[ -z "$JAR" || ! -f "$JAR" ]]; then
 fi
 
 WORKDIR="$BCA_TEST_LOGDIR/dynamic_resources"
+# The inputs below take ~2.3 GB, and every run gets its own log directory, so left
+# behind they fill the disk within a few runs. They are deleted on any exit (pass,
+# fail or interrupt); Spec.groovy, results.tsv and stderr.log stay for inspection.
+FIXTURES=(small_input big_reference kraken_db solo_out fastqs star_logs)
+remove_fixtures() {
+    local d
+    for d in "${FIXTURES[@]}"; do rm -rf "${WORKDIR:?}/$d"; done
+}
+[[ "$KEEP_FIXTURES" == true ]] || trap remove_fixtures EXIT
 mkdir -p "$WORKDIR/small_input" "$WORKDIR/big_reference" "$WORKDIR/kraken_db/library"
 # 256 MB of input, 2 GB of resident reference.
 head -c 268435456 /dev/zero >"$WORKDIR/small_input/data.mtx" 2>/dev/null || true

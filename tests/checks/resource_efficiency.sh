@@ -354,7 +354,7 @@ for label in mod.RESOURCE_LABELS:
 
 # The behaviour-only labels must NOT be mistaken for tiers -- they carry no
 # cpus/memory/time, and retuning them would emit meaningless withLabel blocks.
-leaked = [label for label in ("error_ignore", "error_optional", "error_retry", "process_gpu")
+leaked = [label for label in ("error_optional", "error_retry")
           if label in mod.RESOURCE_LABELS]
 
 if missing:
@@ -364,7 +364,7 @@ elif leaked:
 else:
     summary = ", ".join(
         f"{label}={int(tiers[label].memory / 1024 ** 3)}GB"
-        for label in ("process_low", "process_medium", "process_high_memory")
+        for label in ("process_low", "process_medium", "process_high")
         if label in tiers and tiers[label].memory)
     print(f"PASS\t{len(mod.RESOURCE_LABELS)} tiers parsed ({summary})")
 PYEOF

@@ -4,8 +4,7 @@ process MAPPING_STATS {
     // plot_umidist_cellgenecount.R reads every STARsolo run's raw matrix in turn and keeps
     // only its counted barcodes, so memory tracks the largest one: the analysed matrix of
     // each raw/ is measured, not the others next to it nor the rest of the staged files.
-    // Coefficients live in params.dynamic_memory; without an entry the request is
-    // process_single_mem2's 10 GB.
+    // Coefficients live in params.dynamic_memory; without an entry the request is 10 GB.
     cpus   1
     time   { BcaResources.attemptTime(task, '30m') }
     memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(

@@ -500,7 +500,6 @@ would leave GeneExt with nothing to read.
 | `perform_cellsweep`    | Optional          | Boolean flag to remove ambient RNA with CellSweep, on the unfiltered matrices. Default is `true`. |
 | `ambient_rna_remover`  | Deprecated        | Has no effect: replaced by `perform_cellsweep`, as CellSweep is the only ambient RNA method left. A run that sets it warns at startup. |
 | `h5ad_compression`     | Optional          | HDF5 compression for the objects in `<outdir>/anndata/`: `"gzip"` (default), `"lzf"` or `"none"`. Compression dominates `MTX_TO_H5AD`'s runtime on a raw matrix; `"lzf"` writes several times faster for roughly 15% more disk, but is only readable through h5py — fine for scanpy, not for R-side readers. |
-| `gpu_cluster_options`  | Optional          | Scheduler flags used to request a GPU, applied only when running with `-profile gpu`. Defaults to the SLURM syntax `--partition=gpu --gres=gpu:1g.10gb:1`; set to `null` on schedulers that take no such flags, or override with your site's equivalent. |
 
 
 ## Metacells and the filtering report
