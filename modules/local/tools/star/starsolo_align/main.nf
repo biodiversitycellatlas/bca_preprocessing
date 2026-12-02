@@ -62,7 +62,7 @@ process STARSOLO_ALIGN {
 
     script:
     // Retrieve settings from custom parameters if set, otherwise from conf/seqtech_parameters.config.
-    def seqtech = params.seqtech_parameters[params.protocol]
+    def seqtech = params.seqtech_parameters[meta.protocol]
 
     def star_soloTypestring    = setting(seqtech, 'star_soloTypestring')
     def star_soloCBmatchWLtype = setting(seqtech, 'star_soloCBmatchWLtype')
@@ -80,12 +80,18 @@ process STARSOLO_ALIGN {
     // star_soloTypestring is set. A split-barcode layout (CB_UMI_Complex) cannot use the
     // 1MM_multi* whitelist matching of CB_UMI_Simple, so it switches to the layout's
     // matching, unless star_soloCBmatchWLtype is set.
-    def use_seqspec_layout     = seqspec_layout && !star_soloTypestring
+    def use_seqspec_layout     = meta.protocol == 'seqspec' && seqspec_layout && !star_soloTypestring
     def keep_cbmatch           = params.star_soloCBmatchWLtype != null || !"${star_soloCBmatchWLtype}".startsWith('1MM_multi')
 
     // The protocol's extra arguments, then the custom ones: a custom option replaces the
     // protocol's option of the same name, the others are kept (lib/StarSettings.groovy)
     def star_extraargs         = StarSettings.mergeArgs(seqtech.star_extraargs, params.star_extraargs)
+
+    // Options of the extra arguments replace the read layout's own of the same name (e.g.
+    // --soloBarcodeReadLength of a seqspec layout), as STAR refuses an option given twice.
+    // The options the pipeline writes into the command line itself cannot be repeated there:
+    // PIPELINE_INITIALISATION stops such a run (StarSettings.templateConflicts).
+    def extra_options          = StarSettings.options(star_extraargs).join(' ')
 
     // star_soloStrand, or by default Reverse for a sample read from an Ultima CRAM and Forward otherwise
     def star_soloStrand        = StarSettings.strand(params.star_soloStrand, params.cram_type, meta.input_format)
@@ -183,6 +189,8 @@ process STARSOLO_ALIGN {
             SOLO_CB_MATCH="\${SEQSPEC_STAR_CBMATCH}"
         fi
     fi
+    # The layout without the options star_extraargs sets again (bin/drop_star_options.sh)
+    SOLO_TYPE_STRING="\$(drop_star_options.sh "\${SOLO_TYPE_STRING}" ${extra_options})"
     echo "SOLO_TYPE_STRING: \${SOLO_TYPE_STRING}"
     echo "soloCBmatchWLtype (effective): \${SOLO_CB_MATCH}"
 

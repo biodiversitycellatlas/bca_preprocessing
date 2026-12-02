@@ -12,7 +12,7 @@ process MAPPING_STATS {
         params.dynamic_memory?.MAPPING_STATS,
         [dests, files instanceof List ? files : [files]].transpose()
             .findAll { dest, _f -> dest.toString().endsWith('/raw') }
-            .collect { _dest, f -> BcaResources.filesIn(f, [star_raw_matrix, 'barcodes.tsv', 'features.tsv']) }
+            .collect { _dest, f -> BcaResources.filesIn(f, star_raw_matrix.toString().tokenize() + ['barcodes.tsv', 'features.tsv']) }
             .max { run -> BcaResources.totalBytes(run) } ?: [],
         1, 10)) }
 
@@ -24,7 +24,7 @@ process MAPPING_STATS {
     input:
     // Each staged file with the path it has under the outdir, in the same order
     tuple val(dests), path(files, stageAs: "staged_inputs/?/*")
-    val star_raw_matrix   // the analysed matrix in STARsolo's raw/ (StarsoloMatrix.rawFileName)
+    val star_raw_matrix   // the analysed matrices in STARsolo's raw/, space-separated, one per protocol (StarsoloMatrix.rawFileNames)
 
     output:
     path("mapping_stats.tsv"),  emit: stats

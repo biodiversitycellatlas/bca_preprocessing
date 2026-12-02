@@ -1,0 +1,3 @@
+sample,protocol,fastq_cDNA,fastq_BC_UMI,expected_cells
+spis_10x,10xv3,../../10x/test_data/spis_10x_R2.fastq.gz,../../10x/test_data/spis_10x_R1.fastq.gz,30
+spis_seqspec,seqspec,../../10x/test_data/spis_10x_R2.fastq.gz,../../10x/test_data/spis_10x_R1.fastq.gz,30

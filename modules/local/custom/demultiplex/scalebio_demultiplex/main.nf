@@ -17,7 +17,7 @@ process SCALEBIO_DEMUX {
         'community.wave.seqera.io/library/python_pigz_samtools_cutadapt:e7f9428a0e93ecbf' }"
 
     input:
-    // library: [id, ultima, samples: [[id, rt, pcr], ...]]; chunk: '<library>_<lane>', unique over
+    // library: [id, protocol, ultima, samples: [[id, rt, pcr], ...]]; chunk: '<library>_<lane>', unique over
     // the run. For Ultima CRAMs the CRAM takes the cDNA slot and the other reads are empty.
     tuple val(library), val(chunk), path(fastq_cDNA, stageAs: 'in/cdna/*'), path(fastq_BC, stageAs: 'in/bc/*'), path(fastq_I1, stageAs: 'in/i1/*'), path(fastq_I2, stageAs: 'in/i2/*')
     path(barcodes)
@@ -28,7 +28,7 @@ process SCALEBIO_DEMUX {
     path "versions.yml", emit: versions
 
     script:
-    def cfg            = params.seqtech_parameters[params.protocol]
+    def cfg            = params.seqtech_parameters[library.protocol]
     def max_mismatches = params.scalebio_max_mismatches != null ? params.scalebio_max_mismatches : cfg.scalebio_max_mismatches
     def unassigned_arg = params.scalebio_write_unassigned ? '--write-unassigned' : ''
     def input_args

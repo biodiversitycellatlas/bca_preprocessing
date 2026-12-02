@@ -134,7 +134,7 @@ def cases = [
     ['clean', 'BD standard, nothing set', [protocol: 'bd_rhapsody_v1'], [], []],
     ['clean', 'MARS-seq standard',        [protocol: 'marsseq_v1'], [], []],
     ['clean', 'blank strings are unset',  [protocol: 'parse_biosciences_WT', splitpipe_installation: '  ', rhapsody_installation: ''], [], []],
-    // Left to the error in preprocessing_workflow
+    // Left to the protocol checks (lib/Protocols.groovy)
     ['clean', 'unknown protocol',         [protocol: 'dropseq', run_method: ext], [], []],
 ]
 

@@ -9,6 +9,7 @@
 */
 include { MAPPING_STATS             } from '../modules/local/custom/dashboard/mapping_stats/main'
 include { MULTIQC                   } from '../modules/local/tools/multiqc/main'
+include { runProtocols              } from '../subworkflows/local/utils_nfcore_bca_pipeline'
 include { PREPARE_DASHBOARD_INPUTS  } from '../modules/local/custom/dashboard/prepare_inputs/main'
 include { GENERATE_DASHBOARD        } from '../modules/local/custom/dashboard/html_report/main'
 include { PERCELL_METRICS           } from '../modules/local/custom/dashboard/per_cell_metrics/main'
@@ -215,7 +216,8 @@ workflow reporting_workflow {
             .toSortedList { a, b -> a[0].toString() <=> b[0].toString() }
             .map { rows -> [ rows.collect { row -> row[0].toString() }, rows.collect { row -> row[1] } ] }
 
-        MAPPING_STATS(ch_mapping_stats_files, StarsoloMatrix.rawFileName(params))
+        // The analysed matrix of every protocol of the run; each raw/ is read with the first it holds
+        MAPPING_STATS(ch_mapping_stats_files, StarsoloMatrix.rawFileNames(params, runProtocols()))
 
         // The outputs MultiQC has a module for: FastQC zips, STAR's Log.final.out
         // and the Kraken2 reports

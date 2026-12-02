@@ -28,6 +28,7 @@ workflow mapping_starsolo_workflow {
         bam_only            // true for a pass mapped only for GeneExt: alignment and BAM, nothing else
         prebuilt_star_index // a STARsolo index another pass already built, or null to build one here
         prior_minutes       // value channel [base_id: minutes] of an earlier STAR pass over the same reads, or null
+        index_settings      // [genomeSAindexNbases, genomeSAsparseD] of the run's protocols (Protocols.starIndexSettings)
 
     main:
         // Initialize reporting channels
@@ -59,14 +60,14 @@ workflow mapping_starsolo_workflow {
                 .map { meta, fastq_cDNA, fastq_BC_UMI, fastq_indices, input_file -> fastq_cDNA }
                 .collect()
             def index_suffix = remap_geneext == 'true' ? '_geneext' : ''
-            STARSOLO_INDEX(all_cdna_ch, ref_gtf, ref_fasta, index_suffix)
+            STARSOLO_INDEX(all_cdna_ch, ref_gtf, ref_fasta, index_suffix,
+                           [index_settings.genomeSAindexNbases, index_settings.genomeSAsparseD])
             star_index_ch = STARSOLO_INDEX.out.index
             ch_versions = ch_versions.mix(STARSOLO_INDEX.out.versions)
         }
 
-        // The whitelist as a list of files: one value channel for every sample, or (sciRNAseq3)
-        // a channel in step with data_output that gives each sample its own
-        def bc_whitelist_ch = bc_whitelist instanceof List ? channel.value(bc_whitelist) : bc_whitelist
+        // Each sample's whitelist as a list of files, a channel in step with data_output
+        def bc_whitelist_ch = bc_whitelist
 
         // Run STARsolo alignment. Protocol 'seqspec' takes its barcode layout from the layout
         // file SEQSPEC_LAYOUT derived from the seqspec file.
@@ -96,10 +97,11 @@ workflow mapping_starsolo_workflow {
             ch_versions           = ch_versions.mix(cellcalling_workflow.out.versions)
 
             // The report's knee plot shows the curve the cutoff was read off: derived from a
-            // multi-gene matrix, STAR's own (unique-gene) curve otherwise
-            ch_umi_per_cell = StarsoloMatrix.curveFromMatrix(params)
-                ? cellcalling_workflow.out.umi_per_cell
-                : STARSOLO_ALIGN.out.umi_per_cell
+            // multi-gene matrix, STAR's own (unique-gene) curve otherwise; per sample, as the
+            // matrix follows the sample's protocol
+            ch_umi_per_cell = cellcalling_workflow.out.umi_per_cell
+                .filter { meta, _curve -> StarsoloMatrix.curveFromMatrix(params, meta.protocol) }
+                .mix(STARSOLO_ALIGN.out.umi_per_cell.filter { meta, _curve -> !StarsoloMatrix.curveFromMatrix(params, meta.protocol) })
         }
 
         // 'bam_only' forces the BAM on regardless of star_generateBAM: it is the only

@@ -10,7 +10,8 @@ The samplesheet lists the samples of a run, where their reads are, and how they 
 4. [CRAM input](#cram-input)
 5. [Several rows for one sample](#several-rows-for-one-sample)
 6. [Combining samples](#combining-samples)
-7. [Examples](#examples)
+7. [Several protocols in one run](#several-protocols-in-one-run)
+8. [Examples](#examples)
 
 ---
 
@@ -35,6 +36,7 @@ More samplesheets are in [`examples/`](../examples/README.md) and under [Example
 | Column | Required | Content |
 |--------|----------|---------|
 | `sample` | Yes | Sample name, without spaces. Rows with the same name are merged before mapping, see [Several rows for one sample](#several-rows-for-one-sample). |
+| `protocol` | No | The sample's protocol, one of those of the [`protocol` parameter](PROTOCOLS_AND_WHITELISTS.md#overview). Gives every sample its own, in place of the `protocol` parameter. With the column, every row needs one. See [Several protocols in one run](#several-protocols-in-one-run). |
 | `fastq_cDNA` | Yes, unless `cram` | The FASTQ holding the cDNA, ending in `.fastq.gz`, `.fq.gz`, `.fastq` or `.fq`. Which read this is depends on the protocol, see [Columns per protocol](#columns-per-protocol). |
 | `fastq_BC_UMI` | Yes, unless `cram` | The FASTQ holding the cell barcode and UMI. |
 | `fastq_indices` | OAK, ScaleBio | The index read FASTQs. A glob such as `Undetermined_S0_I*` gives both. |
@@ -233,6 +235,44 @@ The groups are read from the samplesheet when the run starts, and are not part o
 A [`post_mapping`](usage.md#re-running-after-mapping-post_mapping) run reads the groups from the current samplesheet as well.
 
 A metacell selection made before the groups changed no longer applies to the changed groups. Export a new one from the new report, see [Filtering UMI matrices](usage.md#filtering-umi-matrices-two-passes).
+
+
+## Several protocols in one run
+
+Samples made with different protocols can share a run when they share a reference. Give each row its protocol in a `protocol` column:
+
+```csv
+sample,protocol,fastq_cDNA,fastq_BC_UMI,expected_cells
+liver_10x,10xv3,liver_R2.fastq.gz,liver_R1.fastq.gz,5000
+brain_10x,10xv2,brain_R2.fastq.gz,brain_R1.fastq.gz,3000
+```
+
+and each protocol its whitelist in `bc_whitelist`, as a map from protocol to whitelist(s):
+
+```groovy
+params {
+    bc_whitelist = [
+        '10xv3': "https://teichlab.github.io/scg_lib_structs/data/10X-Genomics/3M-february-2018.txt.gz",
+        '10xv2': "/path/to/737K-august-2016.txt"
+    ]
+}
+```
+
+or in a `-params-file`:
+
+```yaml
+bc_whitelist:
+  10xv3: https://teichlab.github.io/scg_lib_structs/data/10X-Genomics/3M-february-2018.txt.gz
+  10xv2: /path/to/737K-august-2016.txt
+```
+
+- With the column, every row needs its protocol, and the `protocol` parameter is ignored (with a warning). Without the column, `protocol` is used for every sample, as before.
+- `bc_whitelist` as a string (whitespace-separated URLs or paths, also on the command line) is only for a run of one protocol; a run of several stops when it is given. The map works for any run. Each entry takes what the string takes: whitespace-separated URLs or paths, or a list of them (`'splitseq_v1': ['bc1.txt', 'bc2.txt', 'bc3.txt']`).
+- The map's keys are protocols. Quote them in a configuration file (`'10xv3'`), as a key starting with a digit is not a name. An unknown key stops the run; the entry of a protocol no sample has is ignored with a warning, and a protocol without an entry runs without a whitelist (`seqspec` takes its seqspec file's onlists).
+- Every sample is pre-processed and mapped with its own protocol's settings from [`conf/seqtech_parameters.config`](../conf/seqtech_parameters.config). Settings that describe one protocol's read layout (`star_soloTypestring`, `star_soloCBmatchWLtype`, `alevin_bc_geometry`, `alevin_umi_geometry`, `alevin_read_geometry`, `marsseq_read1_design`, `marsseq_read2_design`) would be applied to every protocol, so a run of several stops when one is set. Other custom settings (e.g. `star_extraargs`, `perform_trimming`, `star_soloMultiMappers`) apply to every sample.
+- The variants of 10x Genomics (`10xv2`-`10xv4`), BD Rhapsody and MARS-seq can be mixed. The other platforms take run-wide inputs (ScaleBio's barcode lists, Parse's well list, the one `seqspec_file`), so a run holds at most one Parse, one ScaleBio and one seqspec protocol, which can be combined with any of the others.
+- One STAR index is built for all samples. sci-RNA-seq3 asks for other index settings than the other protocols, so a run that mixes it with them needs `star_genomeSAindexNbases` and `star_genomeSAsparseD` set. alevin-fry builds one salmon index per k-mer length the protocols need (ScaleBio uses 23), published as `salmon_index_k<k>`.
+- The run's protocols must all fit one `cram_type` when samples are read from CRAMs.
 
 
 ## Examples

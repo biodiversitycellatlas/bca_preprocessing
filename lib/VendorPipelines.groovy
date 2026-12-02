@@ -17,7 +17,8 @@
 
     check() returns the errors and warnings; PIPELINE_INITIALISATION reports them.
     Vendor pipelines are not rerun with 'post_mapping', so there their settings only
-    give a warning. An unknown protocol is left to the error in preprocessing_workflow.
+    give a warning. An unknown protocol is left to the protocol checks (lib/Protocols.groovy).
+    In a run of several protocols every vendor pipeline of one of them is checked.
 
     See "External pipelines only" in docs/usage.md.
 ----------------------------------------------------------------------------------------
@@ -65,11 +66,14 @@ class VendorPipelines {
         return path instanceof Path && Files.exists(path)
     }
 
-    // containerEngine is workflow.containerEngine: null when no container engine is enabled
-    static Map check(Map params, String containerEngine = null) {
+    // containerEngine is workflow.containerEngine: null when no container engine is enabled.
+    // protocols are the run's (lib/Protocols.groovy); null reads the 'protocol' parameter.
+    static Map check(Map params, String containerEngine = null, List protocols = null) {
         def errors   = []
         def warnings = []
-        def protocol = params.protocol?.toString()
+        def run_protocols = (protocols != null ? protocols : [params.protocol])
+            .findAll { p -> p != null }.collect { p -> p.toString() }
+        def protocol_text = run_protocols.size() == 1 ? "protocol '${run_protocols[0]}'" : "protocols ${run_protocols.join(', ')}"
         def method   = params.run_method?.toString()
 
         def givenSettings = { String key ->
@@ -88,32 +92,36 @@ class VendorPipelines {
             return [errors: errors, warnings: warnings]
         }
 
-        def own = PIPELINES.find { _key, pipeline -> protocol in pipeline.protocols }?.key
-        if (own == null && !(protocol in NO_VENDOR_PROTOCOLS)) {
+        // An unknown protocol is left to the protocol checks (lib/Protocols.groovy)
+        def unknown = run_protocols.findAll { p -> !(p in NO_VENDOR_PROTOCOLS) && !PIPELINES.any { _key, pipeline -> p in pipeline.protocols } }
+        if (!run_protocols || unknown) {
             return [errors: errors, warnings: warnings]
         }
 
-        // Settings of another protocol's vendor pipeline
+        // The vendor pipelines of the run's protocols
+        def owned = PIPELINES.findAll { _key, pipeline -> run_protocols.any { p -> p in pipeline.protocols } }.keySet()
+
+        // Settings of a vendor pipeline that no protocol of the run has
         PIPELINES.each { key, pipeline ->
-            if (key == own) {
+            if (key in owned) {
                 return
             }
             def stray = givenSettings.call(key)
             if (stray) {
                 warnings << (
                     "${stray.collect { name -> "'${name}'" }.join(', ')} ${stray.size() == 1 ? 'is' : 'are'} ignored: ${stray.size() == 1 ? 'it belongs' : 'they belong'} to ${pipeline.name},\n" +
-                    "which runs for ${pipeline.protocols.join(', ')}, not for protocol '${protocol}'."
+                    "which runs for ${pipeline.protocols.join(', ')}, not for ${protocol_text}."
                 ).toString()
             }
         }
 
-        // The protocol's own vendor pipeline: is it enabled, and can it run?
-        def enabled = false
-        if (own == 'cellranger') {
-            enabled = given(params.perform_cellranger)
+        // Each of the run's own vendor pipelines: is it enabled, and can it run?
+        def enabled = [:]
+        if ('cellranger' in owned) {
+            enabled.cellranger = given(params.perform_cellranger)
         }
-        if (own == 'splitpipe' && given(params.splitpipe_installation)) {
-            enabled = true
+        if ('splitpipe' in owned && given(params.splitpipe_installation)) {
+            enabled.splitpipe = true
             if (!pathExists(params.splitpipe_installation)) {
                 errors << "'splitpipe_installation' = '${params.splitpipe_installation}' does not exist. Correct the path, or unset it to skip split-pipe.".toString()
             }
@@ -121,8 +129,8 @@ class VendorPipelines {
                 errors << "'splitpipe_installation' is set, but 'splitpipe_conda_env' is not: split-pipe runs from that conda environment (see docs/INSTALLATION_EXTERNAL_PIPELINES.md).".toString()
             }
         }
-        if (own == 'rhapsody' && given(params.rhapsody_installation)) {
-            enabled = true
+        if ('rhapsody' in owned && given(params.rhapsody_installation)) {
+            enabled.rhapsody = true
             if (!pathExists(params.rhapsody_installation)) {
                 errors << "'rhapsody_installation' = '${params.rhapsody_installation}' does not exist. Correct the path, or unset it to skip the BD Rhapsody pipeline.".toString()
             }
@@ -131,34 +139,35 @@ class VendorPipelines {
         // Each vendor pipeline runs under one kind of profile only: Cell Ranger has a container
         // but no conda environment, split-pipe a conda environment but no container, and the BD
         // Rhapsody pipeline starts its own Singularity containers, which it cannot do from inside one
-        if (enabled && own == 'cellranger' && !containerEngine) {
+        if (enabled.cellranger && !containerEngine) {
             warnings << (
                 "Cell Ranger has no conda environment: with no container engine (e.g. -profile conda) it runs\n" +
                 "the 'cellranger' on the PATH of the compute nodes. Use a container profile (docker, singularity, apptainer) to run it from its image."
             ).toString()
         }
-        if (enabled && own == 'splitpipe' && containerEngine) {
+        if (enabled.splitpipe && containerEngine) {
             warnings << (
                 "split-pipe has no container: under ${containerEngine}, 'splitpipe_conda_env' is not activated and split-pipe\n" +
                 "runs from the PATH of the compute nodes. Use -profile conda (or mamba) to run it from that environment."
             ).toString()
         }
-        if (enabled && own == 'rhapsody' && containerEngine) {
+        if (enabled.rhapsody && containerEngine) {
             warnings << (
                 "The BD Rhapsody pipeline starts its own containers with 'cwltool --singularity', but under ${containerEngine}\n" +
                 "cwltool runs inside a container that has no singularity. Use -profile conda, with singularity or apptainer on the PATH of the compute nodes."
             ).toString()
         }
 
-        if (method == 'external_pipeline_only' && !enabled) {
-            def stop = "'run_method' = 'external_pipeline_only' runs only the pre-processing and the vendor pipeline"
-            def fix  = own == 'cellranger' ? "Set 'perform_cellranger = true' to run Cell Ranger"
-                : own == 'splitpipe'      ? "Set 'splitpipe_installation' and 'splitpipe_conda_env' to run split-pipe"
-                : own == 'rhapsody'       ? "Set 'rhapsody_installation' to run the BD Rhapsody pipeline"
-                : null
-            errors << (fix
-                ? "${stop},\nbut no vendor pipeline is enabled for protocol '${protocol}'. ${fix}, or use 'run_method' = 'standard'."
-                : "${stop},\nbut protocol '${protocol}' has no vendor pipeline, so only the pre-processing would run. Use 'run_method' = 'standard'."
+        if (method == 'external_pipeline_only' && !enabled.any { _key, on -> on }) {
+            def stop  = "'run_method' = 'external_pipeline_only' runs only the pre-processing and the vendor pipeline"
+            def fixes = owned.collect { key ->
+                key == 'cellranger' ? "Set 'perform_cellranger = true' to run Cell Ranger"
+                    : key == 'splitpipe' ? "Set 'splitpipe_installation' and 'splitpipe_conda_env' to run split-pipe"
+                    : "Set 'rhapsody_installation' to run the BD Rhapsody pipeline"
+            }
+            errors << (fixes
+                ? "${stop},\nbut no vendor pipeline is enabled for ${protocol_text}. ${fixes.join('; or ')}, or use 'run_method' = 'standard'."
+                : "${stop},\nbut ${protocol_text} ${run_protocols.size() == 1 ? 'has' : 'have'} no vendor pipeline, so only the pre-processing would run. Use 'run_method' = 'standard'."
             ).toString()
         }
 

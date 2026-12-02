@@ -1,6 +1,6 @@
 # Protocols & barcode whitelists
 
-The `protocol` parameter selects the pre-processing steps and the read layout used for mapping. The layouts (`star_soloTypestring`, `alevin_*_geometry`) and the protocol-specific mapping settings live in [`conf/seqtech_parameters.config`](../conf/seqtech_parameters.config).
+The `protocol` parameter, or the samplesheet's `protocol` column for a run of several protocols (see [Several protocols in one run](SAMPLESHEET.md#several-protocols-in-one-run)), selects the pre-processing steps and the read layout used for mapping. The layouts (`star_soloTypestring`, `alevin_*_geometry`) and the protocol-specific mapping settings live in [`conf/seqtech_parameters.config`](../conf/seqtech_parameters.config).
 
 Which read goes in which samplesheet column, and the format of the `p5`, `p7` and `rt` columns, are described in [Samplesheet](SAMPLESHEET.md#columns-per-protocol).
 
@@ -44,6 +44,8 @@ Which read goes in which samplesheet column, and the format of the `p5`, `p7` an
 ## Barcode whitelists
 
 `bc_whitelist` takes one or more paths **or** URLs (not mixed), separated by whitespace. URLs are downloaded and unzipped automatically.
+
+In a configuration or params file, `bc_whitelist` can also be a map from protocol to whitelist(s), each entry a string as above or a list, e.g. `bc_whitelist = ['10xv3': "3M-february-2018.txt.gz"]`. A run of [several protocols](SAMPLESHEET.md#several-protocols-in-one-run) needs the map. The table below gives what each protocol's whitelist (string or entry) holds.
 
 - Each file is a plain list with one barcode per line, except for sci-RNA-seq3 and ScaleBio (see their sections).
 - Protocols with a split cell barcode take one file per barcode segment, **in the order listed below**.
@@ -299,7 +301,7 @@ For protocols not listed above, set `protocol = "seqspec"` and point `seqspec_fi
 - **alevin-fry**: `alevin_bc_geometry` lists the barcode regions in the barcode read (e.g. `1[1-9,14-22,27-35]`), and `alevin_umi_geometry` gives the UMI. `alevin_read_geometry` starts where the cDNA starts in the cDNA read, which is usually `2[1-end]`.
 - **Whitelists**: if `bc_whitelist` is unset, each barcode region's onlist is its whitelist, in read order. Remote onlists are downloaded and decompressed. Local ones are read relative to the seqspec file's folder, as seqspec does. If a barcode region has no onlist, set `bc_whitelist`. A single barcode without any onlist runs without a whitelist, which also skips the barcode check.
 
-`star_soloTypestring`, `star_soloCBmatchWLtype` and the `alevin_*_geometry` parameters still win when you set them.
+`star_soloTypestring`, `star_soloCBmatchWLtype` and the `alevin_*_geometry` parameters still win when you set them. An option of `star_extraargs` replaces the derived layout's option of the same name, e.g. `--soloBarcodeReadLength`.
 
 #### Limits
 

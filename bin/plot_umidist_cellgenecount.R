@@ -26,12 +26,21 @@ if (!require('RColorBrewer')) install.packages('RColorBrewer'); library('RColorB
 # Get command line arguments
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 1) {
-  stop("Usage: Rscript plot_umidist_cellgenecount.R <data_directory> [raw_matrix_name]")
+  stop("Usage: Rscript plot_umidist_cellgenecount.R <data_directory> [raw_matrix_names]")
 }
 data_dir <- args[1]
 # The analysed matrix in each raw/ directory: matrix.mtx (unique-gene counts) or a
-# multi-gene UniqueAndMult-<type>.mtx, which holds fractional counts
-raw_matrix <- if (length(args) >= 2) args[2] else "matrix.mtx"
+# multi-gene UniqueAndMult-<type>.mtx, which holds fractional counts. A run of several
+# protocols gives one name per protocol, space-separated: each raw/ is read with the first
+# of them it holds (the multi-gene ones come first, as matrix.mtx is written next to them).
+raw_matrices <- if (length(args) >= 2) strsplit(trimws(args[2]), "[[:space:]]+")[[1]] else "matrix.mtx"
+raw_matrix_in <- function(directory) {
+  present <- raw_matrices[file.exists(file.path(directory, raw_matrices))]
+  if (length(present) == 0) {
+    stop(sprintf("None of %s found in %s", paste(raw_matrices, collapse = ", "), directory))
+  }
+  present[1]
+}
 
 # Define a base font size and set a global theme
 base_font <- 14
@@ -68,7 +77,7 @@ for (sample_id in sample_ids) {
 # =============================================================================
 read_star_data <- function(directory, dataset_name) {
   # Read matrix, features, and barcodes
-  mat <- Matrix::readMM(file.path(directory, raw_matrix))
+  mat <- Matrix::readMM(file.path(directory, raw_matrix_in(directory)))
   features <- data.table::fread(file.path(directory, "features.tsv"), header = FALSE)
   barcodes_dt <- data.table::fread(file.path(directory, "barcodes.tsv"), header = FALSE)
 

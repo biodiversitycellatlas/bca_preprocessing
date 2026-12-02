@@ -33,6 +33,7 @@ tests/
 │   ├── merge_fastqs.sh
 │   ├── metacell_filtering.sh
 │   ├── mt_rrna_metrics.sh
+│   ├── multi_protocol.sh
 │   ├── nextflow_versions.sh
 │   ├── parse_collapse.sh
 │   ├── parse_demux.sh
@@ -691,10 +692,16 @@ resolves from more than one source. Covered:
 - `star_extraargs`: the custom options are added to the protocol's, and an option given in
   both replaces the protocol's with all its values, since STAR refuses an option given twice;
 - `star_extraargs` that starts with a value is refused;
+- `star_extraargs` that repeats an option the pipeline sets itself (`--outFilterScoreMin`,
+  `--soloStrand`, ...) is refused at startup, naming the parameter to use, and no protocol's own
+  extra arguments in `conf/seqtech_parameters.config` repeat one;
+- [`bin/drop_star_options.sh`](../bin/drop_star_options.sh) removes from the read layout the
+  options `star_extraargs` sets again, e.g. a seqspec layout's `--soloBarcodeReadLength`, with
+  all their values, and leaves the layout as it is otherwise;
 - the ScaleBio protocols in `conf/seqtech_parameters.config` carry their mapping settings:
   `PropUnique`, at most 6 loci, no minimum alignment score, a 23-mer salmon index.
 
-Needs `nextflow`, and is skipped without it.
+Needs `nextflow`, and is skipped without it, except the `drop` case.
 
 ```bash
 bash tests/run_tests.sh star_settings
@@ -721,6 +728,34 @@ Needs `nextflow`, and is skipped without it.
 
 ```bash
 bash tests/run_tests.sh vendor_pipelines
+```
+
+## `multi_protocol`
+
+Checks [`lib/Protocols.groovy`](../lib/Protocols.groovy), which gives every sample its protocol
+(the samplesheet's `protocol` column, or the `protocol` parameter), and the protocol lists
+[`lib/StarsoloMatrix.groovy`](../lib/StarsoloMatrix.groovy) and
+[`lib/VendorPipelines.groovy`](../lib/VendorPipelines.groovy) take. The protocol settings are
+read from [`conf/seqtech_parameters.config`](../conf/seqtech_parameters.config). Covered:
+
+- without the column, `protocol` is every sample's, and a missing or unknown one stops the run;
+- with it, every row needs a known protocol, the same in every row of a sample, and a
+  `protocol` parameter is ignored with a warning;
+- a run of several protocols stops on a string `bc_whitelist`, on a read-layout setting
+  (`star_soloTypestring`, `alevin_*_geometry`, ...) and on two Parse or two ScaleBio protocols,
+  while the variants of 10x, BD Rhapsody and MARS-seq mix;
+- each protocol's whitelist: its entry of a `bc_whitelist` map (a string or a list), or a string
+  `bc_whitelist` in a run of one; an unknown key or a value of another type stops the run, and
+  the entry of a protocol not in the run gives a warning;
+- one STAR index, whose settings must agree (sciRNAseq3 against the others) unless given, and a
+  salmon k-mer length per protocol;
+- the analysed STARsolo matrices of several protocols, multi-gene ones before `matrix.mtx`;
+- the vendor pipeline checks over several protocols.
+
+Needs `nextflow`, and is skipped without it.
+
+```bash
+bash tests/run_tests.sh multi_protocol
 ```
 
 ## `barcode_check`

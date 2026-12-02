@@ -23,11 +23,12 @@ include { SPLITSEQ_COLLAPSE_BC1 } from '../../../modules/local/custom/demultiple
 workflow splitseq_workflow {
     take:
         ch_samplesheet  // [meta, fastq_cDNA, fastq_BC_UMI, fastq_indices, input_file]
-        ch_whitelist    // the 'bc_whitelist' files: one list for all rounds, or bc1, bc2, bc3
+        ch_whitelist    // the given whitelist files: one list for all rounds, or bc1, bc2, bc3
+        protocol        // the run's SPLiT-seq protocol
 
     main:
         def ch_versions = channel.empty()
-        def seqtech   = params.seqtech_parameters[params.protocol]
+        def seqtech   = Protocols.settings(params, protocol)
         def bc1_start = seqtech.splitseq_bc1_start
         def bc1_end   = seqtech.splitseq_bc1_end
 

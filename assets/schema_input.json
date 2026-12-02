@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://raw.githubusercontent.com/biodiversitycellatlas/bca_preprocessing/main/assets/schema_input.json",
     "title": "biodiversitycellatlas/bca_preprocessing pipeline - params.input schema",
-    "description": "Schema for the samplesheet provided with params.input. Each row gives its reads either as FASTQs (fastq_cDNA, fastq_BC_UMI, optionally fastq_indices) or as unaligned CRAM/BAM files (cram). The paths are not checked for existence here: relative paths are read from the samplesheet's folder, which PIPELINE_INITIALISATION resolves and checks.",
+    "description": "Schema for the samplesheet provided with params.input. An optional 'protocol' column gives each sample its own protocol, in place of the 'protocol' parameter; with the column, every row needs one (checked by PIPELINE_INITIALISATION). Each row gives its reads either as FASTQs (fastq_cDNA, fastq_BC_UMI, optionally fastq_indices) or as unaligned CRAM/BAM files (cram). The paths are not checked for existence here: relative paths are read from the samplesheet's folder, which PIPELINE_INITIALISATION resolves and checks.",
     "type": "array",
     "items": {
         "type": "object",
@@ -11,6 +11,27 @@
                 "type": ["string", "integer"],
                 "pattern": "^\\S+$",
                 "errorMessage": "Sample name must be provided and cannot contain spaces"
+            },
+            "protocol": {
+                "type": "string",
+                "enum": [
+                    "10xv2",
+                    "10xv3",
+                    "10xv4",
+                    "oak_v1",
+                    "parse_biosciences_WT_mini",
+                    "parse_biosciences_WT",
+                    "splitseq_v1",
+                    "bd_rhapsody_v1",
+                    "bd_rhapsody_enhancedbeads",
+                    "sciRNAseq3",
+                    "marsseq_v1",
+                    "marsseq_v2",
+                    "scalebio_quantum_rna",
+                    "scalebio_rna_v1_1",
+                    "seqspec"
+                ],
+                "errorMessage": "The protocol must be one of the protocols in conf/seqtech_parameters.config"
             },
             "fastq_cDNA": {
                 "type": "string",

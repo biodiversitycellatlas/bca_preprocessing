@@ -26,7 +26,7 @@ process PARSEBIO_PIPELINE {
     echo "Conda environment: \$CONDA_DEFAULT_ENV"
 
     # Generate parameter file
-    echo "post_min_map_frac 0.01" > config_${params.protocol}_splitpipe.txt
+    echo "post_min_map_frac 0.01" > config_${meta.protocol}_splitpipe.txt
 
     split-pipe -m all \\
         --chemistry v3 \\
@@ -35,7 +35,7 @@ process PARSEBIO_PIPELINE {
         --nthreads ${task.cpus} \\
         --genome_dir ${parse_genome_dir} \\
         --output_dir . \\
-        --parfile config_${params.protocol}_splitpipe.txt \\
+        --parfile config_${meta.protocol}_splitpipe.txt \\
         --no_keep_going
 
     cat <<-END_VERSIONS > versions.yml

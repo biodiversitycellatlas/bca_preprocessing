@@ -31,6 +31,7 @@ include { metacell_workflow         } from './workflows/metacell_workflow'
 
 include { PIPELINE_INITIALISATION   } from './subworkflows/local/utils_nfcore_bca_pipeline'
 include { PIPELINE_COMPLETION       } from './subworkflows/local/utils_nfcore_bca_pipeline'
+include { runProtocols              } from './subworkflows/local/utils_nfcore_bca_pipeline'
 include { processVersionsFromYAML   } from './subworkflows/nf-core/utils_nfcore_pipeline'
 include { workflowVersionToYAML     } from './subworkflows/nf-core/utils_nfcore_pipeline'
 
@@ -60,6 +61,7 @@ workflow BCA_PREPROCESSING {
     take:
         samplesheet
         sample_groups   // value: [qc_report: [sample: group], filtering_report: [sample: group]]
+        protocols       // the run's protocols, sorted (lib/Protocols.groovy); each sample's is in meta.protocol
 
     main:
         // Initialize reporting channels
@@ -91,7 +93,7 @@ workflow BCA_PREPROCESSING {
         } else {
 
             // Pre-processing workflow
-            preprocessing_workflow(samplesheet)
+            preprocessing_workflow(samplesheet, protocols)
             preprocs_output_ch = preprocessing_workflow.out.data_output
             vendor_results_ch  = preprocessing_workflow.out.vendor_results
             ch_versions = ch_versions.mix(preprocessing_workflow.out.versions)
@@ -99,8 +101,8 @@ workflow BCA_PREPROCESSING {
             // Runs mapping for "standard", "geneext_only"
             if ( params.run_method != "external_pipeline_only" ) {
                 // Mapping using STARsolo, Alevin, and/or comparison to commercial pipelines
-                QC_mapping_workflow(preprocessing_workflow.out.data_output, preprocessing_workflow.out.bc_whitelist,
-                                    preprocessing_workflow.out.bc_whitelist_by_sample, preprocessing_workflow.out.seqspec_layout)
+                QC_mapping_workflow(preprocessing_workflow.out.data_output, preprocessing_workflow.out.bc_whitelist_by_sample,
+                                    preprocessing_workflow.out.seqspec_layout, protocols)
                 mapping_out = QC_mapping_workflow.out
 
                 // Continue with filtering and MultiQC only with "standard" run_method
@@ -209,7 +211,8 @@ workflow {
     //
     BCA_PREPROCESSING (
         PIPELINE_INITIALISATION.out.samplesheet,
-        PIPELINE_INITIALISATION.out.sample_groups
+        PIPELINE_INITIALISATION.out.sample_groups,
+        runProtocols()
     )
 
     //

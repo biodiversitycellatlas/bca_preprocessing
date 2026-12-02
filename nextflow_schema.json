@@ -10,7 +10,7 @@
             "type": "object",
             "fa_icon": "fas fa-terminal",
             "description": "Define where the pipeline should find input data and save output data. Relative paths are read from the launch directory; relative FASTQ paths in the samplesheet are read from the samplesheet's folder.",
-            "required": ["input", "outdir", "protocol", "ref_fasta", "ref_gtf"],
+            "required": ["input", "outdir", "ref_fasta", "ref_gtf"],
             "properties": {
                 "input": {
                     "type": "string",
@@ -32,7 +32,7 @@
                 },
                 "protocol": {
                     "type": "string",
-                    "description": "Sequencing technology, which selects the pre-processing and the read layout in conf/seqtech_parameters.config. 'seqspec' reads the layout from 'seqspec_file'.",
+                    "description": "Sequencing technology of all samples, which selects the pre-processing and the read layout in conf/seqtech_parameters.config. 'seqspec' reads the layout from 'seqspec_file'. Required unless the samplesheet has a 'protocol' column, which gives each sample its own and replaces this.",
                     "enum": [
                         "10xv2",
                         "10xv3",
@@ -81,8 +81,12 @@
                     "description": "rRNA loci (GTF rows of any feature type) on contigs of 'ref_fasta' or 'ref_fasta_addfeature', counted in the read-level rRNA metrics. Not added to the mapping annotation, so the count matrices are unaffected."
                 },
                 "bc_whitelist": {
-                    "type": "string",
-                    "description": "Barcode whitelist(s): one or more URLs or paths separated by whitespace, one per barcode segment in segment order. URLs are downloaded. With protocol 'seqspec', unset takes the seqspec file's onlists."
+                    "type": ["string", "object"],
+                    "description": "Barcode whitelist(s): one or more URLs or paths separated by whitespace, one per barcode segment in segment order, or, in a configuration or params file, a map from protocol to whitelist(s), e.g. ['10xv3': 'a.txt', 'splitseq_v1': 'bc1.txt bc2.txt bc3.txt']. A samplesheet with several protocols needs the map. URLs are downloaded. With protocol 'seqspec', unset takes the seqspec file's onlists.",
+                    "additionalProperties": {
+                        "type": ["string", "array"],
+                        "items": { "type": "string" }
+                    }
                 },
                 "bc_whitelist_parse_splitwells": {
                     "type": "string",

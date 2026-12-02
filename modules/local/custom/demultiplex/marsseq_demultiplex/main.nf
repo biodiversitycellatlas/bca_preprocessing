@@ -22,11 +22,11 @@ process MARSSEQ_BUILD_READS {
     path "versions.yml", emit: versions
 
     script:
-    def marsseq_read1_design = params.marsseq_read1_design ?: params.seqtech_parameters[params.protocol].marsseq_read1_design
-    def marsseq_read2_design = params.marsseq_read2_design ?: params.seqtech_parameters[params.protocol].marsseq_read2_design
+    def marsseq_read1_design = params.marsseq_read1_design ?: params.seqtech_parameters[meta.protocol].marsseq_read1_design
+    def marsseq_read2_design = params.marsseq_read2_design ?: params.seqtech_parameters[meta.protocol].marsseq_read2_design
 
     if (!marsseq_read1_design || !marsseq_read2_design) {
-        error "No MARS-seq read design defined for protocol '${params.protocol}'. Set 'marsseq_read1_design' and 'marsseq_read2_design' in the configuration file."
+        error "No MARS-seq read design defined for protocol '${meta.protocol}'. Set 'marsseq_read1_design' and 'marsseq_read2_design' in the configuration file."
     }
     """
     echo -e "\\n\\n==================  MARS-seq: Rebuilding reads  =================="

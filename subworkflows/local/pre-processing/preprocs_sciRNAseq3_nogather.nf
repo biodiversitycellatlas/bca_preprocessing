@@ -15,6 +15,7 @@ workflow sciRNAseq3_nogather_workflow {
     take:
         ch_samplesheet
         bc_whitelist
+        protocol        // 'sciRNAseq3'
 
     main:
         // Define channels
@@ -29,9 +30,6 @@ workflow sciRNAseq3_nogather_workflow {
             error("protocol 'sciRNAseq3' needs 'perform_demultiplexing = true': sci-rocket rebuilds the 48 nt barcode read that the mappers read, and writes each sample's barcode whitelists.")
         }
         log.info "Starting demultiplexing with sci-rocket"
-        if (!params.bc_whitelist) {
-            error("sci-rocket demultiplexes on the barcodes in 'bc_whitelist', which is not set.")
-        }
         SCIROCKET_DEMUX(ch_samplesheet, bc_whitelist)
         out_samplesheet = SCIROCKET_DEMUX.out.demux_samplesheet
 
@@ -46,7 +44,7 @@ workflow sciRNAseq3_nogather_workflow {
         // perform_trimming if set, otherwise the protocol's default (conf/seqtech_parameters.config)
         def perform_trimming = params.perform_trimming != null
             ? params.perform_trimming
-            : params.seqtech_parameters[params.protocol].perform_trimming
+            : Protocols.settings(params, protocol).perform_trimming
         if (perform_trimming) {
             // Trimming adapters and low-quality reads
             FASTP(out_samplesheet)

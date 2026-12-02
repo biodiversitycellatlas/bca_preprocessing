@@ -26,7 +26,7 @@ workflow seqspec_workflow {
         // fastp drops a whole pair on the barcode read's quality)
         def perform_trimming = params.perform_trimming != null
             ? params.perform_trimming
-            : params.seqtech_parameters[params.protocol].perform_trimming
+            : Protocols.settings(params, 'seqspec').perform_trimming
         if (perform_trimming) {
             // Trimming adapters and low-quality reads
             FASTP(ch_samplesheet)

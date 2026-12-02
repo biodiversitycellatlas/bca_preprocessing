@@ -1,3 +1,15 @@
+// The salmon index a sample maps against: the only one, or of several (one per k-mer length,
+// named salmon_index*_k<k>) the one of the sample's k
+def sampleSalmonIndex(Object indices, Object k) {
+    def all = indices instanceof List ? indices : [indices]
+    return all.size() == 1 ? all[0] : all.find { dir -> dir.name.endsWith("_k${k}") }
+}
+
+// The k-mer length of the sample's protocol, as mapping_alevin.nf resolves it (Protocols.salmonK)
+def sampleSalmonK(Map meta) {
+    return params.salmon_index_k ?: params.seqtech_parameters[meta.protocol]?.salmon_index_k ?: 31
+}
+
 process ALEVIN_FRY {
     publishDir path: { "${params.outdir}/mapping_alevin/${meta.id}" }, mode: 'copy', saveAs: { filename -> filename == 'versions.yml' ? null : filename }
     tag "${meta.id}"
@@ -9,7 +21,7 @@ process ALEVIN_FRY {
     time   { BcaResources.attemptTime(task, BcaResources.scaledTime(
         params.dynamic_time?.ALEVIN_FRY, [fastq_cDNA, fastq_BC_UMI], 1, 4)) }
     memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(
-        params.dynamic_memory?.ALEVIN_FRY, [fastq_cDNA, fastq_BC_UMI], 1, 64, salmon_index)) }
+        params.dynamic_memory?.ALEVIN_FRY, [fastq_cDNA, fastq_BC_UMI], 1, 64, sampleSalmonIndex(salmon_index, sampleSalmonK(meta)))) }
 
     // Exit 42 from bin/mapping_rate_guard.sh (mapping rate below params.min_mapping_rate)
     // aborts the pipeline or drops the sample; other exit codes follow conf/base.config.
@@ -25,7 +37,7 @@ process ALEVIN_FRY {
     path(bc_whitelist, stageAs: 'whitelist_?/*')        // in barcode-segment order; empty without a whitelist
     path(seqspec_layout, stageAs: 'seqspec_layout/*')   // SEQSPEC_LAYOUT's layout for protocol 'seqspec', empty otherwise
     path(splici_index_reference)
-    path(salmon_index)
+    path(salmon_index)                                  // one index, or one per k-mer length ('_k<k>') when the run's protocols need several
     val mapping_flag_dir                                // MappingRateCheck.flagDir(workflow), as a string
 
     output:
@@ -37,23 +49,27 @@ process ALEVIN_FRY {
     path "versions.yml",                                                emit: versions
 
     script:
+    // The index of the sample's k-mer length
+    def index = sampleSalmonIndex(salmon_index, sampleSalmonK(meta))
     // Retrieve settings from custom parameters if set, otherwise from conf/seqtech_parameters.config.
     // Protocol 'seqspec' fills the ones not set from the layout derived from the seqspec file
     // (SEQSPEC_LAYOUT), in the script below.
-    def seqtech = params.seqtech_parameters[params.protocol]
+    def seqtech = params.seqtech_parameters[meta.protocol]
     def bc_geom = params.alevin_bc_geometry ?: seqtech.alevin_bc_geometry
     def umi_geom = params.alevin_umi_geometry ?: seqtech.alevin_umi_geometry
     def read_geom = params.alevin_read_geometry ?: seqtech.alevin_read_geometry
 
-    // The seqspec layout replaces the protocol's geometries, but not geometries set in the run
-    def geom_from_layout = seqspec_layout ? [
+    // The seqspec layout replaces the protocol's geometries, but not geometries set in the run.
+    // Only for samples of protocol 'seqspec': in a run of several protocols the others get it staged too.
+    def layout_file = meta.protocol == 'seqspec' && seqspec_layout ? seqspec_layout : ''
+    def geom_from_layout = layout_file ? [
         bc:   params.alevin_bc_geometry ? '' : 'yes',
         umi:  params.alevin_umi_geometry ? '' : 'yes',
         read: params.alevin_read_geometry ? '' : 'yes'
     ] : [bc: '', umi: '', read: '']
 
-    if (!seqspec_layout && (!bc_geom || !umi_geom || !read_geom)) {
-        error "No alevin geometry defined for protocol '${params.protocol}'. Set 'alevin_bc_geometry', 'alevin_umi_geometry' and 'alevin_read_geometry' in the configuration file."
+    if (!layout_file && (!bc_geom || !umi_geom || !read_geom)) {
+        error "No alevin geometry defined for protocol '${meta.protocol}'. Set 'alevin_bc_geometry', 'alevin_umi_geometry' and 'alevin_read_geometry' in the configuration file."
     }
 
     // Mapping-rate check: salmon runs under bin/mapping_rate_guard.sh, which reads
@@ -98,7 +114,7 @@ process ALEVIN_FRY {
     def whitelists = (bc_whitelist instanceof List ? bc_whitelist : [bc_whitelist]).findAll { it }
     def recalls_cells = params.cellfilter_method in ['second_derivative', 'manual_cutoff']
     def knee_reason = !recalls_cells ? "cellfilter_method '${params.cellfilter_method}' uses alevin-fry's own knee as the cell call"
-        : !whitelists && !observed_permit ? "no barcode whitelist for protocol '${params.protocol}'"
+        : !whitelists && !observed_permit ? "no barcode whitelist for protocol '${meta.protocol}'"
         : ''
 
     // A whitelist given in parts (one per barcode segment) is expanded into every combination
@@ -134,22 +150,22 @@ process ALEVIN_FRY {
     """
     echo -e "\\n\\n==================  ALEVIN-FRY =================="
     echo "Sample ID: ${meta}"
-    echo "Salmon Index: ${salmon_index}"
+    echo "Salmon Index: ${index}"
     echo "Splici reference: ${splici_index_reference}"
     echo "cDNA read: ${fastq_cDNA}"
     echo "CB/UMI read: ${fastq_BC_UMI}"
     BC_GEOM="${bc_geom ?: ''}"
     UMI_GEOM="${umi_geom ?: ''}"
     READ_GEOM="${read_geom ?: ''}"
-    if [[ -n "${seqspec_layout}" ]]; then
+    if [[ -n "${layout_file}" ]]; then
         # Geometry derived from the seqspec file (SEQSPEC_LAYOUT, bin/seqspec_layout.py)
-        source ${seqspec_layout}
+        source ${layout_file}
         if [[ "${geom_from_layout.bc}" == "yes" ]]; then BC_GEOM="\${SEQSPEC_ALEVIN_BC}"; fi
         if [[ "${geom_from_layout.umi}" == "yes" ]]; then UMI_GEOM="\${SEQSPEC_ALEVIN_UMI}"; fi
         if [[ "${geom_from_layout.read}" == "yes" ]]; then READ_GEOM="\${SEQSPEC_ALEVIN_READ}"; fi
     fi
     if [[ -z "\${BC_GEOM}" || -z "\${UMI_GEOM}" || -z "\${READ_GEOM}" ]]; then
-        echo "ERROR: no alevin geometry for protocol '${params.protocol}' (bc '\${BC_GEOM}', umi '\${UMI_GEOM}', read '\${READ_GEOM}'). Set 'alevin_bc_geometry', 'alevin_umi_geometry' and 'alevin_read_geometry'." >&2
+        echo "ERROR: no alevin geometry for protocol '${meta.protocol}' (bc '\${BC_GEOM}', umi '\${UMI_GEOM}', read '\${READ_GEOM}'). Set 'alevin_bc_geometry', 'alevin_umi_geometry' and 'alevin_read_geometry'." >&2
         exit 1
     fi
     echo "Geometry (bc / umi / read): \${BC_GEOM} / \${UMI_GEOM} / \${READ_GEOM}"
@@ -159,7 +175,7 @@ process ALEVIN_FRY {
 
     echo -e "\\n\\n-------------  Salmon Alevin -------------------"
     ${mapping_guard} salmon alevin \\
-        -i ${salmon_index} \\
+        -i ${index} \\
         -l A \\
         -1 ${read1} \\
         -2 ${fastq_cDNA} \\

@@ -24,7 +24,7 @@ workflow marsseq_workflow {
         ch_versions = channel.empty()
 
         if (params.perform_demultiplexing) {
-            log.info "MARS-seq '${params.protocol}': rebuilding reads, the batch barcode moves in front of the cell barcode and UMI."
+            log.info "MARS-seq: rebuilding reads, the batch barcode moves in front of the cell barcode and UMI."
             MARSSEQ_BUILD_READS(ch_samplesheet)
             out_samplesheet = MARSSEQ_BUILD_READS.out.reformatted_files
             ch_versions = ch_versions.mix(MARSSEQ_BUILD_READS.out.versions)

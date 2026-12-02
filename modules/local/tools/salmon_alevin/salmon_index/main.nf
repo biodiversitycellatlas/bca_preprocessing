@@ -16,10 +16,11 @@ process SALMON_INDEX {
     input:
     path(splici_index_reference)
     val(index_suffix)
-    val(kmer)                   // k-mer length (odd, at most 31): mapping_alevin.nf resolves it from salmon_index_k
+    tuple val(kmer), val(k_suffix)  // k-mer length (odd, at most 31), resolved per protocol in mapping_alevin.nf; k_suffix
+                                    // '_k<k>' tells the indices apart when the run's protocols need several, else ''
 
     output:
-    path("salmon_index${index_suffix}/"), emit: salmon_index
+    path("salmon_index${index_suffix}${k_suffix}/"), emit: salmon_index
     path "versions.yml",   emit: versions
 
 
@@ -30,7 +31,7 @@ process SALMON_INDEX {
     # Build reference index
     salmon index \\
         -t ${splici_index_reference}/*.fa \\
-        -i ./salmon_index${index_suffix} \\
+        -i ./salmon_index${index_suffix}${k_suffix} \\
         -k ${kmer} \\
         -p ${task.cpus}
 

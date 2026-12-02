@@ -30,7 +30,7 @@ workflow oak_workflow {
         ch_cellranger_outs = channel.empty()
 
         if (params.perform_demultiplexing) {
-            log.info "OAK '${params.protocol}': demultiplexing aliquots on their i7 (optional) and i5 index."
+            log.info "OAK: demultiplexing aliquots on their i7 (optional) and i5 index."
             OAK_DEMUX(ch_samplesheet)
             out_samplesheet = OAK_DEMUX.out.demux_files
             ch_versions = ch_versions.mix(OAK_DEMUX.out.versions)

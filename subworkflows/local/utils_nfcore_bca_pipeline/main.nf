@@ -275,21 +275,6 @@ workflow PIPELINE_INITIALISATION {
         error("Unknown 'run_method' = '${params.run_method}'. Use one of: ${valid_run_methods.join(', ')}.")
     }
 
-    //
-    // Fail fast on vendor pipeline settings that would silently do nothing
-    //
-    // An 'external_pipeline_only' run with no vendor pipeline to run would only pre-process
-    // and still report success, and a vendor installation that does not exist would be
-    // skipped without a word. Settings of another protocol's vendor pipeline, or given
-    // with 'post_mapping', are only warned about, as is a vendor pipeline enabled under a
-    // profile it cannot run under (it may still be on the compute nodes' PATH).
-    //
-    def vendor_check = VendorPipelines.check(params, workflow.containerEngine)
-    vendor_check.warnings.each { message -> log.warn(message) }
-    if (vendor_check.errors) {
-        error(vendor_check.errors.join("\n"))
-    }
-
     def valid_cellfilter_methods = ["star_solocellfilter", "second_derivative", "manual_cutoff"]
     if (!(params.cellfilter_method in valid_cellfilter_methods)) {
         error("Unknown 'cellfilter_method' = '${params.cellfilter_method}'. Use one of: ${valid_cellfilter_methods.join(', ')}.")
@@ -385,14 +370,63 @@ workflow PIPELINE_INITIALISATION {
         }
     }
 
+    def samplesheet_rows = samples_file.splitCsv(header: true, sep: ',')
+
+    //
+    // The protocol of every sample: its row's 'protocol' column, or for a samplesheet
+    // without that column the 'protocol' parameter (lib/Protocols.groovy). A run of
+    // several protocols cannot share 'bc_whitelist' or a read-layout setting.
+    //
+    def protocol_check = Protocols.check(params, samplesheet_rows, samplesheetHasProtocolColumn(samples_file))
+    protocol_check.warnings.each { message -> log.warn(message) }
+    if (protocol_check.errors) {
+        error("The protocols of the run cannot be used:\n  " + protocol_check.errors.join("\n  "))
+    }
+    def protocol_of = protocol_check.bySample
+    def run_protocols = protocol_check.protocols
+    if (run_protocols.size() > 1) {
+        log.info "Protocols of the run: ${run_protocols.collect { p -> "${p} (${protocol_of.values().count { sp -> sp == p }} sample(s))" }.join(', ')}"
+    }
+
+    //
+    // Fail fast on vendor pipeline settings that would silently do nothing
+    //
+    // An 'external_pipeline_only' run with no vendor pipeline to run would only pre-process
+    // and still report success, and a vendor installation that does not exist would be
+    // skipped without a word. Settings of a vendor pipeline no protocol of the run has, or
+    // given with 'post_mapping', are only warned about, as is a vendor pipeline enabled under
+    // a profile it cannot run under (it may still be on the compute nodes' PATH).
+    //
+    def vendor_check = VendorPipelines.check(params, workflow.containerEngine, run_protocols)
+    vendor_check.warnings.each { message -> log.warn(message) }
+    if (vendor_check.errors) {
+        error(vendor_check.errors.join("\n"))
+    }
+
+    //
+    // Fail fast on STAR extra arguments that repeat an option the pipeline gives STAR itself
+    //
+    // STAR refuses an option given twice, but only once mapping starts, after the index is
+    // built. Options of the read layout are fine: the extra arguments replace them.
+    //
+    def star_runs = AnalyticalRuns.plan(params)
+    if (params.run_method != 'post_mapping' && (star_runs.star_standard || star_runs.star_geneext || star_runs.geneext_input)) {
+        def star_problems = ([StarSettings.templateConflicts(params.star_extraargs, "'star_extraargs'")] +
+            run_protocols.collect { protocol ->
+                StarSettings.templateConflicts(Protocols.settings(params, protocol).star_extraargs,
+                    "The 'star_extraargs' of protocol '${protocol}' in conf/seqtech_parameters.config".toString())
+            }).findAll { message -> message }
+        if (star_problems) {
+            error(star_problems.join("\n"))
+        }
+    }
+
     //
     // Fail fast on manual cutoffs that are not actually given
     //
     // The cutoff is per sample and has no sensible default, so a missing one would
     // silently fall back to the second-derivative call it was meant to replace.
     //
-    def samplesheet_rows = samples_file.splitCsv(header: true, sep: ',')
-
     // An empty column is not a cutoff, so it is not worth warning about
     def has_cutoffs = samplesheet_rows.any { row -> row.manual_cutoff?.toString()?.trim() }
 
@@ -489,24 +523,28 @@ workflow PIPELINE_INITIALISATION {
     //
     // CRAM input: fail fast on combinations the pipeline cannot read
     //
-    def scalebio   = params.protocol in ['scalebio_quantum_rna', 'scalebio_rna_v1_1']
+    // Checked per protocol: in a run of several protocols only some samples may come as CRAMs
     def cram_rows  = samplesheet_rows.findAll { row -> row.cram?.toString()?.trim() }
     if (cram_rows) {
-        if (params.cram_type == 'ultima' && !scalebio) {
-            error("'cram_type' = 'ultima' reads ScaleBio barcodes from the Ultima trimmer's tags, so it needs a ScaleBio 'protocol' (got '${params.protocol}').")
-        }
-        if (params.cram_type == 'illumina' && !params.seqtech_parameters[params.protocol]?.cdna_read) {
-            error("CRAM input needs to know which read holds the cDNA ('cdna_read' in conf/seqtech_parameters.config), which protocol '${params.protocol}' does not set.")
-        }
-        if (params.cram_type == 'ultima' && !(params.scalebio_ultima_umi ?: params.seqtech_parameters[params.protocol]?.scalebio_ultima_umi)) {
-            error(
-                "Ultima CRAMs: protocol '${params.protocol}' has no default UMI location; set 'scalebio_ultima_umi' to where the Ultima trimmer left the UMI, either 'tag:XX'\n" +
-                "(a SAM tag) or 'seq:START:LENGTH' (its place in the read, 0-based; it is cut from the cDNA).\n" +
-                "Look at a read with: samtools view ${cram_rows[0].cram} | head -1"
-            )
-        }
-        if (params.cram_type == 'ultima' && !(params.scalebio_ultima_tags ?: params.seqtech_parameters[params.protocol]?.scalebio_ultima_tags)) {
-            error("Ultima CRAMs: protocol '${params.protocol}' has no default barcode tags; set 'scalebio_ultima_tags' (e.g. 'lig=b1,rt=b2,pcr=RG').")
+        def cram_protocols = cram_rows.collect { row -> protocol_of[row.sample?.toString()?.trim()] }.findAll { p -> p }.unique()
+        cram_protocols.each { protocol ->
+            def seqtech = Protocols.settings(params, protocol)
+            if (params.cram_type == 'ultima' && Protocols.family(protocol) != 'scalebio') {
+                error("'cram_type' = 'ultima' reads ScaleBio barcodes from the Ultima trimmer's tags, so it needs a ScaleBio protocol (got '${protocol}' for a sample read from CRAMs).")
+            }
+            if (params.cram_type == 'illumina' && !seqtech.cdna_read) {
+                error("CRAM input needs to know which read holds the cDNA ('cdna_read' in conf/seqtech_parameters.config), which protocol '${protocol}' does not set.")
+            }
+            if (params.cram_type == 'ultima' && !(params.scalebio_ultima_umi ?: seqtech.scalebio_ultima_umi)) {
+                error(
+                    "Ultima CRAMs: protocol '${protocol}' has no default UMI location; set 'scalebio_ultima_umi' to where the Ultima trimmer left the UMI, either 'tag:XX'\n" +
+                    "(a SAM tag) or 'seq:START:LENGTH' (its place in the read, 0-based; it is cut from the cDNA).\n" +
+                    "Look at a read with: samtools view ${cram_rows[0].cram} | head -1"
+                )
+            }
+            if (params.cram_type == 'ultima' && !(params.scalebio_ultima_tags ?: seqtech.scalebio_ultima_tags)) {
+                error("Ultima CRAMs: protocol '${protocol}' has no default barcode tags; set 'scalebio_ultima_tags' (e.g. 'lig=b1,rt=b2,pcr=RG').")
+            }
         }
         if (params.cram_type == 'ultima' && !params.star_soloStrand) {
             log.info(
@@ -528,6 +566,7 @@ workflow PIPELINE_INITIALISATION {
             }
             def meta = [
                 id             : sample,
+                protocol       : protocol_of[sample],
                 expected_cells : row.expected_cells ? row.expected_cells.toInteger() : null,
                 manual_cutoff  : row.manual_cutoff ? row.manual_cutoff.toInteger() : null,
                 p5             : row.p5 ? row.p5 : '',
@@ -661,6 +700,27 @@ def schemaParamTypes() {
     return groups.collectEntries { group ->
         ((group['properties'] ?: [:]) as Map).collectEntries { name, spec -> [name, [spec['type']].flatten()] }
     }
+}
+
+//
+// Whether the samplesheet has a 'protocol' column, read from its header: splitCsv only
+// shows the columns through the rows, and a column may be present but empty in a row
+//
+def samplesheetHasProtocolColumn(samples_file) {
+    def header = samples_file.withReader { reader -> reader.readLine() } ?: ''
+    return header.replace('﻿', '').split(',').collect { col -> col.trim().replaceAll(/^"|"$/, '') }.contains('protocol')
+}
+
+//
+// The protocols of the run, sorted: those of the samplesheet's 'protocol' column, or the
+// 'protocol' parameter. Read again here, rather than passed out of PIPELINE_INITIALISATION,
+// since the workflows decide on them while they are being built, before any channel emits.
+// PIPELINE_INITIALISATION has already stopped the run on a samplesheet that fails the checks.
+//
+def runProtocols() {
+    def samples_file = file(params.input)
+    def rows = samples_file.splitCsv(header: true, sep: ',')
+    return Protocols.check(params, rows, samplesheetHasProtocolColumn(samples_file)).protocols
 }
 
 //

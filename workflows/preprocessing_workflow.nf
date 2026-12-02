@@ -34,17 +34,20 @@ include { SEQSPEC_LAYOUT                } from '../modules/local/custom/manipula
         - Sci-RNA-seq3: Pre-processing based on the sci-rocket pipeline
         - MARS-seq: Rebuilding the reads so the batch barcode joins the cell barcode and UMI
         - ScaleBio: Correcting the barcodes over all reads and splitting the samples by RT well
+
+        Each sample goes through the pre-processing of its own protocol (meta.protocol), so
+        a samplesheet may hold samples of several protocols (lib/Protocols.groovy).
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 workflow preprocessing_workflow {
     take:
         ch_samplesheet
+        protocols       // the run's protocols, sorted (lib/Protocols.groovy): one, or several from the samplesheet
 
     main:
-        // Merge fastq files of duplicate sample IDs. ScaleBio samples share their library's
-        // FASTQs, which SCALEBIO_DEMUX reads once per lane, so they are not merged per sample.
-        def scalebio = params.protocol in ['scalebio_quantum_rna', 'scalebio_rna_v1_1']
         def ch_versions = channel.empty()
+        def multi       = protocols.size() > 1
+        def families    = protocols.collect { protocol -> Protocols.family(protocol) }.unique()
 
         // CRAM input. Illumina-style CRAMs (both reads, index reads in the BC/QT tags) become
         // bcl-convert-named FASTQs here, so every step after reads FASTQs. Ultima CRAMs hold
@@ -66,8 +69,7 @@ workflow preprocessing_workflow {
             ch_versions = ch_versions.mix(CRAM_TO_FASTQ.out.versions.first())
 
             // A sample's CRAMs back together in their samplesheet order, the cDNA read in the
-            // slot the protocol reads it from
-            def cdna_read = params.seqtech_parameters[params.protocol]?.cdna_read
+            // slot the sample's protocol reads it from
             def ch_fastqs_by_cram = CRAM_TO_FASTQ.out.fastqs
                 .map { cram_meta, r1, r2, indices -> [cram_meta.path, [r1, r2, [indices].flatten()]] }
             def ch_converted = ch_split.cram
@@ -82,124 +84,174 @@ workflow preprocessing_workflow {
                     def r1s = parts.collect { p -> p[0] }
                     def r2s = parts.collect { p -> p[1] }
                     def indices = parts.collectMany { p -> p[2] }
+                    def cdna_read = Protocols.settings(params, metas[0].protocol).cdna_read
                     cdna_read == 'R1' ? [metas[0], r1s, r2s, indices, input_files[0]] : [metas[0], r2s, r1s, indices, input_files[0]]
                 }
             ch_input = ch_split.fastq.mix(ch_converted)
         }
 
-        merged_samplesheet = ch_input
-        if (!scalebio) {
-            MERGE_FASTQS(ch_input)
-            merged_samplesheet = MERGE_FASTQS.out.merged_files
-            ch_versions = MERGE_FASTQS.out.versions
+        // Merge fastq files of duplicate sample IDs. ScaleBio samples share their library's
+        // FASTQs, which SCALEBIO_DEMUX reads once per lane, so they are not merged per sample.
+        def ch_merge = ch_input.branch { row ->
+            scalebio: Protocols.family(row[0].protocol) == 'scalebio'
+            other:    true
+        }
+        def ch_merged = ch_merge.scalebio
+        if (families.any { fam -> fam != 'scalebio' }) {
+            MERGE_FASTQS(ch_merge.other)
+            ch_merged = MERGE_FASTQS.out.merged_files.mix(ch_merge.scalebio)
+            ch_versions = ch_versions.mix(MERGE_FASTQS.out.versions)
         }
 
-        // Vendor pipeline results the mapping statistics are read from, as [pipeline, meta, file]
-        def ch_vendor_results = channel.empty()
-
-        // Whitelists of their own per sample, as [sample id, [files in segment order]]: only
-        // sciRNAseq3, where sci-rocket writes each sample's barcodes. The mappers then take
-        // these in place of bc_whitelist_ch, which stays empty.
-        def bc_whitelist_by_sample_ch = channel.empty()
-
-        // The barcode whitelist as a list of files, one per barcode segment in segment order,
-        // and empty without one (e.g. MARS-seq). 'bc_whitelist' gives one or more URLs or
-        // paths, separated by whitespace: URLs are downloaded, paths are staged into the
-        // tasks, so a relative path is read against the launch directory like any parameter.
-        def whitelist_tokens = params.bc_whitelist?.toString()?.trim()?.tokenize() ?: []
-        def whitelist_urls   = whitelist_tokens.findAll { token -> token ==~ /(?i)^(https?|ftp):\/\/.+/ }
-        if (whitelist_urls && whitelist_urls.size() != whitelist_tokens.size()) {
-            error("'bc_whitelist' mixes URLs and paths ('${params.bc_whitelist}'): give either URLs or paths, so the segments stay in order.")
-        }
-
-        def resolved_whitelist
-        if (whitelist_urls) {
-            DOWNLOAD_WHITELIST(whitelist_urls.join(' '))
-            ch_versions = ch_versions.mix(DOWNLOAD_WHITELIST.out.versions)
-            resolved_whitelist = DOWNLOAD_WHITELIST.out.whitelist.map { files -> [files].flatten() }
-        } else {
-            def missing = whitelist_tokens.findAll { token -> !file(token).exists() }
-            if (missing) {
-                error("'bc_whitelist' names file(s) that do not exist: ${missing.join(', ')} (relative paths are read from the launch directory, ${workflow.launchDir}).")
+        // The barcode whitelist of every protocol, as [protocol, [files]]: a list of files, one
+        // per barcode segment in segment order, and empty without one (e.g. MARS-seq). Each
+        // protocol reads its entry of 'bc_whitelist' as a map, or in a run of one protocol
+        // 'bc_whitelist' as a string (lib/Protocols.groovy): one or more URLs or paths. URLs are
+        // downloaded, paths are staged into the tasks, so a relative path is read against the
+        // launch directory like any parameter.
+        def whitelist_of = protocols.collectEntries { protocol -> [(protocol): Protocols.whitelist(params, protocol, multi)] }
+        def wl_local = []
+        def wl_urls  = []
+        protocols.each { protocol ->
+            def wl     = whitelist_of[protocol]
+            def tokens = wl.tokens
+            def urls   = tokens.findAll { token -> token ==~ /(?i)^(https?|ftp):\/\/.+/ }
+            if (urls && urls.size() != tokens.size()) {
+                error("${wl.param} mixes URLs and paths ('${tokens.join(' ')}'): give either URLs or paths, so the segments stay in order.")
             }
-            resolved_whitelist = channel.value(whitelist_tokens.collect { token -> file(token) })
+            if (urls) {
+                wl_urls << [protocol, urls.join(' ')]
+            } else {
+                def missing = tokens.findAll { token -> !file(token).exists() }
+                if (missing) {
+                    error("${wl.param} names file(s) that do not exist: ${missing.join(', ')} (relative paths are read from the launch directory, ${workflow.launchDir}).")
+                }
+                wl_local << [protocol, tokens.collect { token -> file(token) }]
+            }
+        }
+        def ch_wl_given = channel.fromList(wl_local)
+        if (wl_urls) {
+            DOWNLOAD_WHITELIST(channel.fromList(wl_urls))
+            ch_versions = ch_versions.mix(DOWNLOAD_WHITELIST.out.versions.first())
+            ch_wl_given = ch_wl_given.mix(DOWNLOAD_WHITELIST.out.whitelist.map { protocol, files -> [protocol, [files].flatten()] })
         }
 
-        // The barcode/UMI layout read from the seqspec file (protocol 'seqspec'), which both
-        // mappers and the barcode check take; empty for the other protocols
+        // The whitelists the mappers take, as [protocol, [files]]: the given ones, or the lists
+        // a protocol's pre-processing rewrites them into (Parse, SPLiT-seq, ScaleBio, seqspec)
+        def ch_mapper_wl = channel.empty()
+
+        // Whitelists of their own per sample, as [sample id, [files]]: only sciRNAseq3, where
+        // sci-rocket writes each sample's barcodes
+        def ch_wl_own_sample = channel.empty()
+
+        // Pre-processed reads, vendor pipeline results the mapping statistics are read from
+        // (as [pipeline, meta, file]), and the barcode/UMI layout read from the seqspec file
+        // (protocol 'seqspec'), which both mappers and the barcode check take for the samples
+        // of that protocol; empty for the other protocols
+        def data_output_ch    = channel.empty()
+        def ch_vendor_results = channel.empty()
         def seqspec_layout_ch = channel.value([])
 
-        // Check for protocol and run appropriate pre-processing workflow
-        if (params.protocol in ['parse_biosciences_WT_mini', 'parse_biosciences_WT']) {
-            parse_workflow(merged_samplesheet)
-            data_output_ch = parse_workflow.out.data_output
+        // Each sample goes through the pre-processing of its protocol
+        def ch_family = ch_merged.branch { row ->
+            parse:       Protocols.family(row[0].protocol) == 'parse'
+            splitseq:    Protocols.family(row[0].protocol) == 'splitseq'
+            bd_rhapsody: Protocols.family(row[0].protocol) == 'bd_rhapsody'
+            tenx:        Protocols.family(row[0].protocol) == '10x'
+            oak:         Protocols.family(row[0].protocol) == 'oak'
+            sciRNAseq3:  Protocols.family(row[0].protocol) == 'sciRNAseq3'
+            marsseq:     Protocols.family(row[0].protocol) == 'marsseq'
+            seqspec:     Protocols.family(row[0].protocol) == 'seqspec'
+        }
+        // The given whitelists of the protocols whose pre-processing keeps them as they are
+        def ch_wl_as_given = ch_wl_given.filter { protocol, _files -> Protocols.family(protocol) in ['bd_rhapsody', '10x', 'oak', 'marsseq'] }
+        ch_mapper_wl = ch_mapper_wl.mix(ch_wl_as_given)
+
+        if ('parse' in families) {
+            def protocol = Protocols.ofFamily(protocols, 'parse')[0]
+            parse_workflow(ch_family.parse)
+            data_output_ch = data_output_ch.mix(parse_workflow.out.data_output)
             // With the round-1 barcodes merged per well, the reads carry only T barcodes in
             // bc1: their list replaces the first whitelist file, bc2 and bc3 stay as given
-            bc_whitelist_ch  = params.parse_collapse_bc1
-                ? resolved_whitelist.map { files -> [files] }.combine(parse_workflow.out.bc1_whitelist)
+            def given_wl = whitelistOf(ch_wl_given, protocol)
+            def parse_wl = params.parse_collapse_bc1
+                ? given_wl.map { files -> [files] }.combine(parse_workflow.out.bc1_whitelist)
                     .map { files, t_list -> [t_list] + files.drop(1) }.first()
-                : resolved_whitelist
+                : given_wl
+            ch_mapper_wl = ch_mapper_wl.mix(parse_wl.map { files -> [protocol, files] })
             ch_versions = ch_versions.mix(parse_workflow.out.versions)
-            ch_vendor_results = parse_workflow.out.splitpipe_stats.map { meta, f -> ['splitpipe', meta, f] }
+            ch_vendor_results = ch_vendor_results.mix(parse_workflow.out.splitpipe_stats.map { meta, f -> ['splitpipe', meta, f] })
+        }
 
-        } else if (params.protocol == 'splitseq_v1') {
-            if (!whitelist_tokens) {
-                error("SPLiT-seq matches every barcode against its list: set 'bc_whitelist' to the 96 SPLiT-seq barcodes, one list for all three rounds (see docs/PROTOCOLS_AND_WHITELISTS.md).")
+        if ('splitseq' in families) {
+            def protocol = Protocols.ofFamily(protocols, 'splitseq')[0]
+            if (!whitelist_of[protocol].tokens) {
+                error("SPLiT-seq matches every barcode against its list: set ${whitelist_of[protocol].param} to the 96 SPLiT-seq barcodes, one list for all three rounds (see docs/PROTOCOLS_AND_WHITELISTS.md).")
             }
-            splitseq_workflow(merged_samplesheet, resolved_whitelist)
-            data_output_ch  = splitseq_workflow.out.data_output
-            bc_whitelist_ch = splitseq_workflow.out.bc_whitelist
+            splitseq_workflow(ch_family.splitseq, whitelistOf(ch_wl_given, protocol), protocol)
+            data_output_ch = data_output_ch.mix(splitseq_workflow.out.data_output)
+            ch_mapper_wl = ch_mapper_wl.mix(splitseq_workflow.out.bc_whitelist.map { files -> [protocol, files] })
             ch_versions = ch_versions.mix(splitseq_workflow.out.versions)
+        }
 
-        } else if (params.protocol in ['bd_rhapsody_v1', 'bd_rhapsody_enhancedbeads']) {
-            bd_rhapsody_workflow(merged_samplesheet)
-            data_output_ch = bd_rhapsody_workflow.out.data_output
-            bc_whitelist_ch  = resolved_whitelist
+        if ('bd_rhapsody' in families) {
+            bd_rhapsody_workflow(ch_family.bd_rhapsody)
+            data_output_ch = data_output_ch.mix(bd_rhapsody_workflow.out.data_output)
             ch_versions = ch_versions.mix(bd_rhapsody_workflow.out.versions)
+        }
 
-        } else if (params.protocol in ['10xv2', '10xv3', '10xv4']) {
-            tenx_genomics_workflow(merged_samplesheet)
-            data_output_ch = tenx_genomics_workflow.out.data_output
-            bc_whitelist_ch  = resolved_whitelist
+        if ('10x' in families) {
+            tenx_genomics_workflow(ch_family.tenx)
+            data_output_ch = data_output_ch.mix(tenx_genomics_workflow.out.data_output)
             ch_versions = ch_versions.mix(tenx_genomics_workflow.out.versions)
-            ch_vendor_results = tenx_genomics_workflow.out.cellranger_outs.map { meta, outs -> ['cellranger', meta, outs] }
+            ch_vendor_results = ch_vendor_results.mix(tenx_genomics_workflow.out.cellranger_outs.map { meta, outs -> ['cellranger', meta, outs] })
+        }
 
-        } else if (params.protocol == 'oak_v1') {
-            oak_workflow(merged_samplesheet)
-            data_output_ch = oak_workflow.out.data_output
-            bc_whitelist_ch  = resolved_whitelist
+        if ('oak' in families) {
+            oak_workflow(ch_family.oak)
+            data_output_ch = data_output_ch.mix(oak_workflow.out.data_output)
             ch_versions = ch_versions.mix(oak_workflow.out.versions)
-            ch_vendor_results = oak_workflow.out.cellranger_outs.map { meta, outs -> ['cellranger', meta, outs] }
+            ch_vendor_results = ch_vendor_results.mix(oak_workflow.out.cellranger_outs.map { meta, outs -> ['cellranger', meta, outs] })
+        }
 
-        } else if (params.protocol == 'sciRNAseq3') {
-            sciRNAseq3_nogather_workflow(merged_samplesheet, resolved_whitelist)
-            data_output_ch   = sciRNAseq3_nogather_workflow.out.data_output
-            // Each sample is mapped against its own lists from sci-rocket
-            bc_whitelist_by_sample_ch = sciRNAseq3_nogather_workflow.out.bc_whitelist
-            bc_whitelist_ch  = channel.value([])
-            ch_versions = ch_versions.mix(sciRNAseq3_nogather_workflow.out.versions)
-
-        } else if (params.protocol in ['marsseq_v1', 'marsseq_v2']) {
-            marsseq_workflow(merged_samplesheet)
-            data_output_ch = marsseq_workflow.out.data_output
-            ch_versions = ch_versions.mix(marsseq_workflow.out.versions)
-
-            // MARS-seq has no barcode whitelist; an empty list makes STARsolo use '--soloCBwhitelist None'
-            bc_whitelist_ch  = resolved_whitelist
-
-        } else if (scalebio) {
-            if (!whitelist_tokens) {
-                error("ScaleBio corrects every barcode against its list: set 'bc_whitelist' to the barcode lists, one per segment in segment order (see docs/PROTOCOLS_AND_WHITELISTS.md).")
+        if ('sciRNAseq3' in families) {
+            def protocol = Protocols.ofFamily(protocols, 'sciRNAseq3')[0]
+            if (!whitelist_of[protocol].tokens) {
+                error("sci-rocket demultiplexes on the barcodes in ${whitelist_of[protocol].param}, which is not set.")
             }
-            scalebio_workflow(ch_input, resolved_whitelist)
-            data_output_ch   = scalebio_workflow.out.data_output
-            // The canonical barcodes SCALEBIO_DEMUX writes into the synthetic barcode read
-            bc_whitelist_ch  = scalebio_workflow.out.bc_whitelist
-            ch_versions = ch_versions.mix(scalebio_workflow.out.versions)
+            sciRNAseq3_nogather_workflow(ch_family.sciRNAseq3, whitelistOf(ch_wl_given, protocol), protocol)
+            data_output_ch = data_output_ch.mix(sciRNAseq3_nogather_workflow.out.data_output)
+            // Each sample is mapped against its own lists from sci-rocket
+            ch_wl_own_sample = ch_wl_own_sample.mix(sciRNAseq3_nogather_workflow.out.bc_whitelist)
+            ch_versions = ch_versions.mix(sciRNAseq3_nogather_workflow.out.versions)
+        }
 
-        } else if (params.protocol == 'seqspec') {
+        if ('marsseq' in families) {
+            // MARS-seq has no barcode whitelist; an empty list makes STARsolo use '--soloCBwhitelist None'
+            marsseq_workflow(ch_family.marsseq)
+            data_output_ch = data_output_ch.mix(marsseq_workflow.out.data_output)
+            ch_versions = ch_versions.mix(marsseq_workflow.out.versions)
+        }
+
+        if ('scalebio' in families) {
+            def protocol = Protocols.ofFamily(protocols, 'scalebio')[0]
+            if (!whitelist_of[protocol].tokens) {
+                error("ScaleBio corrects every barcode against its list: set ${whitelist_of[protocol].param} to the barcode lists, one per segment in segment order (see docs/PROTOCOLS_AND_WHITELISTS.md).")
+            }
+            // The unmerged reads: SCALEBIO_DEMUX reads each library once per lane
+            scalebio_workflow(ch_merge.scalebio, whitelistOf(ch_wl_given, protocol), protocol)
+            data_output_ch = data_output_ch.mix(scalebio_workflow.out.data_output)
+            // The canonical barcodes SCALEBIO_DEMUX writes into the synthetic barcode read
+            ch_mapper_wl = ch_mapper_wl.mix(scalebio_workflow.out.bc_whitelist.map { files -> [protocol, files] })
+            ch_versions = ch_versions.mix(scalebio_workflow.out.versions)
+        }
+
+        if ('seqspec' in families) {
+            def protocol = 'seqspec'
+            def whitelist_tokens = whitelist_of[protocol].tokens
+            def whitelist_param  = whitelist_of[protocol].param
             if (!params.seqspec_file || !file(params.seqspec_file).exists()) {
-                error("'protocol' = 'seqspec' reads the read layout from 'seqspec_file', which is ${params.seqspec_file ? "'${params.seqspec_file}' and does not exist" : 'not set'}.")
+                error("protocol 'seqspec' reads the read layout from 'seqspec_file', which is ${params.seqspec_file ? "'${params.seqspec_file}' and does not exist" : 'not set'}.")
             }
             // The layout is read once, before any index is built, so a spec the mappers cannot
             // use stops the run here. The remote onlists are downloaded only when they are used.
@@ -208,13 +260,14 @@ workflow preprocessing_workflow {
             seqspec_layout_ch = SEQSPEC_LAYOUT.out.layout
             ch_versions = ch_versions.mix(SEQSPEC_LAYOUT.out.versions)
 
-            seqspec_workflow(merged_samplesheet)
-            data_output_ch = seqspec_workflow.out.data_output
+            seqspec_workflow(ch_family.seqspec)
+            data_output_ch = data_output_ch.mix(seqspec_workflow.out.data_output)
             ch_versions = ch_versions.mix(seqspec_workflow.out.versions)
 
+            def seqspec_wl
             if (whitelist_tokens) {
-                log.info "protocol 'seqspec': barcode whitelist(s) from 'bc_whitelist'; the seqspec file's onlists are not used"
-                bc_whitelist_ch = resolved_whitelist
+                log.info "protocol 'seqspec': barcode whitelist(s) from ${whitelist_param}; the seqspec file's onlists are not used"
+                seqspec_wl = whitelistOf(ch_wl_given, protocol)
             } else {
                 // The spec's onlists, one per barcode region in read order: remote ones as
                 // SEQSPEC_LAYOUT downloaded them, local ones read relative to the spec's folder
@@ -222,17 +275,17 @@ workflow preprocessing_workflow {
                 def ch_fetched = SEQSPEC_LAYOUT.out.onlist_files
                     .map { files -> [[files].flatten()] }
                     .ifEmpty([[]])
-                bc_whitelist_ch = SEQSPEC_LAYOUT.out.onlists
+                seqspec_wl = SEQSPEC_LAYOUT.out.onlists
                     .combine(ch_fetched)
                     .map { tsv, fetched ->
                         def rows = tsv.readLines().findAll { line -> line.trim() }.collect { line -> line.split('\t', -1) as List }
                         def without = rows.findAll { row -> !row[3] }
                         if (without.size() == rows.size() && rows.size() == 1) {
-                            log.warn "protocol 'seqspec': the barcode region has no onlist in the seqspec file and 'bc_whitelist' is not set, so STARsolo runs without a whitelist, the barcode check is skipped and alevin-fry uses its knee."
+                            log.warn "protocol 'seqspec': the barcode region has no onlist in the seqspec file and ${whitelist_param} is not set, so STARsolo runs without a whitelist, the barcode check is skipped and alevin-fry uses its knee."
                             return []
                         }
                         if (without) {
-                            error("protocol 'seqspec': barcode region(s) ${without.collect { row -> row[1] }.join(', ')} have no onlist in '${params.seqspec_file}'. Set 'bc_whitelist' to the whitelists, one per barcode region in read order.")
+                            error("protocol 'seqspec': barcode region(s) ${without.collect { row -> row[1] }.join(', ')} have no onlist in '${params.seqspec_file}'. Set ${whitelist_param} to the whitelists, one per barcode region in read order.")
                         }
                         def lists = rows.collect { row ->
                             def onlist = row[2] == 'local'
@@ -247,36 +300,39 @@ workflow preprocessing_workflow {
                         lists
                     }
             }
-
-        } else {
-            error """
-            Invalid sequencing technology specified. Use one of the following parameters for 'protocol':
-            - 'parse_biosciences_WT_mini'
-            - 'parse_biosciences_WT'
-            - 'splitseq_v1'
-            - 'bd_rhapsody_v1'
-            - 'bd_rhapsody_enhancedbeads'
-            - '10xv2'
-            - '10xv3'
-            - '10xv4'
-            - 'oak_v1'
-            - 'sciRNAseq3'
-            - 'marsseq_v1'
-            - 'marsseq_v2'
-            - 'scalebio_quantum_rna'
-            - 'scalebio_rna_v1_1'
-            Or use 'seqspec' to specify a non-supported sequencing technique.
-            """
+            ch_mapper_wl = ch_mapper_wl.mix(seqspec_wl.map { files -> [protocol, files] })
         }
 
+        // Every sample's whitelist, as [sample id, [files]]: its protocol's, or (sciRNAseq3)
+        // its own. The mappers and the barcode check take each sample's from here.
+        def bc_whitelist_by_sample_ch = data_output_ch
+            .filter { row -> Protocols.family(row[0].protocol) != 'sciRNAseq3' }
+            .map { row -> [row[0].protocol, row[0].id] }
+            .combine(ch_mapper_wl, by: 0)
+            .map { _protocol, id, files -> [id, files] }
+            .mix(ch_wl_own_sample)
+
     emit:
-        merged_samplesheet = merged_samplesheet
+        merged_samplesheet = ch_merged
         data_output     = data_output_ch
-        bc_whitelist    = bc_whitelist_ch
         bc_whitelist_by_sample = bc_whitelist_by_sample_ch
         seqspec_layout  = seqspec_layout_ch
         vendor_results  = ch_vendor_results
         versions        = ch_versions
+}
+
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    FUNCTIONS
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+// One protocol's given whitelist, as a value channel of its list of files
+def whitelistOf(ch_wl_given, String protocol) {
+    return ch_wl_given
+        .filter { row -> row[0] == protocol }
+        .map { row -> row[1] }
+        .first()
 }
 
 /*

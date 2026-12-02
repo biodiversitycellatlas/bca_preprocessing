@@ -10,8 +10,10 @@ examples/
 ├── mars-seq/
 │   ├── conf/        # parameter config + samplesheet
 │   └── test_data/   # subsampled FASTQs + reference
-└── seqspec/
-    └── conf/        # seqspec file, parameter config + samplesheet (reads from 10x/test_data)
+├── seqspec/
+│   └── conf/        # seqspec file, parameter config + samplesheet (reads from 10x/test_data)
+└── multi_protocol/
+    └── conf/        # parameter config + samplesheet with two protocols (reads from 10x/test_data)
 ```
 
 ## Running a test
@@ -43,6 +45,19 @@ nextflow run main.nf \
 ```
 
 Output is written to `examples/seqspec/output/`; the derived layout is in `seqspec/seqspec_layout.env` there.
+
+**Several protocols in one run:**
+
+The same 10x reads twice, as two samples of different protocols: `spis_10x` as `10xv3` with its whitelist from `bc_whitelist['10xv3']`, `spis_seqspec` as `seqspec` with the layout and onlist of the seqspec example. The protocols come from the samplesheet's `protocol` column (see [Several protocols in one run](../docs/SAMPLESHEET.md#several-protocols-in-one-run)). Both samples should give about the same cells.
+
+```bash
+nextflow run main.nf \
+    -profile crg,conda,test \
+    -c examples/multi_protocol/conf/spis_multi_protocol_parameters.config \
+    -ansi-log false
+```
+
+Output is written to `examples/multi_protocol/output/`.
 
 Replace `crg` with the profile for your own institution, and `conda` with another software profile if you need one (for example `singularity`).
 

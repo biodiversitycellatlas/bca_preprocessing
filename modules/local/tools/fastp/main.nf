@@ -18,8 +18,8 @@ process FASTP {
 
     script:
     // Retrieve fastp settings from custom parameters if set, otherwise from conf/seqtech_parameters.config
-    def fastp_length_required = params.fastp_length_required ?: params.seqtech_parameters[params.protocol].fastp_length_required
-    def fastp_qualified_quality_phred = params.fastp_qualified_quality_phred ?: params.seqtech_parameters[params.protocol].fastp_qualified_quality_phred
+    def fastp_length_required = params.fastp_length_required ?: params.seqtech_parameters[meta.protocol].fastp_length_required
+    def fastp_qualified_quality_phred = params.fastp_qualified_quality_phred ?: params.seqtech_parameters[meta.protocol].fastp_qualified_quality_phred
 
     """
     echo -e "\\n\\n==================  TRIM FASTQs WITH FASTP  =================="

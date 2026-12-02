@@ -52,13 +52,10 @@ def apply_suffix(ch, String suffix) {
 }
 
 // The rows of 'ch' and the whitelist each is mapped against, as two channels in step.
-// Without per-sample whitelists every row shares the run's one whitelist. With them
-// (sciRNAseq3, where sci-rocket writes each sample's barcodes) a row takes its own
+// Every sample has its own entry in whitelist_by_sample: its protocol's whitelist, or
+// (sciRNAseq3, where sci-rocket writes each sample's barcodes) its own. A row takes its
 // sample's, found on the sample's id: 'base_id' once apply_suffix has renamed the row.
-def pair_whitelist(ch, whitelist, whitelist_by_sample, boolean per_sample) {
-    if (!per_sample) {
-        return [data: ch, wl: whitelist]
-    }
+def pair_whitelist(ch, whitelist_by_sample) {
     return ch
         .map { row -> [row[0].base_id ?: row[0].id, row] }
         .combine(whitelist_by_sample, by: 0)
@@ -71,9 +68,9 @@ def pair_whitelist(ch, whitelist, whitelist_by_sample, boolean per_sample) {
 workflow QC_mapping_workflow {
     take:
         data_output
-        bc_whitelist
-        bc_whitelist_by_sample
+        bc_whitelist_by_sample  // [sample id, [whitelist files in segment order]] for every sample
         seqspec_layout
+        protocols               // the run's protocols, sorted (lib/Protocols.groovy)
 
     main:
         // Initialize channels
@@ -116,6 +113,15 @@ workflow QC_mapping_workflow {
         // The analytical runs to map, see lib/AnalyticalRuns.groovy
         def runs = AnalyticalRuns.plan(params)
 
+        // One STAR index serves every sample: its settings are those of the run's protocols,
+        // which must agree unless star_genomeSAindexNbases / star_genomeSAsparseD are set
+        def star_index_settings = Protocols.starIndexSettings(params, protocols)
+        def maps_starsolo = runs.star_standard || runs.star_geneext || runs.geneext_input
+        // A given star_index is used as it is, but the GeneExt re-mapping always builds one
+        if (star_index_settings.error && maps_starsolo && (!params.star_index || runs.star_geneext)) {
+            error(star_index_settings.error)
+        }
+
         // ref_gtf_addfeature only feeds the read-level rRNA metrics, so both mappers count
         // genes of the base annotation. ref_fasta_addfeature is appended to the genome once
         // its copies of reference sequence are dropped: they would turn every read there
@@ -144,12 +150,9 @@ workflow QC_mapping_workflow {
         def ref_gtf_geneext_ch   = null
         def ref_fasta_geneext_ch = null
 
-        // Both mappers take the whitelist as a list of files, one per barcode segment in segment
-        // order, and stage nothing for protocols running without one (e.g. MARS-seq). For
-        // sciRNAseq3 it is empty and bc_whitelist_by_sample holds a list per sample.
-        def bc_whitelist_safe = bc_whitelist.ifEmpty([])
-        // sciRNAseq3 maps each sample against its own sci-rocket lists (pair_whitelist)
-        def per_sample_wl = params.protocol == 'sciRNAseq3'
+        // Both mappers take each sample's whitelist as a list of files, one per barcode segment
+        // in segment order, and stage nothing for protocols running without one (e.g. MARS-seq).
+        // bc_whitelist_by_sample holds it per sample: its protocol's, or sciRNAseq3's own.
 
         // Quality Control, also for a sample the barcode check stops: the report on its
         // barcode read helps to find out why
@@ -161,17 +164,13 @@ workflow QC_mapping_workflow {
         // and at the positions the mappers get. Only the samples that pass go on, as the
         // rows they came in as, so the mappers' task hashes are those of an unchecked run.
         if (BarcodeCheck.enabled(params.skip_barcode_check, params.min_barcode_match)) {
-            def seqtech = params.seqtech_parameters[params.protocol]
-            def solo_type_string = params.star_soloTypestring != null
-                ? params.star_soloTypestring
-                : (seqtech.star_soloTypestring ?: '')
             def min_match = params.min_barcode_match
 
-            def check_input = pair_whitelist(data_output, bc_whitelist_safe, bc_whitelist_by_sample, per_sample_wl)
+            // The --soloType options STARsolo gets for the sample's protocol
+            def check_input = pair_whitelist(data_output, bc_whitelist_by_sample)
             BARCODE_CHECK(
-                check_input.data.map { row -> [row[0], row[2]] },
+                check_input.data.map { row -> [row[0], row[2], Protocols.setting(params, row[0].protocol, 'star_soloTypestring', '')] },
                 check_input.wl,
-                solo_type_string,
                 seqspec_layout,
                 min_match,
                 params.barcode_check_reads
@@ -232,11 +231,10 @@ workflow QC_mapping_workflow {
         // Only its BAM is used, so geneext_bam_only strips it down to the alignment.
         def star_index_standard = null
         if (runs.geneext_input == 'own_run') {
-            def geneext_input = pair_whitelist(apply_suffix(ch_samples, AnalyticalRuns.GENEEXT_INPUT_SUFFIX),
-                                               bc_whitelist_safe, bc_whitelist_by_sample, per_sample_wl)
+            def geneext_input = pair_whitelist(apply_suffix(ch_samples, AnalyticalRuns.GENEEXT_INPUT_SUFFIX), bc_whitelist_by_sample)
             mapping_starsolo_geneext_input_workflow(geneext_input.data,
                                                     geneext_input.wl, seqspec_layout, ref_gtf_ch, ref_fasta_ch, 'false',
-                                                    params.geneext_bam_only as boolean, null, null)
+                                                    params.geneext_bam_only as boolean, null, null, star_index_settings)
 
             // Same reference, so a standard subsampled run does not build a second index
             star_index_standard = mapping_starsolo_geneext_input_workflow.out.star_index
@@ -263,8 +261,8 @@ workflow QC_mapping_workflow {
                 : apply_suffix(ch_samples, runs.star_standard)
             ch_mapped_ss = ch_mapped_ss.mix(apply_suffix(ch_samples, runs.star_standard))
 
-            def star_input = pair_whitelist(ch_star_input, bc_whitelist_safe, bc_whitelist_by_sample, per_sample_wl)
-            mapping_starsolo_workflow(star_input.data, star_input.wl, seqspec_layout, ref_gtf_ch, ref_fasta_ch, 'false', false, star_index_standard, null)
+            def star_input = pair_whitelist(ch_star_input, bc_whitelist_by_sample)
+            mapping_starsolo_workflow(star_input.data, star_input.wl, seqspec_layout, ref_gtf_ch, ref_fasta_ch, 'false', false, star_index_standard, null, star_index_settings)
 
             // Assign starsolo standard mapping outputs
             ch_starsolo_bam                 = ch_starsolo_bam.mix(mapping_starsolo_workflow.out.starsolo_bam)
@@ -362,8 +360,8 @@ workflow QC_mapping_workflow {
                     .map { rows -> rows.sort { row -> row[0] }.collectEntries { row -> [(row[0]): row[1]] } }
             }
 
-            def star_geneext_input = pair_whitelist(ch_geneext, bc_whitelist_safe, bc_whitelist_by_sample, per_sample_wl)
-            mapping_starsolo_geneext_workflow(star_geneext_input.data, star_geneext_input.wl, seqspec_layout, ref_gtf_geneext_ch, ref_fasta_geneext_ch, 'true', false, null, ch_prior_minutes)
+            def star_geneext_input = pair_whitelist(ch_geneext, bc_whitelist_by_sample)
+            mapping_starsolo_geneext_workflow(star_geneext_input.data, star_geneext_input.wl, seqspec_layout, ref_gtf_geneext_ch, ref_fasta_geneext_ch, 'true', false, null, ch_prior_minutes, star_index_settings)
 
             // Mix the geneext starsolo outputs with standard run
             ch_starsolo_bam                 = ch_starsolo_bam.mix(mapping_starsolo_geneext_workflow.out.starsolo_bam)
@@ -411,8 +409,8 @@ workflow QC_mapping_workflow {
             def ch_alevin = apply_suffix(ch_samples, "_alevinfry")
             ch_mapped_ss = ch_mapped_ss.mix(ch_alevin)
             // Same reference as the standard STARsolo run, so the two mappers are compared like for like
-            def alevin_input = pair_whitelist(ch_alevin, bc_whitelist_safe, bc_whitelist_by_sample, per_sample_wl)
-            mapping_alevin_workflow(alevin_input.data, alevin_input.wl, seqspec_layout, ref_gtf_ch, ref_fasta_ch, 'false')
+            def alevin_input = pair_whitelist(ch_alevin, bc_whitelist_by_sample)
+            mapping_alevin_workflow(alevin_input.data, alevin_input.wl, seqspec_layout, ref_gtf_ch, ref_fasta_ch, 'false', protocols)
 
             ch_alevin_meta_info    = ch_alevin_meta_info.mix(mapping_alevin_workflow.out.af_meta_info)
             ch_alevin_quant_json   = ch_alevin_quant_json.mix(mapping_alevin_workflow.out.af_quant_json)
@@ -433,8 +431,8 @@ workflow QC_mapping_workflow {
         if (runs.alevin_geneext) {
             def ch_alevin_geneext = apply_suffix(ch_samples, "_geneext_alevinfry")
             ch_mapped_ss = ch_mapped_ss.mix(ch_alevin_geneext)
-            def alevin_geneext_input = pair_whitelist(ch_alevin_geneext, bc_whitelist_safe, bc_whitelist_by_sample, per_sample_wl)
-            mapping_alevin_geneext_workflow(alevin_geneext_input.data, alevin_geneext_input.wl, seqspec_layout, ref_gtf_geneext_ch, ref_fasta_geneext_ch, 'true')
+            def alevin_geneext_input = pair_whitelist(ch_alevin_geneext, bc_whitelist_by_sample)
+            mapping_alevin_geneext_workflow(alevin_geneext_input.data, alevin_geneext_input.wl, seqspec_layout, ref_gtf_geneext_ch, ref_fasta_geneext_ch, 'true', protocols)
 
             ch_alevin_meta_info    = ch_alevin_meta_info.mix(mapping_alevin_geneext_workflow.out.af_meta_info)
             ch_alevin_quant_json   = ch_alevin_quant_json.mix(mapping_alevin_geneext_workflow.out.af_quant_json)
