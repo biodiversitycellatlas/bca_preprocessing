@@ -145,6 +145,71 @@ class BcaResources {
     }
 
     /**
+     * The entries of an input that are not gzip-compressed.
+     *
+     * For a step whose cost lies in compressing plain FASTQs: MERGE_FASTQS appends a
+     * gzipped input as it is (cat) but runs pigz over a plain one, which on one thread
+     * is ~20-40 MB/s. Its threads and time limit follow these bytes, not the total.
+     * Like the module, it reads the gzip magic bytes (1f 8b) rather than the name, so
+     * a mislabelled file is judged by what it holds. Flattens nested lists the way
+     * totalBytes() does. A file that cannot be read counts as plain: more time than
+     * needed is the safe side of the guess. A directory or null is left out.
+     */
+    static List<Object> plainInputs(Object files) {
+        List<Object> found = []
+        if (files instanceof Collection) {
+            for (Object entry : (Collection) files) {
+                found.addAll(plainInputs(entry))
+            }
+        }
+        else if (files instanceof Object[]) {
+            for (Object entry : (Object[]) files) {
+                found.addAll(plainInputs(entry))
+            }
+        }
+        else if (files != null && !isGzipped(files)) {
+            found << files
+        }
+        return found
+    }
+
+    /** Whether a file starts with the gzip magic bytes. False when it cannot be read. */
+    static boolean isGzipped(Object entry) {
+        try {
+            Path path
+            if (entry instanceof Path) {
+                path = realPath((Path) entry)
+            }
+            else if (entry instanceof File) {
+                path = ((File) entry).toPath()
+            }
+            else {
+                path = Paths.get(entry.toString())
+            }
+            if (Files.isDirectory(path)) {
+                // Not a FASTQ for pigz, so it must not count as plain input
+                return true
+            }
+            byte[] head = new byte[2]
+            int read = 0
+            Files.newInputStream(path).withCloseable { stream ->
+                read = stream.read(head, 0, 2)
+                if (read == 1) {
+                    int next = stream.read()
+                    if (next >= 0) {
+                        head[1] = (byte) next
+                        read = 2
+                    }
+                }
+            }
+            return read == 2 && (head[0] & 0xff) == 0x1f && (head[1] & 0xff) == 0x8b
+        }
+        catch (Exception ignored) {
+            return false
+        }
+    }
+
+    /**
      * The files directly inside a staged directory whose name ends with `suffix`.
      *
      * For an input of which only some files are held in memory: a Kraken2 database

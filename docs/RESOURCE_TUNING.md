@@ -104,7 +104,12 @@ bin/resource_efficiency.py --results /path/to/outdir --dynamic
 That writes a `resources_dynamic_*.config` you can pass with `-c`, or copy into
 `nextflow.config`. It holds the `dynamic_time` and `dynamic_memory`.
 
-`dynamic_cpus` steps a CPU count up above an input size. It has three entries:
+`MERGE_FASTQS` is scaled on its plain (uncompressed) FASTQs only: gzipped inputs are
+appended as they are, and only plain ones are compressed with pigz. `--dynamic` anchors
+on all the bytes a task reads, so for a sample with gzipped and plain inputs it would
+overstate the input. Tune that entry by hand.
+
+`dynamic_cpus` steps a CPU count up above an input size. It has four entries:
 
 - `STARSOLO_ALIGN: [ above_gb: 1.5, cpus: 16 ]` gives 16 cores to FASTQs above 1.5 GiB,
   and 8 below. On `genoa64`, 3.1 GiB of ScaleBio reads took 38 min at 8 threads, 26 at
@@ -135,6 +140,10 @@ That writes a `resources_dynamic_*.config` you can pass with `-c`, or copy into
   on the others, so a small FASTA leaves extra cores idle. To refine the threshold,
   compare kraken2's `... processed in Xs` line in a task's `.command.log` with the
   task's run time: what remains is the database load.
+- `MERGE_FASTQS: [ above_gb: 0.5, cpus: 8 ]` gives 8 pigz threads to a sample with
+  more than 0.5 GB of plain FASTQ (an SRA dump, say), and 1 otherwise. Gzipped inputs
+  are only appended, which needs no threads. On one thread, compressing ~19 MB/s ran
+  out of 1 h on a single plain cDNA FASTQ.
 
 
 ## Tips

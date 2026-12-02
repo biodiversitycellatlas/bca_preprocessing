@@ -1,6 +1,15 @@
 process MERGE_FASTQS {
     tag "${meta.id}"
-    label 'process_single2'
+
+    // Gzipped inputs are only appended (cat), so the cost lies in the plain FASTQs that
+    // pigz compresses: those raise the thread count and the time
+    // limit (params.dynamic_cpus / dynamic_time). An all-gzipped sample keeps 1 CPU and
+    // 30 min. Threads stay the same on a retry; a wall-time kill doubles only the time.
+    cpus   { BcaResources.tieredCpus(params.dynamic_cpus?.MERGE_FASTQS,
+        BcaResources.plainInputs([fastq_cDNA_list, fastq_BC_UMI_list, fastq_indices]), 1, 1) }
+    memory { BcaResources.attemptMemory(task, '1 GB') }
+    time   { BcaResources.attemptTime(task, BcaResources.scaledTime(params.dynamic_time?.MERGE_FASTQS,
+        BcaResources.plainInputs([fastq_cDNA_list, fastq_BC_UMI_list, fastq_indices]), 1, 0.5)) }
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?

@@ -58,6 +58,10 @@ Cases:
   time_staged_input a staged TaskPath input is measured for time too
   cpus_off          tieredCpus gives the base count while its threshold is unset
   cpus_tiered       tieredCpus steps up above the threshold, times task.attempt
+  plain_inputs      plainInputs keeps the FASTQs that are not gzipped, by content, in nested
+                    lists and staged paths; an unreadable one counts as plain
+  plain_sizing      MERGE_FASTQS's form: gzipped-only input keeps 1 CPU and the 30 min floor,
+                    a plain FASTQ steps up the CPUs and the time limit
   bamsort_derived   STAR's BAM sort budget is the allocation minus index and slack
   bamsort_pinned    params.star_limitBAMsortRAM is used verbatim
   bamsort_no_memory no allocation to derive from leaves STAR its own default
@@ -116,6 +120,11 @@ mkdir -p "$WORKDIR/solo_out/Gene/raw"
 head -c 2097152 /dev/zero >"$WORKDIR/solo_out/Gene/raw/matrix.mtx"
 head -c 1048576 /dev/zero >"$WORKDIR/solo_out/Gene/raw/barcodes.tsv"
 head -c 4194304 /dev/zero >"$WORKDIR/solo_out/Gene/raw/UniqueAndMult-EM.mtx"
+# FASTQs for plainInputs: plain, gzipped, and plain under a .gz name (2 MB of plain each).
+mkdir -p "$WORKDIR/fastqs"
+head -c 2097152 /dev/zero | tr '\0' 'A' >"$WORKDIR/fastqs/plain.fastq"
+gzip -c "$WORKDIR/fastqs/plain.fastq" >"$WORKDIR/fastqs/packed.fastq.gz"
+cp "$WORKDIR/fastqs/plain.fastq" "$WORKDIR/fastqs/mislabelled.fastq.gz"
 # STAR Log.final.out heads: a 3h14m run (hoihon01_H1H13_1, genoa64), one across New Year,
 # and one cut off before "Finished on".
 mkdir -p "$WORKDIR/star_logs"
@@ -310,6 +319,39 @@ def cpuRetry = BcaResources.tieredCpus([above_gb: 0.1, cpus: 16], input, 2, 8)
 check("cpus_tiered", cpuBelow == 8 && cpuAbove == 16 && cpuRetry == 32,
       "0.25 GB under 1 GB=" + cpuBelow + " (want 8), over 0.1 GB=" + cpuAbove + " (want 16), attempt 2=" +
       cpuRetry + " (want 32)")
+
+// plainInputs: MERGE_FASTQS compresses only the plain FASTQs, so those alone size it.
+// Judged by content like the module's is_gzipped, through nested lists (a path input
+// that received several files) and staged TaskPaths. An unreadable file counts as plain.
+def fq         = work.resolve("fastqs")
+def plainFq    = fq.resolve("plain.fastq")
+def packedFq   = fq.resolve("packed.fastq.gz")
+def mislabelFq = fq.resolve("mislabelled.fastq.gz")
+def missingFq  = fq.resolve("missing.fastq")
+def stagedFq   = new TaskPath(new FileHolder(plainFq).withName("SRR_3.fastq"))
+def stagedGz   = new TaskPath(new FileHolder(packedFq).withName("SRR_2.fastq.gz"))
+def plainOut   = BcaResources.plainInputs([[packedFq, plainFq], [mislabelFq], [], missingFq, null, fq])
+def stagedOut  = BcaResources.plainInputs([[stagedGz], [stagedFq], []])
+check("plain_inputs",
+      plainOut == [plainFq, mislabelFq, missingFq] && stagedOut == [stagedFq] &&
+      BcaResources.plainInputs([packedFq, [packedFq]]).isEmpty(),
+      "got " + plainOut*.fileName.join(", ") + " (want plain.fastq, mislabelled.fastq.gz, missing.fastq); staged " +
+      stagedOut*.toString().join(", ") + " (want SRR_3.fastq)")
+
+// MERGE_FASTQS's directives: gzipped-only input stays at 1 CPU and the 30 min floor,
+// 2 MB of plain FASTQ crosses a 1 MB threshold and lengthens the limit past the floor.
+def mergeCpus = [above_gb: 1.0d / 1024, cpus: 8]
+def mergeTime = [exponent: 1.0d, ref_gb: 1.0d / 1024, time_h: 1.0d, floor_h: 0.5d, cap_h: 12]
+def gzOnly    = BcaResources.plainInputs([[stagedGz], [stagedGz], []])
+def withPlain = BcaResources.plainInputs([[stagedFq], [stagedGz], []])
+def sized = [
+    BcaResources.tieredCpus(mergeCpus, gzOnly, 1, 1),
+    BcaResources.scaledTime(mergeTime, gzOnly, 1, 0.5),
+    BcaResources.tieredCpus(mergeCpus, withPlain, 1, 1),
+    BcaResources.scaledTime(mergeTime, withPlain, 1, 0.5),
+]
+check("plain_sizing", sized == [1, "30m", 8, "120m"],
+      sized.join(", ") + " (want 1, 30m, 8, 120m)")
 
 // --limitBAMsortRAM: the allocation, less the genome index STAR keeps resident and
 // its own working memory. A value too large here is not caught by the scheduler --
