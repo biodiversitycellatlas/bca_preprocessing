@@ -163,8 +163,8 @@ output_directory/
 ├── fastqc/                         # Quality control reports for raw FASTQ files
 ├── mapping_STARsolo/               # STARsolo alignments, matrices and statistics
 ├── mapping_alevin/                 # (Optional) alevin-fry matrices and AlevinQC
-├── anndata/                        # Count matrices converted to .h5ad
-│   └── <analytical_run>/velocity/  # (Optional) Spliced/unspliced layers for RNA velocity
+├── anndata/                        # The cell-called matrix as .h5ad, with doublet and ambient RNA calls
+│   └── <analytical_run>/           # <id>.h5ad, and (optional) <id>_velocity.h5ad for RNA velocity
 ├── rRNA_mtDNA/                     # rRNA, mtDNA and antisense reads (runs with a BAM)
 ├── cellsweep/                      # (Optional) CellSweep ambient RNA removal
 ├── doublet_filtering/              # (Optional) Scrublet, scDblFinder and consensus calls

@@ -41,7 +41,7 @@ Options:
 
 Cases:
   merge_cells           cells named '<sample>:<barcode>', obs['sample'], members in uns
-  merge_cellsweep       each sample's CellSweep values lifted from its own raw object;
+  merge_cellsweep       each sample's CellSweep values carried in its own object;
                         ambient_hat averaged over the cells, each sample's kept
   merge_genes           a sample counted against other genes is refused
   merge_shared          one library under two names is warned about
@@ -155,8 +155,8 @@ step "merge.help" merge_help "$PYTHON" "$MERGE_TOOL" --help
 
 POOLED="$WORKDIR/G_starsolo_group_cells.h5ad"
 step "merge.run" merge "$PYTHON" "$MERGE_TOOL" --group_id G_starsolo \
-    --member S1_starsolo S1 "$FIX/cells_S1.h5ad" "$FIX/raw.h5ad" \
-    --member S2_starsolo S2 "$FIX/cells_S2.h5ad" "$FIX/raw_S2.h5ad" \
+    --member S1_starsolo S1 "$FIX/cells_S1.h5ad" \
+    --member S2_starsolo S2 "$FIX/cells_S2.h5ad" \
     --output "$POOLED" --members_tsv "$WORKDIR/G_starsolo_group_members.tsv" --compression none
 record PASS "merge" "two samples pooled"
 
@@ -178,7 +178,7 @@ assert "merge_cellsweep" \
                   and np.allclose(a.var['ambient_hat'], [F.ambient_hat(j) * (1 + G.AMBIENT_SCALE) / 2 for j in range(len(F.GENE_IDS))])
                   and np.allclose(a.var['ambient_hat:S2'], [F.ambient_hat(j) * G.AMBIENT_SCALE for j in range(len(F.GENE_IDS))]),
                   'alpha_hat, the denoised layer and ambient_hat per sample'))(read_h5ad(A[0])))" \
-    "each sample's CellSweep values from its own raw object; ambient_hat averaged over cells" \
+    "each sample's CellSweep values from its own object; ambient_hat averaged over cells" \
     "$POOLED"
 
 if run_logged "$BCA_TEST_LOGDIR/sample_groups_merge_genes.log" "$PYTHON" "$MERGE_TOOL" --group_id BAD \

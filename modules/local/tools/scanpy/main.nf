@@ -1,5 +1,7 @@
 process MTX_TO_H5AD {
-    publishDir path: { "${params.outdir}/anndata/${meta.id}/${meta.datatype}" }, mode: 'copy', saveAs: { filename -> filename == 'versions.yml' ? null : filename }
+    // One object per analytical run: the cell-called matrix (filtering_workflow converts no
+    // other), so it is published flat as anndata/<id>/<id>.h5ad
+    publishDir path: { "${params.outdir}/anndata/${meta.id}" }, mode: 'copy', saveAs: { filename -> filename == 'versions.yml' ? null : filename }
     tag "${meta.id} | ${meta.mapping_method} | ${meta.datatype}"
 
     // Memory tracks the size of the matrix being read -- both of them, where CellSweep's
@@ -24,7 +26,12 @@ process MTX_TO_H5AD {
     path "versions.yml",             emit: versions
 
     script:
-    def doublet_arg   = doublet_results ? "--doublet_results ${doublet_results} --doublet_method ${params.doublet_consensus_method}" : ""
+    // Under perform_doublet_filtering the matrix arrives without the doublets, so every cell
+    // would read 'singlet': the object records that they were removed, and how many
+    def doublet_arg   = doublet_results
+        ? "--doublet_results ${doublet_results} --doublet_method ${params.doublet_consensus_method}" +
+          (params.perform_doublet_filtering ? " --doublets_removed" : "")
+        : ""
     def cellsweep_arg = cellsweep_h5ad  ? "--cellsweep_h5ad ${cellsweep_h5ad}" : ""
     """
     echo -e "\\n\\n==================  MTX to h5ad =================="
@@ -41,7 +48,7 @@ process MTX_TO_H5AD {
         --barcodes ${barcodes} \\
         --features ${features} \\
         --sample_id ${meta.id} \\
-        --output_h5ad ${meta.id}_${meta.datatype}.h5ad \\
+        --output_h5ad ${meta.id}.h5ad \\
         --compression ${params.h5ad_compression ?: 'gzip'} \\
         --versions_yml versions.yml \\
         --process_name "${task.process}" \\

@@ -402,13 +402,14 @@ Every link can fail silently:
 
 - A mitochondrial percentage computed after the mitochondrial genes were excluded from the
   grouping reads 0 everywhere.
-- A CellSweep annotation lifted by position lands on the wrong cells.
+- A CellSweep annotation carried by position lands on the wrong cells.
 - A selection applied to a regrouped sample keeps a plausible set of the wrong cells.
 
 [`lib/make_metacell_fixture.py`](lib/make_metacell_fixture.py) therefore plants the assignment,
 so Metacell2 is not needed for most cases. It also plants every number the report shows:
 
-- the ambient object's barcodes are shuffled among empty droplets;
+- the cell-called object comes with and without CellSweep's results (its denoised layer,
+  `alpha_hat` and `ambient_hat`), as the pipeline writes it;
 - the domain annotation is keyed by versioned transcript and protein ids, and written in
   every format the gene table detects (header-less, eggNOG-mapper, pfam_scan.pl);
 - one gene is named `</script><script>alert(1)` and another like the report's placeholder.

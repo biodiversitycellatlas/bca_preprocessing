@@ -53,11 +53,12 @@ def resolve_triplet(ch_dirs) {
     WORKFLOW TO RUN FILTERING
         The matrices travel as an (mtx, barcodes, features) triplet all the way through:
         doublet detection, optional doublet filtering and ambient-RNA denoising each read
-        and write that triplet, and MTX_TO_H5AD runs last, packing one .h5ad per matrix
-        that carries every annotation the stages before it produced.
+        and write that triplet, and MTX_TO_H5AD runs last, packing the cell-called matrix
+        of each sample and mapper into one .h5ad that carries every annotation the stages
+        before it produced: the doublet calls and CellSweep's denoised counts together.
 
         Each stage is optional and passes its input straight through when switched off, so
-        with everything off this is the plain triplet -> h5ad conversion it has always been.
+        with everything off this is the plain triplet -> h5ad conversion of the cell call.
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
@@ -278,6 +279,12 @@ workflow filtering_workflow {
          * from and no calls at all. CellSweep's own guidance is to remove doublets first;
          * annotating them is the conservative default here, and removal stays opt-in.
          *
+         * Its cells are the pipeline's cell call, as it stands after the optional doublet
+         * filter, and every other barcode is an empty droplet: so every cell-called barcode
+         * gets denoised counts. Where the unfiltered matrix is the cell call already
+         * (alevin-fry's full matrix without re-calling) there is no 'filtered' entry, the
+         * slot stays empty and CellSweep's own knee plot decides.
+         *
          * The reference GTF locates the mitochondrial genes (those on params.mt_contig) for
          * the MT filter applied before clustering.
          */
@@ -285,10 +292,16 @@ workflow filtering_workflow {
 
         if (params.perform_cellsweep) {
 
+            def ch_called_barcodes = ch_filtered_matrices.map { meta, _mtx, barcodes, _features ->
+                [sample_key.call(meta), barcodes]
+            }
+
+            def ch_cellsweep_input = params.perform_doublet_filtering
+                ? ch_ambient_matrices.map { row -> (row as List) + [[]] }
+                : ch_ambient_with_calls
+
             CELLSWEEP(
-                params.perform_doublet_filtering
-                    ? ch_ambient_matrices.map { row -> (row as List) + [[]] }
-                    : ch_ambient_with_calls,
+                attach_annotation(ch_cellsweep_input, ch_called_barcodes, sample_key),
                 ref_gtf
             )
 
@@ -300,17 +313,23 @@ workflow filtering_workflow {
         }
 
         /*
-         * Published AnnData objects, one per matrix, assembled last so that
-         * each carries whatever the stages above produced for it. Only the ambient matrices
-         * have denoised counts to merge; the cell-called ones get the doublet calls alone.
+         * The published AnnData object: one per sample and mapper, of the cell-called matrix,
+         * assembled last so that it carries the doublet calls and CellSweep's denoised counts
+         * together. The unfiltered matrices are not converted: their counts are published by
+         * the mapper, and nothing downstream reads them as h5ad.
          */
-        def ch_h5ad_ambient = params.perform_cellsweep
-            ? attach_annotation(ch_ambient_with_calls, ch_cellsweep_by_sample, sample_key)
-            : ch_ambient_with_calls.map { row -> (row as List) + [[]] }
+        def ch_h5ad_input = ch_filtered_with_calls
+        if (alevin_full_is_cell_called) {
+            ch_h5ad_input = ch_h5ad_input.mix(
+                ch_ambient_with_calls.filter { row -> row[0].datatype == 'full' }
+            )
+        }
 
-        def ch_h5ad_filtered = ch_filtered_with_calls.map { row -> (row as List) + [[]] }
+        def ch_h5ad = params.perform_cellsweep
+            ? attach_annotation(ch_h5ad_input, ch_cellsweep_by_sample, sample_key)
+            : ch_h5ad_input.map { row -> (row as List) + [[]] }
 
-        MTX_TO_H5AD(ch_h5ad_ambient.mix(ch_h5ad_filtered))
+        MTX_TO_H5AD(ch_h5ad)
         ch_versions = ch_versions.mix(MTX_TO_H5AD.out.versions)
 
     emit:

@@ -41,7 +41,7 @@ More samplesheets are in [`examples/`](../examples/README.md) and under [Example
 | `fastq_BC_UMI` | Yes, unless `cram` | The FASTQ holding the cell barcode and UMI. |
 | `fastq_indices` | OAK, ScaleBio | The index read FASTQs. A glob such as `Undetermined_S0_I*` gives both. |
 | `cram` | No | Unaligned CRAM or BAM files, in place of the three FASTQ columns. See [CRAM input](#cram-input). |
-| `expected_cells` | Yes | A positive whole number: the cells you expect. STARsolo's cell filter and CellSweep use it, and the second-derivative cell calling uses it only to break ties. Both reports show it next to the cells called. See [Cell calling](CONFIGURATION_PARAMETERS.md#cell-calling). |
+| `expected_cells` | Yes | A positive whole number: the cells you expect. STARsolo's cell filter uses it, and the second-derivative cell calling only to break ties (CellSweep only for alevin-fry under `"star_solocellfilter"`, where it draws its own cell/empty line). Both reports show it next to the cells called. See [Cell calling](CONFIGURATION_PARAMETERS.md#cell-calling). |
 | `manual_cutoff` | With `cellfilter_method = "manual_cutoff"` | The UMI threshold of the sample's cells. With that method every sample needs one, or the run stops. With any other method the column is ignored, with a warning. |
 | `p5` | OAK, sci-RNA-seq3, ScaleBio | Depends on the protocol, see [Columns per protocol](#columns-per-protocol). |
 | `p7` | OAK, sci-RNA-seq3 | Depends on the protocol, see [Columns per protocol](#columns-per-protocol). |

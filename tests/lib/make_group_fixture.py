@@ -67,19 +67,16 @@ def main(outdir):
     import anndata as ad
 
     F.main(outdir)
-    cells = ad.read_h5ad(os.path.join(outdir, "cells.h5ad"))
-    raw = ad.read_h5ad(os.path.join(outdir, "raw.h5ad"))
+    # Each sample's cell-called object carries its own CellSweep results
+    cells = ad.read_h5ad(os.path.join(outdir, "cells_cs.h5ad"))
     cells.obs["sample_id"] = "S1_starsolo"
     cells.write_h5ad(os.path.join(outdir, "cells_S1.h5ad"))
 
     mapping = dict(zip(F.barcodes(), s2_barcodes()))
     s2 = _rename(cells, mapping, "S2_starsolo")
+    s2.obs["alpha_hat"] = s2.obs["alpha_hat"].to_numpy(dtype=float) + ALPHA_SHIFT
+    s2.var["ambient_hat"] = s2.var["ambient_hat"].to_numpy(dtype=float) * AMBIENT_SCALE
     s2.write_h5ad(os.path.join(outdir, "cells_S2.h5ad"))
-
-    s2_raw = _rename(raw, mapping, None)
-    s2_raw.obs["alpha_hat"] = s2_raw.obs["alpha_hat"].to_numpy(dtype=float) + ALPHA_SHIFT
-    s2_raw.var["ambient_hat"] = s2_raw.var["ambient_hat"].to_numpy(dtype=float) * AMBIENT_SCALE
-    s2_raw.write_h5ad(os.path.join(outdir, "raw_S2.h5ad"))
 
     write_s2_metrics(outdir)
     write_s2_cellreads(os.path.join(outdir, "S2_starsolo_CellReads.stats"))

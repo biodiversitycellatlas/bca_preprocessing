@@ -1,5 +1,8 @@
 process DOUBLET_FILTER {
-    publishDir path: { "${params.outdir}/doublet_filtering/${meta.id}/${meta.datatype}" }, mode: 'copy', saveAs: { filename -> filename == 'versions.yml' ? null : filename }
+    // The filtered triplet is not published: the cell-called one reaches anndata/<id>/<id>.h5ad,
+    // and the unfiltered one is only CellSweep's input. The summary and its plot are.
+    publishDir path: { "${params.outdir}/doublet_filtering/${meta.id}/${meta.datatype}" }, mode: 'copy',
+               saveAs: { filename -> filename == 'versions.yml' || filename.endsWith('_doublet_filtered') ? null : filename }
     tag "${meta.id} | ${meta.mapping_method} | ${meta.datatype}"
 
     // Memory tracks the size of the matrix being sliced. Coefficients live in

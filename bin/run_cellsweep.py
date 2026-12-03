@@ -20,11 +20,19 @@ CellSweep's own guidance is to drop doublets before denoising; keeping them and
 only annotating them is the conservative default here, and removal stays opt-in
 (see bin/filter_doublets.py).
 
+Which barcodes are cells and which are empty droplets comes from --called_barcodes: the
+pipeline's own cell call (the cell-called matrix's barcodes). Every other barcode of the
+raw matrix is an empty droplet, the material the ambient profile is estimated from, as
+SoupX does with a filtered and a raw matrix. CellSweep takes obs['is_empty'] as it is
+given, so every called cell is denoised and gets an alpha_hat. Without --called_barcodes
+(alevin-fry's full matrix when the pipeline does not re-call cells: that matrix is the
+cell call already, with no empty droplets around it) CellSweep's own knee-plot threshold
+draws the line instead.
+
 The one object written, --cs_full_h5ad, holds the barcodes not called empty: CellSweep
 fits its model on every barcode but returns only those (keep_empties=False). Nothing
 here filters cells beyond that. MTX_TO_H5AD lifts the denoised counts and annotations
-into the published object, where every barcode absent from this one reads as empty,
-and any cut on alpha_hat is left to the analysis.
+into the cell-called object, and any cut on alpha_hat is left to the analysis.
 """
 
 import argparse
@@ -38,6 +46,7 @@ import sys
 import matplotlib
 matplotlib.use("Agg")
 
+import pandas as pd
 import scanpy as sc
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -73,11 +82,42 @@ class TooFewCellsError(Exception):
     pass
 
 
+class CellCallMismatchError(Exception):
+    pass
+
+
+def mark_called_cells(adata, called_barcodes):
+    """
+    obs['is_empty'] from the pipeline's cell call: a barcode is a cell exactly when the
+    cell-called matrix holds it. Matched by name, so the order of either file is irrelevant.
+    """
+    called = pd.Index(mtx_io.read_barcodes(called_barcodes))
+    present = called.isin(adata.obs_names)
+    if not present.any():
+        raise CellCallMismatchError(
+            f"none of the {len(called)} called barcodes in {called_barcodes} is in the raw matrix; "
+            "the two do not describe the same sample"
+        )
+    if not present.all():
+        logger.warning(
+            f"{int((~present).sum())} of {len(called)} called barcodes are absent from the raw matrix "
+            f"(e.g. {list(called[~present][:3])}); they are left out"
+        )
+
+    adata.obs["is_empty"] = ~adata.obs_names.isin(called)
+    n_cells = int((~adata.obs["is_empty"]).sum())
+    logger.info(
+        f"Pipeline cell call: {n_cells} cells, {adata.n_obs - n_cells} barcodes treated as empty droplets"
+    )
+    return adata
+
+
 def detect_empty_droplets(adata, expected_cells, image_prefix):
     """
-    Identify empty droplets using the knee-plot method.
+    Identify empty droplets using the knee-plot method. Used only without a cell call
+    to follow (see the module docstring).
     """
-    logger.info("Running empty droplet detection...")
+    logger.info("Running empty droplet detection (knee plot; no cell call given)...")
 
     knee_path = f"{image_prefix}knee_plot.png"
     umi_cutoff = cs_utils.knee_plot(
@@ -258,7 +298,11 @@ def main():
     parser.add_argument("--barcodes", type=str, required=True, help="Barcode axis of --mtx")
     parser.add_argument("--features", type=str, required=True, help="Feature axis of --mtx")
     parser.add_argument("--sample_id", type=str, default=None, help="Written to .obs['sample_id']")
-    parser.add_argument("--expected_cells", type=int, required=True, help="Expected number of cells")
+    parser.add_argument("--expected_cells", type=int, required=True,
+                        help="Expected number of cells, for the knee plot used without --called_barcodes")
+    parser.add_argument("--called_barcodes", type=str, default=None,
+                        help="The pipeline's cell call (the cell-called matrix's barcodes.tsv): these "
+                             "barcodes are the cells, every other one an empty droplet")
     parser.add_argument("--cs_full_h5ad", type=str, required=True,
                         help="Output path for the denoised object (the barcodes not called empty)")
     parser.add_argument("--image_prefix", type=str, default="", help="Prefix for output PNGs")
@@ -294,8 +338,11 @@ def main():
         doublet_barcodes = doublet_calls.read_doublet_barcodes(args.doublet_results, args.doublet_method)
         adata = doublet_calls.annotate(adata, doublet_barcodes)
 
-    # 2. Identify Empty Droplets
-    adata = detect_empty_droplets(adata, args.expected_cells, args.image_prefix)
+    # 2. Split cells from empty droplets: the pipeline's cell call, else CellSweep's knee
+    if args.called_barcodes:
+        adata = mark_called_cells(adata, args.called_barcodes)
+    else:
+        adata = detect_empty_droplets(adata, args.expected_cells, args.image_prefix)
 
     # 3. Cluster Cells (biological grouping for CellSweep)
     try:

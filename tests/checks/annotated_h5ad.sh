@@ -56,6 +56,10 @@ Cases:
                       the matching-axes fast path and the general scatter, and
                       the barcodes CellSweep left out read empty
   h5ad_alevin         either orientation gives the same annotated object
+  h5ad_called         the cell-called object, CellSweep run on the cell call:
+                      every cell has its own denoised row and a finite alpha_hat
+  h5ad_doublets_removed  under doublet filtering, uns records the removal
+                      and its count; the flag needs the calls
 EOF
 }
 
@@ -126,7 +130,7 @@ import numpy as np, pandas as pd, scipy.io as sio
 import mtx_io
 from make_annotation_fixture import (
     barcode, gene, raw_value, denoised_value, alpha_hat, ambient_hat, is_empty, celltype,
-    barcodes, genes, doublet_barcodes, kept_barcodes, raw_matrix,
+    barcodes, genes, doublet_barcodes, kept_barcodes, raw_matrix, called_cells,
     scrublet_call, scdblfinder_call, scrublet_score, scdblfinder_score,
     N_GENES, N_CELLS, N_EVALUATED, DOUBLET_CELLS, CS_DROPPED_GENE,
 )
@@ -539,6 +543,90 @@ if run_logged "$BCA_TEST_LOGDIR/annotated_h5ad_merge_alevin.log" \
         "$ANNOTATED_AF"
 else
     record FAIL "h5ad_alevin" "see annotated_h5ad_merge_alevin.log"
+fi
+
+# The object the pipeline publishes: the cell-called matrix, with CellSweep run on the
+# cell call itself, so its (shuffled) barcodes are exactly the matrix's. Every called
+# cell has to come back with its own denoised row and a finite ambient fraction -- no
+# called cell may read empty, which is what a second, independent cell/empty split
+# used to leave for the low-UMI cells.
+CALLED_OUT="$WORKDIR/annotated_called.h5ad"
+if run_logged "$BCA_TEST_LOGDIR/annotated_h5ad_called.log" \
+        "$PYTHON" "$H5AD_TOOL" \
+            --mtx "$FIXTURE/starsolo_called/matrix.mtx" \
+            --barcodes "$FIXTURE/starsolo_called/barcodes.tsv" \
+            --features "$FIXTURE/starsolo_called/features.tsv" \
+            --sample_id sampleA \
+            --output_h5ad "$CALLED_OUT" \
+            --doublet_results "$CALLS" \
+            --doublet_method AnySinglet \
+            --cellsweep_h5ad "$CS_H5AD"; then
+    assert "h5ad_called.cells" \
+        "((lambda a: (list(a.obs_names) == [barcode(c) for c in called_cells()]
+                      and not a.obs['is_empty'].any()
+                      and np.isfinite(a.obs['alpha_hat'].to_numpy(dtype=float)).all(),
+                      f\"{a.n_obs} cells, is_empty {list(a.obs['is_empty'])}, alpha_hat {list(a.obs['alpha_hat'])}\"))(
+            read_h5ad(A[0])))" \
+        "every called cell is a cell to CellSweep, with a finite alpha_hat" \
+        "$CALLED_OUT"
+
+    assert "h5ad_called.layer" \
+        "((lambda a, L: (all(L[i, g] == (0 if g == CS_DROPPED_GENE else denoised_value(g, c))
+                             for i, c in enumerate(called_cells()) for g in range(N_GENES))
+                         and (L.sum(axis=1) > 0).all(),
+                         'a denoised row, by name, for every called cell'))(
+            read_h5ad(A[0]), dense(read_h5ad(A[0]).layers['cellsweep'])))" \
+        "no called cell has an all-zero denoised row" \
+        "$CALLED_OUT"
+
+    assert "h5ad_called.doublets" \
+        "((lambda a: ([bc for bc in a.obs_names if a.obs['doublet_status'][bc] == 'doublet'] == doublet_barcodes()
+                      and 'doublets_removed' not in a.uns,
+                      f\"uns {sorted(a.uns.keys())}\"))(read_h5ad(A[0])))" \
+        "doublets annotated, and not recorded as removed" \
+        "$CALLED_OUT"
+else
+    record FAIL "h5ad_called" "see annotated_h5ad_called.log"
+fi
+
+# perform_doublet_filtering: the doublets are gone from the matrix before it is packed,
+# so every cell left reads 'singlet'. The object has to say they were removed, and how
+# many, or it reads the same as "detection found none".
+REMOVED_OUT="$WORKDIR/annotated_removed.h5ad"
+if run_logged "$BCA_TEST_LOGDIR/annotated_h5ad_removed.log" \
+        "$PYTHON" "$H5AD_TOOL" \
+            --mtx "$FIXTURE/starsolo_called_nodoublets/matrix.mtx" \
+            --barcodes "$FIXTURE/starsolo_called_nodoublets/barcodes.tsv" \
+            --features "$FIXTURE/starsolo_called_nodoublets/features.tsv" \
+            --sample_id sampleA \
+            --output_h5ad "$REMOVED_OUT" \
+            --doublet_results "$CALLS" \
+            --doublet_method AnySinglet \
+            --doublets_removed; then
+    assert "h5ad_doublets_removed" \
+        "((lambda a: (bool(a.uns.get('doublets_removed')) and int(a.uns.get('n_doublets_removed', -1)) == len(DOUBLET_CELLS)
+                      and (a.obs['doublet_status'] == 'singlet').all()
+                      and not set(doublet_barcodes()) & set(a.obs_names),
+                      f\"uns doublets_removed={a.uns.get('doublets_removed')}, n={a.uns.get('n_doublets_removed')}\"))(
+            read_h5ad(A[0])))" \
+        "removal recorded in uns, with the number removed" \
+        "$REMOVED_OUT"
+else
+    record FAIL "h5ad_doublets_removed" "see annotated_h5ad_removed.log"
+fi
+
+# --doublets_removed counts against the calls, so it cannot stand alone
+if run_logged "$BCA_TEST_LOGDIR/annotated_h5ad_removed_nocalls.log" \
+        "$PYTHON" "$H5AD_TOOL" \
+            --mtx "$FIXTURE/starsolo_called/matrix.mtx" \
+            --barcodes "$FIXTURE/starsolo_called/barcodes.tsv" \
+            --features "$FIXTURE/starsolo_called/features.tsv" \
+            --sample_id sampleA \
+            --output_h5ad "$WORKDIR/removed_nocalls.h5ad" \
+            --doublets_removed; then
+    record FAIL "h5ad_doublets_removed.needs_calls" "accepted --doublets_removed without --doublet_results"
+else
+    record PASS "h5ad_doublets_removed.needs_calls" "refused without --doublet_results"
 fi
 
 finish_check

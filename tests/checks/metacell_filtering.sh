@@ -52,12 +52,12 @@ Cases:
   gene_table            mito by contig, rRNA by biotype, domains via transcript and
                         protein ids with versions stripped
   match_genes           gene id, gene name and alevin-fry's cut id all match
-  summary_qc            pooled mito %, doublet % and the lifted alpha_hat per metacell
+  summary_qc            pooled mito %, doublet % and the mean alpha_hat per metacell
   summary_cells         the per-cell arrays the cell level filters on, in obs order
   summary_tau           gene specificity over the real metacells
   summary_expression    the markers' metacell profiles, in CP10k
   summary_modes         doublet % is null, not 0, when calls are absent or removed
-  cells_h5ad            the per-cell annotations and CellSweep's layer land by barcode
+  cells_h5ad            the per-cell annotations and CellSweep's layer carried by barcode
   fingerprint           the fingerprint is stable and stored with the cells
   report_escape         every JSON block parses; no gene name can close the script
   report_template       a filled report is refused as the template, and the report is
@@ -303,7 +303,7 @@ OUT="$WORKDIR/mc"
 mkdir -p "$OUT"
 for sid in S1_starsolo S1_alevinfry; do
     step "run_metacells.$sid" "run_$sid" "$PYTHON" "$RUN_TOOL" \
-        --cells_h5ad "$FIX/cells.h5ad" --ambient_h5ad "$FIX/raw.h5ad" \
+        --cells_h5ad "$FIX/cells_cs.h5ad" \
         --gene_table "$WORKDIR/gene_table.tsv" --sample_id "$sid" --mapping_method fixture \
         --prefix "$OUT/$sid" --metacell_obs_col mc_truth --compression none
 done
@@ -331,13 +331,12 @@ assert "summary_qc.doublets" \
     "doublet % per group equals the planted calls" \
     "$SUMMARY"
 
-# alpha_hat comes from the shuffled raw object: a lift by position would give the
-# empty droplets' 0.99
+# alpha_hat comes with the cell-called object, as MTX_TO_H5AD writes it
 assert "summary_qc.ambient" \
     "((lambda s: (all(close(mc(s, g)['alpha_hat_mean'], F.ALPHA[g], 1e-9) for g in F.PROFILES)
                   and s['sample']['ambient_available'],
                   {g: mc(s, g)['alpha_hat_mean'] for g in F.PROFILES}))(load(A[0])))" \
-    "alpha_hat lifted by barcode from the raw object" \
+    "alpha_hat carried from the cell-called object" \
     "$SUMMARY"
 
 assert "summary_qc.groups" \

@@ -6,10 +6,9 @@ for the metacell filtering report.
 Input is the cell-called h5ad MTX_TO_H5AD published: raw counts in X and, where
 detection ran, the consensus calls in ``obs['doublet_status']``. Doublets are
 annotated, not removed, so that they gather into metacells of their own and can be
-excluded there, by the user, with the rest of the metacell in view. CellSweep only
-ever runs on the unfiltered matrix, so its per-cell ``alpha_hat``, per-gene
-``ambient_hat`` and denoised layer are lifted from the raw (or alevin-fry 'full')
-h5ad for the called barcodes.
+excluded there, by the user, with the rest of the metacell in view. Where CellSweep
+ran, the same object carries its per-cell ``alpha_hat``, per-gene ``ambient_hat`` and
+denoised layer, which are passed through.
 
 Metacell2 groups on a cleaned copy (metacells 0.9):
 
@@ -69,7 +68,6 @@ logging.basicConfig(
 logger = logging.getLogger("RunMetacells")
 
 CS_LAYER = "cellsweep"
-CS_OBS_COLS = [qcs.ALPHA_COL, "is_empty", "celltype"]
 
 # Below this many metacells a UMAP has fewer points than neighbours to place them by
 MIN_METACELLS_FOR_UMAP = 15
@@ -100,86 +98,6 @@ def log_memory(stage):
         peak = None
     fmt = lambda v: "?" if v is None else f"{v:.1f} GB"
     logger.info(f"Memory after {stage}: {fmt(current)} resident, {fmt(peak)} peak")
-
-
-# --------------------------------------------------------------------------
-# Ambient-RNA annotations
-# --------------------------------------------------------------------------
-
-def _anndata_io():
-    try:
-        from anndata.io import read_elem, sparse_dataset
-    except ImportError:
-        from anndata.experimental import read_elem, sparse_dataset
-    return read_elem, sparse_dataset
-
-
-def lift_ambient(adata, ambient_h5ad):
-    """
-    Copy CellSweep's annotations for ``adata``'s cells and genes out of the raw h5ad.
-
-    The raw object holds every droplet, so it is read through h5py: obs and var in
-    full, and only the called barcodes' rows of the denoised layer. Alignment is by
-    name on both axes.
-    """
-    import h5py
-
-    read_elem, sparse_dataset = _anndata_io()
-
-    with h5py.File(ambient_h5ad, "r") as f:
-        obs = read_elem(f["obs"])
-        var = read_elem(f["var"])
-
-        rows = obs.index.get_indexer(adata.obs_names)
-        missing = int((rows < 0).sum())
-        if missing:
-            logger.warning(f"{missing} / {adata.n_obs} called barcodes are absent from {ambient_h5ad}")
-
-        # A called cell absent from the raw object (the warning above) leaves a gap, and
-        # a gap turns a bool is_empty or, through to_numpy(), a categorical celltype into
-        # an object array h5ad cannot write. Nullable bool and .values keep both typed.
-        for col in CS_OBS_COLS:
-            if col in obs.columns:
-                s = obs[col]
-                if s.dtype == bool:
-                    s = s.astype("boolean")
-                adata.obs[col] = s.reindex(adata.obs_names).values
-        if qcs.AMBIENT_VAR_COL in var.columns:
-            adata.var[qcs.AMBIENT_VAR_COL] = var[qcs.AMBIENT_VAR_COL].reindex(adata.var_names).to_numpy()
-
-        if "layers" in f and CS_LAYER in f["layers"]:
-            adata.layers[CS_LAYER] = _rows_of_layer(
-                sparse_dataset(f["layers"][CS_LAYER]), rows, var.index, adata.var_names
-            )
-            logger.info(f"Lifted CellSweep's denoised counts for {adata.n_obs - missing} cells")
-
-    present = [c for c in CS_OBS_COLS if c in adata.obs.columns]
-    logger.info(f"Lifted CellSweep annotations: obs {present}, "
-                f"var {[qcs.AMBIENT_VAR_COL] if qcs.AMBIENT_VAR_COL in adata.var.columns else []}")
-    return adata
-
-
-def _rows_of_layer(dataset, rows, source_var, target_var):
-    """``rows`` of a backed sparse layer, on ``target_var``'s gene axis; -1 rows stay zero."""
-    present = np.flatnonzero(rows >= 0)
-    src = rows[present]
-    order = np.argsort(src)
-    block = sp.csr_matrix(dataset[src[order]])
-
-    # back to the called cells' order
-    inverse = np.empty_like(order)
-    inverse[order] = np.arange(len(order))
-    block = block[inverse]
-
-    cols = source_var.get_indexer(target_var)
-    if not (cols >= 0).all() or not np.array_equal(cols, np.arange(len(target_var))):
-        keep = np.flatnonzero(cols >= 0)
-        block = sp.csr_matrix(block[:, cols[keep]])
-        coo = block.tocoo()
-        block = sp.csr_matrix((coo.data, (coo.row, keep[coo.col])), shape=(block.shape[0], len(target_var)))
-
-    coo = block.tocoo()
-    return sp.csr_matrix((coo.data, (present[coo.row], coo.col)), shape=(len(rows), len(target_var)))
 
 
 # --------------------------------------------------------------------------
@@ -410,9 +328,8 @@ def write_versions(path, process):
 
 def main():
     parser = argparse.ArgumentParser(description="Group one sample's called cells into Metacell2 metacells.")
-    parser.add_argument("--cells_h5ad", required=True, help="Cell-called h5ad (MTX_TO_H5AD)")
-    parser.add_argument("--ambient_h5ad", default=None,
-                        help="Optional raw/full h5ad carrying CellSweep's annotations for these barcodes")
+    parser.add_argument("--cells_h5ad", required=True,
+                        help="Cell-called h5ad (MTX_TO_H5AD), with CellSweep's annotations where it ran")
     parser.add_argument("--gene_table", required=True, help="build_gene_table.py output")
     parser.add_argument("--sample_id", required=True)
     parser.add_argument("--mapping_method", default="")
@@ -467,10 +384,6 @@ def main():
     logger.info(f"Read {adata.n_obs} called cells x {adata.n_vars} genes from {args.cells_h5ad} "
                 f"({adata.X.nnz} non-zero, {adata.X.dtype})")
     log_memory("reading the cells")
-
-    if args.ambient_h5ad:
-        lift_ambient(adata, args.ambient_h5ad)
-        log_memory("lifting the CellSweep annotations")
 
     info, how = qcs.gene_info(adata.var_names, qcs.load_gene_table(args.gene_table))
     logger.info(
