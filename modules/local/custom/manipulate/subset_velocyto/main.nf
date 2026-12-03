@@ -25,7 +25,7 @@ process SUBSET_VELOCYTO_MATRICES {
 
     script:
     """
-    echo "Subsetting the Velocyto matrices of ${meta.id} to \$(wc -l < ${filtered_barcodes}) called cells"
+    echo "Subsetting the Velocyto matrices of ${meta.id} to \$(zcat -f ${filtered_barcodes} | wc -l) called cells"
 
     subset_matrices_to_cells.py \\
         --dir ${velocyto_raw_dir} \\

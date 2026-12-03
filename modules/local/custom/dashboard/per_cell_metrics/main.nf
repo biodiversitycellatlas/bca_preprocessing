@@ -11,10 +11,10 @@ process PERCELL_METRICS {
     memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(
         params.dynamic_memory?.PERCELL_METRICS,
         [barcode_reads,
-         BcaResources.filesIn(star_solodir, [
-            'GeneFull_Ex50pAS/CellReads.stats', 'GeneFull_Ex50pAS/raw/barcodes.tsv',
-            'Velocyto/raw/spliced.mtx', 'Velocyto/raw/unspliced.mtx', 'Velocyto/raw/ambiguous.mtx']),
-         filtered_matrix_dir ? BcaResources.filesIn(filtered_matrix_dir, ['barcodes.tsv']) : []],
+         BcaResources.filesIn(star_solodir, StarsoloMatrix.candidates([
+            'GeneFull_Ex50pAS/CellReads.stats', "GeneFull_Ex50pAS/raw/${StarsoloMatrix.BARCODES}",
+            'Velocyto/raw/spliced.mtx.gz', 'Velocyto/raw/unspliced.mtx.gz', 'Velocyto/raw/ambiguous.mtx.gz'])),
+         filtered_matrix_dir ? BcaResources.filesIn(filtered_matrix_dir, StarsoloMatrix.candidates([StarsoloMatrix.BARCODES])) : []],
         1, 4)) }
 
     conda "${moduleDir}/environment.yml"
@@ -37,8 +37,16 @@ process PERCELL_METRICS {
     script:
     def cfg_name = "GeneFull_Ex50pAS"
     def cutoff_file = secondderiv_cutoff ?: ''
-    def cell_barcodes = filtered_matrix_dir ? "${filtered_matrix_dir}/barcodes.tsv" : ''
+    def filtered_dir = filtered_matrix_dir ?: ''
     """
+    # The called cells' barcodes.tsv.gz, or barcodes.tsv in results published before gzipping
+    cell_barcodes=""
+    if [ -n "${filtered_dir}" ]; then
+        for name in barcodes.tsv.gz barcodes.tsv; do
+            if [ -s "${filtered_dir}/\$name" ]; then cell_barcodes="${filtered_dir}/\$name"; break; fi
+        done
+    fi
+
     # The second-derivative cutoff is the one the matrices were filtered on, so it takes
     # precedence over STARsolo's nUMImin whenever that method produced a cutoff file.
     cell_thres=""
@@ -63,10 +71,10 @@ process PERCELL_METRICS {
 
     # The barcode list is exact; the threshold is only a fallback, since it compares an UMI cutoff against per-barcode read counts
     cell_bc_arg=""
-    if [ -s "${cell_barcodes}" ]; then
-        cell_bc_arg="--cell-barcodes ${cell_barcodes}"
+    if [ -n "\$cell_barcodes" ]; then
+        cell_bc_arg="--cell-barcodes \$cell_barcodes"
     else
-        echo "No filtered barcodes.tsv staged; splitting cells on \$cell_thres reads"
+        echo "No filtered barcodes.tsv.gz staged; splitting cells on \$cell_thres reads"
     fi
 
     per-cell_images.py \\

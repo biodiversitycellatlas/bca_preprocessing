@@ -458,7 +458,7 @@
                 "perform_velocity": {
                     "description": "Also count for RNA velocity: STARsolo's Velocyto feature (spliced, unspliced, ambiguous) and alevin-fry's unspliced counts, with a velocity-ready .h5ad per mapper.",
                     "type": "boolean",
-                    "default": false
+                    "default": true
                 }
             }
         },

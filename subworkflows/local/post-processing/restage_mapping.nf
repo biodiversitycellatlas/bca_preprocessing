@@ -77,7 +77,8 @@ workflow restage_mapping_workflow {
             .filter { meta, dir, solo, gene ->
                 // The raw matrix analysed downstream, which follows the sample's protocol
                 // (lib/StarsoloMatrix.groovy). A multi-gene one only exists when the previous
-                // run listed that type in star_soloMultiMappers.
+                // run listed that type in star_soloMultiMappers. Gzipped, or plain in results
+                // published before the pipeline gzipped its matrices: both restage.
                 def star_raw_matrix = StarsoloMatrix.rawFileName(params, meta.protocol)
                 def star_raw_label  = star_raw_matrix == StarsoloMatrix.UNIQUE_FILE
                     ? "GeneFull_Ex50pAS/raw/${star_raw_matrix}"
@@ -86,7 +87,7 @@ workflow restage_mapping_workflow {
                     [ "${meta.id}_Solo.out",                  solo ],
                     [ "GeneFull_Ex50pAS",                     gene ],
                     [ "GeneFull_Ex50pAS/raw",                 file("${gene}/raw") ],
-                    [ star_raw_label,                         file("${gene}/raw/${star_raw_matrix}") ],
+                    [ star_raw_label,                         StarsoloMatrix.resolve(file("${gene}/raw"), star_raw_matrix) ],
                     [ "GeneFull_Ex50pAS/Summary.csv",         file("${gene}/Summary.csv") ],
                     [ "GeneFull_Ex50pAS/CellReads.stats",     file("${gene}/CellReads.stats") ],
                     [ "GeneFull_Ex50pAS/UMIperCellSorted.txt", file("${gene}/UMIperCellSorted.txt") ],

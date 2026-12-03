@@ -15,7 +15,7 @@ process FILTER_MATRICES {
         params.dynamic_memory?.FILTER_MATRICES,
         mapper == 'alevin-fry'
             ? [matrix_dir]
-            : [BcaResources.filesIn(matrix_dir, [matrix_name, 'barcodes.tsv', 'features.tsv']), cellreads_stats],
+            : [BcaResources.filesIn(matrix_dir, StarsoloMatrix.candidates([matrix_name, StarsoloMatrix.BARCODES, StarsoloMatrix.FEATURES])), cellreads_stats],
         1, 10)) }
 
     conda "${moduleDir}/environment.yml"

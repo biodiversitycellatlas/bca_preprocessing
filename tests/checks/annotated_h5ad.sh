@@ -136,7 +136,7 @@ from make_annotation_fixture import (
 )
 
 def read_lines(path):
-    with open(path) as fh:
+    with mtx_io.open_text(path) as fh:
         return [l.strip() for l in fh if l.strip()]
 
 def read_summary(path):
@@ -150,8 +150,8 @@ def read_h5ad(path):
     return ad.read_h5ad(path)
 
 def read_starsolo(d, **kwargs):
-    'A triplet under STARsolo file names.'
-    return mtx_io.read_triplet(d + '/matrix.mtx', d + '/barcodes.tsv', d + '/features.tsv', **kwargs)
+    'A triplet under STARsolo file names, gzipped as the pipeline writes them or plain as the fixture is.'
+    return mtx_io.read_triplet(*(mtx_io.resolve(d, n) for n in (mtx_io.MATRIX_FILE, mtx_io.BARCODES_FILE, mtx_io.FEATURES_FILE)), **kwargs)
 
 def read_alevin(d, **kwargs):
     'A triplet under alevin-fry file names, holding the same matrix transposed.'
@@ -283,9 +283,10 @@ assert "dtype.float" \
 
 assert "roundtrip" \
     "((lambda r: (np.array_equal(dense(r[0]), raw_matrix()) and r[1] == barcodes()
-                  and list(r[2][0]) == genes(),
-                  'values and axes survive a rewrite'))(rewrite(A[0], A[1])))" \
-    "a written triplet reads back unchanged" \
+                  and list(r[2][0]) == genes()
+                  and sorted(__import__('os').listdir(A[1])) == ['barcodes.tsv.gz', 'features.tsv.gz', 'matrix.mtx.gz'],
+                  f\"values and axes survive a rewrite; files {sorted(__import__('os').listdir(A[1]))}\"))(rewrite(A[0], A[1])))" \
+    "a plain triplet written back gzipped reads back unchanged" \
     "$STARSOLO" "$WORKDIR/roundtrip"
 
 # --------------------------------------------------------------------------
@@ -317,8 +318,8 @@ else
     fi
 
     assert "filter_barcodes" \
-        "(read_lines(A[0] + '/barcodes.tsv') == kept_barcodes(),
-          f\"got {read_lines(A[0] + '/barcodes.tsv')}\")" \
+        "(read_lines(A[0] + '/barcodes.tsv.gz') == kept_barcodes(),
+          f\"got {read_lines(A[0] + '/barcodes.tsv.gz')}\")" \
         "exactly the singlets, in source order" \
         "$FILTERED"
 

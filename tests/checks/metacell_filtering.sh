@@ -814,7 +814,7 @@ assert "apply_keep" \
         and np.array_equal(dense(m[0]), F.counts()[np.ix_(keep, gi)].T),
         f'{len(m[1])} cells x {m[0].shape[0]} genes'))(
             [j for j, g in enumerate(F.GENE_IDS) if g not in $DROPPED_EXPR]))(
-        __import__('mtx_io').read_triplet(A[0] + '/matrix.mtx', A[0] + '/barcodes.tsv', A[0] + '/features.tsv'), $KEPT_EXPR))" \
+        __import__('mtx_io').read_triplet(A[0] + '/matrix.mtx.gz', A[0] + '/barcodes.tsv.gz', A[0] + '/features.tsv.gz'), $KEPT_EXPR))" \
     "the kept metacells' cells in order, less the excluded cells, every count unchanged" \
     "$FINAL"
 
@@ -868,7 +868,7 @@ for guard in stale:S1_starsolo unknown:S1_starsolo cell:S1_starsolo schema:S1_st
     if [[ "$rc" -ne 2 ]]; then
         record FAIL "apply_guards.$kind.$sid" "exit $rc, expected 2"
         GUARDS_OK=0
-    elif [[ -e "$WORKDIR/guard_${kind}_${sid}/matrix.mtx" ]]; then
+    elif [[ -e "$WORKDIR/guard_${kind}_${sid}/matrix.mtx.gz" ]]; then
         record FAIL "apply_guards.$kind.$sid" "wrote a matrix despite refusing"
         GUARDS_OK=0
     fi

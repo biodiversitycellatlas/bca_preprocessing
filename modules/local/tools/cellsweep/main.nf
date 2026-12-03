@@ -39,8 +39,9 @@ process CELLSWEEP {
     // called_barcodes: the pipeline's cell call (the cell-called matrix's barcodes), which
     // CellSweep takes as its cells; [] where the raw matrix is the cell call already
     // (alevin-fry's full matrix without re-calling), and its knee plot decides instead.
-    // Staged under its own name: the raw matrix's barcodes.tsv already takes that one.
-    tuple val(meta), path(mtx), path(barcodes), path(features), path(doublet_results), path(called_barcodes, stageAs: 'called_barcodes.tsv')
+    // Staged in a folder of its own, as the raw matrix's barcodes file has the same name; the
+    // name is kept, as its .gz (or none, in results published before gzipping) says how to read it.
+    tuple val(meta), path(mtx), path(barcodes), path(features), path(doublet_results), path(called_barcodes, stageAs: 'called/*')
     path(ref_gtf)
 
     output:

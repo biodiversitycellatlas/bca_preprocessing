@@ -177,15 +177,15 @@ def others = [
         expect.call(Protocols.salmonK([seqtech_parameters: st, salmon_index_k: 25], 'scalebio_quantum_rna'), 25) }],
 
     ['matrices', 'one protocol', {
-        expect.call(StarsoloMatrix.rawFileNames([seqtech_parameters: st], ['10xv3']), 'UniqueAndMult-EM.mtx') }],
+        expect.call(StarsoloMatrix.rawFileNames([seqtech_parameters: st], ['10xv3']), 'UniqueAndMult-EM.mtx.gz') }],
     ['matrices', 'per protocol', {
-        expect.call(StarsoloMatrix.rawFileName([seqtech_parameters: st, protocol: '10xv3'], 'scalebio_quantum_rna'), 'UniqueAndMult-PropUnique.mtx') }],
+        expect.call(StarsoloMatrix.rawFileName([seqtech_parameters: st, protocol: '10xv3'], 'scalebio_quantum_rna'), 'UniqueAndMult-PropUnique.mtx.gz') }],
     ['matrices', 'several, multi-gene first', {
         def sp = st + [custom_unique: [star_soloMultiMappers: 'Unique']]
         expect.call(StarsoloMatrix.rawFileNames([seqtech_parameters: sp], ['custom_unique', 'scalebio_quantum_rna', '10xv3']),
-               'UniqueAndMult-EM.mtx UniqueAndMult-PropUnique.mtx matrix.mtx') }],
+               'UniqueAndMult-EM.mtx.gz UniqueAndMult-PropUnique.mtx.gz matrix.mtx.gz') }],
     ['matrices', 'custom setting for all', {
-        expect.call(StarsoloMatrix.rawFileNames([seqtech_parameters: st, star_soloMultiMappers: 'Unique'], ['10xv3', 'scalebio_quantum_rna']), 'matrix.mtx') }],
+        expect.call(StarsoloMatrix.rawFileNames([seqtech_parameters: st, star_soloMultiMappers: 'Unique'], ['10xv3', 'scalebio_quantum_rna']), 'matrix.mtx.gz') }],
 
     ['vendor', 'external, nothing enabled', {
         def got = VendorPipelines.check([run_method: 'external_pipeline_only'], null, ['10xv3', 'parse_biosciences_WT'])

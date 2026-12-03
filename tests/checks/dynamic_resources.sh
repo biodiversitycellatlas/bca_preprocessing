@@ -52,6 +52,8 @@ Cases:
   nested_inputs     a list of multi-file inputs is measured in full, not read as 0
   files_ending_with only a directory's matching files are measured (Kraken2 *.k2d)
   files_in          only the named files of a staged directory are measured (STARsolo raw/)
+  gzip_weight       a gzipped matrix or barcode/feature list counts at its plain size, a
+                    plain one (published before gzipping) is found and counts as it is
   time_no_spec      an unmeasured process gets exactly its time limit
   time_malformed    partial, empty and undefined time entries fall back, never throw
   time_scaling      the time limit tracks the input size between floor and cap
@@ -114,7 +116,7 @@ WORKDIR="$BCA_TEST_LOGDIR/dynamic_resources"
 # The inputs below take ~2.3 GB, and every run gets its own log directory, so left
 # behind they fill the disk within a few runs. They are deleted on any exit (pass,
 # fail or interrupt); Spec.groovy, results.tsv and stderr.log stay for inspection.
-FIXTURES=(small_input big_reference kraken_db solo_out fastqs star_logs)
+FIXTURES=(small_input big_reference kraken_db solo_out solo_gz fastqs star_logs)
 remove_fixtures() {
     local d
     for d in "${FIXTURES[@]}"; do rm -rf "${WORKDIR:?}/$d"; done
@@ -134,6 +136,12 @@ mkdir -p "$WORKDIR/solo_out/Gene/raw"
 head -c 2097152 /dev/zero >"$WORKDIR/solo_out/Gene/raw/matrix.mtx"
 head -c 1048576 /dev/zero >"$WORKDIR/solo_out/Gene/raw/barcodes.tsv"
 head -c 4194304 /dev/zero >"$WORKDIR/solo_out/Gene/raw/UniqueAndMult-EM.mtx"
+# A gzipped one: 1 MB each of matrix.mtx.gz, barcodes.tsv.gz and a read-metrics table that keeps
+# its own calibration, and a plain multi-gene matrix as results from before gzipping hold it.
+mkdir -p "$WORKDIR/solo_gz/raw"
+for f in matrix.mtx.gz barcodes.tsv.gz S1_barcode_reads.tsv.gz UniqueAndMult-EM.mtx; do
+    head -c 1048576 /dev/zero >"$WORKDIR/solo_gz/raw/$f"
+done
 # FASTQs for plainInputs: plain, gzipped, and plain under a .gz name (2 MB of plain each).
 mkdir -p "$WORKDIR/fastqs"
 head -c 2097152 /dev/zero | tr '\0' 'A' >"$WORKDIR/fastqs/plain.fastq"
@@ -261,6 +269,25 @@ def noSolo   = BcaResources.filesIn(Paths.get("does-not-exist"), ["matrix.mtx"])
 check("files_in", named.size() == 2 && namedBytes == 3145728L && noSolo.isEmpty(),
       named.size() + " files, " + namedBytes + " bytes (want 2 files, 3145728 bytes; the 4 MB " +
       "UniqueAndMult-EM.mtx left out); missing dir gives " + noSolo.size())
+
+// The matrices and their lists are gzipped, but every matrix-scaled spec is calibrated on
+// plain bytes, so a gzipped one counts at its plain size, file by file and inside a staged
+// directory alike. Other .tsv.gz files keep their own calibration. The names are looked up
+// gzipped and plain, so a raw/ published before gzipping is measured too.
+def gzDir    = new TaskPath(new FileHolder(work.resolve("solo_gz")))
+def mb       = 1048576L
+def gzFiles  = BcaResources.filesIn(gzDir, StarsoloMatrix.candidates(
+        ["raw/UniqueAndMult-EM.mtx.gz", "raw/barcodes.tsv.gz", "raw/features.tsv.gz"]))
+def eachFile = BcaResources.totalBytes(gzFiles)
+def plainMtx = BcaResources.totalBytes(work.resolve("solo_gz/raw/matrix.mtx.gz"))
+def whole    = BcaResources.totalBytes(gzDir)
+def wantDir  = (long) (mb * BcaResources.MTX_GZ_TO_MTX) + (long) (mb * BcaResources.TSV_GZ_TO_TSV) + 2L * mb
+check("gzip_weight", gzFiles*.fileName*.toString().sort() == ["UniqueAndMult-EM.mtx", "barcodes.tsv.gz"]
+        && eachFile == (long) (mb * BcaResources.TSV_GZ_TO_TSV) + mb
+        && plainMtx == (long) (mb * BcaResources.MTX_GZ_TO_MTX) && whole == wantDir
+        && BcaResources.sizeWeight("S1_barcode_reads.tsv.gz") == 1.0d,
+      gzFiles*.fileName.toString() + ": " + eachFile + " bytes (want " + ((long) (mb * BcaResources.TSV_GZ_TO_TSV) + mb) +
+      "); matrix.mtx.gz " + plainMtx + "; whole dir " + whole + " (want " + wantDir + ")")
 
 // Time: an unmeasured process keeps exactly its limit, in a form Nextflow parses.
 check("time_no_spec", BcaResources.scaledTime(null, input, 1, 0.75) == "45m" &&

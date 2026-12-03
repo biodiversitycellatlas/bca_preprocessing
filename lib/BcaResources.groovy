@@ -86,7 +86,10 @@ class BcaResources {
         }
     }
 
-    /** Recursive byte count, so a staged matrix directory measures its contents. */
+    /**
+     * Recursive byte count, so a staged matrix directory measures its contents. Each file
+     * counts with its sizeWeight(), so a directory of gzipped matrices measures as plain.
+     */
     static long directorySize(Path root) {
         long total = 0L
         try {
@@ -94,7 +97,7 @@ class BcaResources {
                 for (Path path : stream) {
                     try {
                         if (!Files.isDirectory(path)) {
-                            total += Files.size(path)
+                            total += (long) (Files.size(path) * sizeWeight(path))
                         }
                     }
                     catch (Exception ignored) {
@@ -139,9 +142,33 @@ class BcaResources {
      */
     static final double CRAM_TO_FASTQ_GZ = 2.0d
 
+    /**
+     * The count matrices and their barcode and feature lists are gzipped (lib/StarsoloMatrix.groovy),
+     * while every matrix-scaled spec is calibrated on their plain bytes, which is also closer to
+     * what a step holds once it has read them. A gzipped one counts at its plain size, by the
+     * median plain/gzip -6 ratio measured on STARsolo output (fly 10x at 30M read pairs and
+     * two SPLiT-seq libraries, Dec 2026): matrices 3.2-4.5 (median 3.9; raw ones 3.8-4.5),
+     * barcode and feature lists 2.7-9.4 (median 5.4; a whitelist-long raw barcode list 6.3
+     * for 10x, 9.4 for SPLiT-seq). Only these exact names: other .tsv.gz files
+     * (CALC_READ_METRICS' barcode reads) are calibrated as they are. The doublet callers' 10x
+     * directories were gzipped already; their anchors were scaled by the same ratio.
+     */
+    static final double MTX_GZ_TO_MTX = 3.9d
+    static final double TSV_GZ_TO_TSV = 5.4d
+
     static double sizeWeight(Object entry) {
         String name = entry == null ? '' : (entry instanceof Path ? ((Path) entry).fileName?.toString() : entry.toString())
-        return name?.toLowerCase()?.endsWith('.cram') ? CRAM_TO_FASTQ_GZ : 1.0d
+        name = name?.toLowerCase() ?: ''
+        if (name.endsWith('.cram')) {
+            return CRAM_TO_FASTQ_GZ
+        }
+        if (name.endsWith('.mtx.gz')) {
+            return MTX_GZ_TO_MTX
+        }
+        if (name == 'barcodes.tsv.gz' || name == 'features.tsv.gz') {
+            return TSV_GZ_TO_TSV
+        }
+        return 1.0d
     }
 
     /**
@@ -238,10 +265,11 @@ class BcaResources {
      * The files at `relPaths` under a staged directory, those that exist.
      *
      * For a directory of which a step reads only named files: STARsolo's raw/ holds
-     * matrix.mtx next to every UniqueAndMult-*.mtx, and only the analysed one is loaded;
+     * matrix.mtx.gz next to every UniqueAndMult-*.mtx.gz, and only the analysed one is loaded;
      * a Solo.out directory holds every feature's matrices. A path that is absent or a
      * directory is left out, and anything that cannot be resolved yields an empty list,
-     * which measures as 0.
+     * which measures as 0. StarsoloMatrix.candidates() gives each name gzipped and plain,
+     * so results published before gzipping measure too.
      */
     static List<Path> filesIn(Object dir, List relPaths) {
         List<Path> found = []

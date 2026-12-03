@@ -268,7 +268,7 @@ assert "apply_members" \
         and summ['members_cells_kept'] == {'S1': len(keep), 'S2': len(keep)},
         f\"{len(keep)} cells per sample\"))(
             read_h5ad(A[0] + '/members/S1/S1_final.h5ad'), read_h5ad(A[0] + '/members/S2/S2_final.h5ad'),
-            open(A[0] + '/members/S1/barcodes.tsv').read().split(),
+            __import__('gzip').open(A[0] + '/members/S1/barcodes.tsv.gz', 'rt').read().split(),
             load(A[0] + '/G_starsolo_filter_summary.json')))(
         [i for i, g in enumerate(F.groups()) if g == 'M0.1']))" \
     "each sample's kept cells on their own, under the original barcodes" \

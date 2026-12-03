@@ -255,17 +255,24 @@ by default (`--soloFeatures "Gene GeneFull_Ex50pAS"`):
 | `GeneFull_Ex50pAS/` | Exonic **and** intronic reads. This is the feature the pipeline uses downstream, and the one comparable to alevin-fry's collapsed USA matrix. |
 | `Velocyto/` | Spliced, unspliced and ambiguous counts — the intronic matrix, for RNA velocity. **Only present when `perform_velocity = true`.** See [Intronic counts and RNA velocity](#intronic-counts-and-rna-velocity). |
 
+Every count matrix and its barcode and feature lists are gzipped (`matrix.mtx.gz`,
+`barcodes.tsv.gz`, `features.tsv.gz`), as Cell Ranger v3 writes them, here and in every matrix
+directory the pipeline writes itself. `scanpy.read_10x_mtx` and Seurat's `Read10X` read such a
+directory as it is. The statistics files (`Summary.csv`, `CellReads.stats`,
+`UMIperCellSorted.txt`, `Features.stats`, `Barcodes.stats`) stay plain text. alevin-fry's
+matrices are not gzipped.
+
 `Gene/` and `GeneFull_Ex50pAS/` each contain:
 
 | Path | Description |
 | ---- | ----------- |
-| `raw/` | Unfiltered matrix over all barcodes: `matrix.mtx` (unique-gene counts), `features.tsv`, `barcodes.tsv`, and with a multi-gene `star_soloMultiMappers` (default `"EM"`) `UniqueAndMult-EM.mtx`: the unique plus the multi-gene counts, fractional. That one is the matrix analysed downstream. The file names here and below carry the type: ScaleBio defaults to `"PropUnique"`, so it writes `UniqueAndMult-PropUnique.mtx`, `filtered_UniqueAndMult-PropUnique/` and `<id>_PropUnique_UMIperCellSorted.txt`. See [STARsolo multi-gene reads](CONFIGURATION_PARAMETERS.md#starsolo-multi-gene-reads). |
+| `raw/` | Unfiltered matrix over all barcodes: `matrix.mtx.gz` (unique-gene counts), `features.tsv.gz`, `barcodes.tsv.gz`, and with a multi-gene `star_soloMultiMappers` (default `"EM"`) `UniqueAndMult-EM.mtx.gz`: the unique plus the multi-gene counts, fractional. That one is the matrix analysed downstream. The file names here and below carry the type: ScaleBio defaults to `"PropUnique"`, so it writes `UniqueAndMult-PropUnique.mtx.gz`, `filtered_UniqueAndMult-PropUnique/` and `<id>_PropUnique_UMIperCellSorted.txt`. See [STARsolo multi-gene reads](CONFIGURATION_PARAMETERS.md#starsolo-multi-gene-reads). |
 | `filtered/` | STARsolo's own cell-called matrix, unique-gene counts only: the cell set `Summary.csv` describes. Written under every `cellfilter_method`, but used downstream only with `"star_solocellfilter"`. Under `"second_derivative"` and `"manual_cutoff"` it is kept for comparison; the cells the pipeline called are in `filtered_secondderiv/filtered/`. |
-| `filtered_UniqueAndMult-EM/` | `GeneFull_Ex50pAS/` only, with `star_solocellfilter` and a multi-gene `star_soloMultiMappers`: the analysed matrix subset to STARsolo's own cells, as `matrix.mtx`. |
+| `filtered_UniqueAndMult-EM/` | `GeneFull_Ex50pAS/` only, with `star_solocellfilter` and a multi-gene `star_soloMultiMappers`: the analysed matrix subset to STARsolo's own cells, as `matrix.mtx.gz`. |
 | `<id>_UniqueAndMult-EM_statistics.json` | Next to `filtered_UniqueAndMult-EM/`: number of cells, mean and median UMIs per cell, median genes per cell and total genes detected, computed on that matrix. The dashboard reports these three medians/totals instead of `Summary.csv`'s, which count unique-gene UMIs only. |
 | `Summary.csv` | Per-sample summary: reads, saturation, cells, median UMIs and genes per cell. Always written from STARsolo's own filter and its unique-gene counts, even when a different cell-calling method or a multi-gene matrix is used. |
 | `CellReads.stats` | Per-barcode read statistics. |
-| `UMIperCellSorted.txt` | Unique-gene UMI count per barcode, sorted descending. This is STAR's barcode-rank curve, and the input to second-derivative cell calling when the analysed matrix is `matrix.mtx`; with a multi-gene matrix the curve is derived from that matrix instead (`filtered_secondderiv/<id>_EM_UMIperCellSorted.txt`). |
+| `UMIperCellSorted.txt` | Unique-gene UMI count per barcode, sorted descending. This is STAR's barcode-rank curve, and the input to second-derivative cell calling when the analysed matrix is `matrix.mtx.gz`; with a multi-gene matrix the curve is derived from that matrix instead (`filtered_secondderiv/<id>_EM_UMIperCellSorted.txt`). |
 | `Features.stats` | Feature-level assignment statistics. |
 
 Only `GeneFull_Ex50pAS/` gets a `filtered_secondderiv/` directory — it is the feature the
@@ -328,7 +335,7 @@ The location differs per mapper:
 
 | File | Description |
 | ---- | ----------- |
-| `filtered/` | The cell-called count matrix: `matrix.mtx`, `features.tsv`, `barcodes.tsv`. **This is the matrix most analyses should start from.** For STARsolo it is taken from the analysed raw matrix, so with the default `star_soloMultiMappers` (`"EM"`, or `"PropUnique"` for ScaleBio) it holds the multi-gene (fractional) counts. |
+| `filtered/` | The cell-called count matrix: `matrix.mtx.gz`, `features.tsv.gz`, `barcodes.tsv.gz`. **This is the matrix most analyses should start from.** For STARsolo it is taken from the analysed raw matrix, so with the default `star_soloMultiMappers` (`"EM"`, or `"PropUnique"` for ScaleBio) it holds the multi-gene (fractional) counts. |
 | `<id>_EM_UMIperCellSorted.txt` | The barcode-rank curve derived from the analysed matrix, which the cutoff is read off and the dashboard plots (`<id>_PropUnique_UMIperCellSorted.txt` for ScaleBio, `<id>_Unique_UMIperCellSorted.txt` with `star_soloMultiMappers = "Unique"`). alevin-fry writes the same file as `<id>_alevin_UMIperCellSorted.txt`. |
 | `<id>_cutoff.txt` | The UMI threshold that was applied. |
 | `<id>_knee_data.json` | The barcode-rank curve and its second derivative, as plotted in the dashboard's Cell Calling tab, plus how the boundary was chosen: the candidate bends and their significance (`candidates`), the ambient test at each tested bend (`ambient_tests`: non-ambient shares above and below, contrast, z), the rule that decided (`selection_rule`, `selection_tier`) and the ambient model (`ambient_model`). |
@@ -361,24 +368,26 @@ status, which is what RNA velocity needs — the unspliced matrix is the introni
 
 | Path | Description |
 | ---- | ----------- |
-| `raw/spliced.mtx` | Counts from UMIs compatible only with the mature mRNA. |
-| `raw/unspliced.mtx` | Counts from UMIs overlapping an intron or an exon–intron boundary — **the intronic matrix**. |
-| `raw/ambiguous.mtx` | Counts from UMIs that do not discriminate between the two. |
-| `raw/barcodes.tsv`, `raw/features.tsv` | The single barcode and feature axis all three matrices share. |
-| `filtered_secondderiv/filtered/` | The same three matrices subset to the called cells. Written under **every** `cellfilter_method`, not only the second-derivative ones. |
+| `raw/spliced.mtx.gz` | Counts from UMIs compatible only with the mature mRNA. |
+| `raw/unspliced.mtx.gz` | Counts from UMIs overlapping an intron or an exon–intron boundary — **the intronic matrix**. |
+| `raw/ambiguous.mtx.gz` | Counts from UMIs that do not discriminate between the two. |
+| `raw/barcodes.tsv.gz`, `raw/features.tsv.gz` | The single barcode and feature axis all three matrices share. |
+| `filtered/` | STARsolo's own: the same three matrices subset to STAR's cell call on the `Gene` feature (exonic counts, the cells of `Gene/filtered/`), not on `GeneFull_Ex50pAS`. Published as STAR writes it and not used downstream. |
+| `filtered_secondderiv/filtered/` | The same three matrices subset to the called cells. Written under **every** `cellfilter_method`, not only the second-derivative ones. **Use this one.** |
 
 The three matrices are mutually exclusive and additive, so no count is double-reported.
 
-There is no `Velocyto/filtered/` directory. STARsolo does write one, but it stops after the
-first count column, so it holds `spliced.mtx` alone with no unspliced or ambiguous
-counterpart — it is removed, and `filtered_secondderiv/filtered/` is derived from `raw/`
-instead, whichever cell-calling method is in force.
+STARsolo derives the Velocyto counts from the `Gene` feature, so its own `Velocyto/filtered/`
+holds the cells it called on exonic counts. Those can differ from the cells called on
+`GeneFull_Ex50pAS`, which the rest of the pipeline uses (on the 10x example: 12 cells against
+16). `filtered_secondderiv/filtered/` is therefore derived from `raw/`, subset to the
+`GeneFull_Ex50pAS` cell call in force, whichever cell-calling method that is.
 
 **alevin-fry** — `mapping_alevin/<id>/gene_level_matrix/<datatype>_unspliced/`
 
 alevin-fry already quantifies against a splici reference in USA mode, so its unspliced block
 is extracted with the same collapse step that produces the main matrix, run with `--counts U`.
-This is the counterpart of STARsolo's `unspliced.mtx`.
+This is the counterpart of STARsolo's `unspliced.mtx.gz`.
 
 **Both mappers** — `anndata/<id>/<id>_velocity.h5ad`
 
@@ -399,8 +408,8 @@ defined differently.
 
 > [!IMPORTANT]
 > The velocity matrices take their cell set from the `GeneFull_Ex50pAS` cell call rather than a
-> cutoff of their own, so `Velocyto/filtered_secondderiv/filtered/barcodes.tsv` is identical to
-> `GeneFull_Ex50pAS/filtered_secondderiv/filtered/barcodes.tsv`. All published matrices for a
+> cutoff of their own, so `Velocyto/filtered_secondderiv/filtered/barcodes.tsv.gz` is identical to
+> `GeneFull_Ex50pAS/filtered_secondderiv/filtered/barcodes.tsv.gz`. All published matrices for a
 > sample therefore describe the same cells.
 
 > [!NOTE]
@@ -611,11 +620,11 @@ Written by the `-resume --metacell_selection metacell_selection.json` rerun.
 
 | Path | Description |
 | ---- | ----------- |
-| `matrix.mtx`, `barcodes.tsv`, `features.tsv` | The kept cells × kept genes, raw UMIs, in the 10x orientation. |
+| `matrix.mtx.gz`, `barcodes.tsv.gz`, `features.tsv.gz` | The kept cells × kept genes, raw UMIs, in the 10x orientation. |
 | `<id>_final.h5ad` | The same cells, with `obs["metacell"]`, the per-cell QC and annotations, and `layers["cellsweep"]` when present. Under `metacell_gene_mode = "flag"` every gene is kept, with `var["pass_filter"]` and `var["exclusion_reasons"]`. |
 | `<id>_final_metacells.h5ad` | The kept metacells × genes, summed raw UMIs. |
 | `<id>_filter_summary.json` | What was kept and from what (cells, metacells, genes, UMIs), the cells the cell level excluded, and the cell, metacell and gene rules the selection recorded. For a group, also the cells kept per sample (`members_cells_kept`). |
-| `members/<sample>/` | Only for a `filtering_report` group: each sample's kept cells on their own, as `matrix.mtx`, `barcodes.tsv`, `features.tsv` and `<sample>_final.h5ad`. The barcodes are the sample's own again, without the `<sample>:` prefix. |
+| `members/<sample>/` | Only for a `filtering_report` group: each sample's kept cells on their own, as `matrix.mtx.gz`, `barcodes.tsv.gz`, `features.tsv.gz` and `<sample>_final.h5ad`. The barcodes are the sample's own again, without the `<sample>:` prefix. |
 
 </details>
 
@@ -910,7 +919,7 @@ The pipeline deliberately produces several matrices. For a standard analysis:
 7. **If you filtered metacells** with `filtering_report.html`, use
    `metacell_filtering/<sample>_starsolo/<sample>_starsolo_final/<sample>_starsolo_final.h5ad`.
    It holds the cells and genes the selection kept, with each cell's metacell, its doublet call
-   and CellSweep's layer attached. The `matrix.mtx` beside it holds the same cells with raw
+   and CellSweep's layer attached. The `matrix.mtx.gz` beside it holds the same cells with raw
    counts only: doublets stay in unless you excluded them in the report, and ambient RNA is
    not corrected.
 

@@ -227,7 +227,7 @@ The PCR index orientation on I2 is detected per lane from its first 200,000 read
 
 Each sample's reads are written with a new barcode read, which the mapping layout in `conf/seqtech_parameters.config` refers to. It holds the cell barcode, then the UMI:
 - **v1.1** (37 nt): the corrected barcodes in list order (ligation 9 nt, RT and PCR 10 nt each), with pooled PCR wells as their first sequence.
-- **QuantumScale** (24 nt): its five barcodes together are 40 nt, longer than STARsolo's 31 nt maximum. They also make about 10<sup>9</sup> combinations, too many for its whitelists. So the cell barcode is the cell's combination of list entries, written as one number in 16 bases. It is lossless: `scalebio_demux.py decode --barcodes demultiplex/scalebio/barcodes/barcodes.json --cells barcodes.tsv` gives the bead, RT and PCR ids of each cell barcode.
+- **QuantumScale** (24 nt): its five barcodes together are 40 nt, longer than STARsolo's 31 nt maximum. They also make about 10<sup>9</sup> combinations, too many for its whitelists. So the cell barcode is the cell's combination of list entries, written as one number in 16 bases. It is lossless: `scalebio_demux.py decode --barcodes demultiplex/scalebio/barcodes/barcodes.json --cells barcodes.tsv.gz` gives the bead, RT and PCR ids of each cell barcode.
 
 `SCALEBIO_GATHER` joins a sample's lanes. Demultiplexing cannot be skipped: `perform_demultiplexing` has no effect for ScaleBio.
 
@@ -264,7 +264,7 @@ The CRAM header's `@CO` lines describe each tag. Check a read with `samtools vie
 
 These settings match ScaleBio's own pipeline:
 - STARsolo counts `GeneFull_Ex50pAS`;
-- it distributes multi-gene reads with `star_soloMultiMappers = "PropUnique"`, so the analysed matrix is `raw/UniqueAndMult-PropUnique.mtx` (see [STARsolo multi-gene reads](CONFIGURATION_PARAMETERS.md#starsolo-multi-gene-reads));
+- it distributes multi-gene reads with `star_soloMultiMappers = "PropUnique"`, so the analysed matrix is `raw/UniqueAndMult-PropUnique.mtx.gz` (see [STARsolo multi-gene reads](CONFIGURATION_PARAMETERS.md#starsolo-multi-gene-reads));
 - a read may map to at most 6 loci, where STAR's default is 10 (`--outFilterMultimapNmax 6`, the protocol's `star_extraargs`). Reads at more loci are unmapped, as *mapped to too many loci*. For another limit, give the option with that value in your own `star_extraargs`;
 - there is no minimum alignment score (`star_outFilterScoreMin = 0`; most other protocols use 30). A read still has to align over two thirds of its length, as STAR requires by default;
 - samples read from Ultima CRAMs are counted on the reverse strand, because Ultima reads are antisense to the gene. Set `star_soloStrand` for another strand.

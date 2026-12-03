@@ -40,11 +40,20 @@ def attach_annotation(ch_left, ch_annotation, Closure key_of) {
         .map { row -> row[1..-2] + [row[-1] ?: []] }
 }
 
+/*
+ * A 10x matrix directory resolved into its (mtx, barcodes, features) triplet: gzipped as the
+ * pipeline writes them, or plain in results published before that (lib/StarsoloMatrix.groovy).
+ * `matrix` names the matrix file, matrix.mtx.gz by default.
+ */
+def triplet_in(dir, String matrix = StarsoloMatrix.UNIQUE_FILE) {
+    return [ StarsoloMatrix.resolve(dir, matrix),
+             StarsoloMatrix.resolve(dir, StarsoloMatrix.BARCODES),
+             StarsoloMatrix.resolve(dir, StarsoloMatrix.FEATURES) ]
+}
+
 /* A matrix directory written by mtx_io.write_triplet, resolved back into a triplet. */
 def resolve_triplet(ch_dirs) {
-    return ch_dirs.map { meta, dir ->
-        [ meta, file("${dir}/matrix.mtx"), file("${dir}/barcodes.tsv"), file("${dir}/features.tsv") ]
-    }
+    return ch_dirs.map { meta, dir -> [ meta ] + triplet_in(dir) }
 }
 
 
@@ -84,16 +93,15 @@ workflow filtering_workflow {
 
         // Resolve each mapper's output directory into an (mtx, barcodes, features) triplet. In
         // STARsolo's raw/ the analysed matrix follows star_soloMultiMappers (lib/StarsoloMatrix.groovy);
-        // the filtered directories the pipeline writes always hold it as matrix.mtx.
+        // the filtered directories the pipeline writes always hold it as matrix.mtx.gz.
         // The raw matrix follows the sample's protocol.
         def ch_starsolo_raw = ch_starsolo_genefull50_raw.map { meta, dir ->
-            [ meta + [mapping_method: 'starsolo', datatype: 'raw'],
-              file("${dir}/${StarsoloMatrix.rawFileName(params, meta.protocol)}"), file("${dir}/barcodes.tsv"), file("${dir}/features.tsv") ]
+            [ meta + [mapping_method: 'starsolo', datatype: 'raw'] ] +
+                triplet_in(dir, StarsoloMatrix.rawFileName(params, meta.protocol))
         }
 
         def ch_starsolo_filtered = ch_starsolo_genefull50_filtered.map { meta, dir ->
-            [ meta + [mapping_method: 'starsolo', datatype: 'filtered'],
-              file("${dir}/matrix.mtx"), file("${dir}/barcodes.tsv"), file("${dir}/features.tsv") ]
+            [ meta + [mapping_method: 'starsolo', datatype: 'filtered'] ] + triplet_in(dir)
         }
 
         // Alevin-fry's matrices are summed to one column per gene

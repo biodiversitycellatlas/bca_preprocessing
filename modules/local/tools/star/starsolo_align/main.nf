@@ -252,6 +252,12 @@ process STARSOLO_ALIGN {
         rm -rf ${meta.id}_Solo.out/Gene/raw
     fi
 
+    # The matrices and their barcode and feature lists, gzipped as Cell Ranger v3 writes them
+    # (lib/StarsoloMatrix.groovy). The stats files (CellReads.stats, UMIperCellSorted.txt,
+    # Summary.csv, ...) stay plain.
+    find ${meta.id}_Solo.out -type f \\( -name '*.mtx' -o -name '*.tsv' \\) -print0 \\
+        | xargs -0 -r pigz -p ${task.cpus}
+
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
         star: \$(STAR --version)
