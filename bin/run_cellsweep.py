@@ -31,6 +31,13 @@ import argparse
 import logging
 import sys
 
+# A file-only backend, before anything imports pyplot. cellsweep's plotting helpers call
+# plt.show() (plot_histogram by default); with a DISPLAY set -- a desktop, WSLg, an ssh -X
+# session -- matplotlib otherwise picks an interactive backend, and show() opens a window
+# and waits in its event loop until someone closes it, hanging the task until its wall time.
+import matplotlib
+matplotlib.use("Agg")
+
 import scanpy as sc
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -176,12 +183,14 @@ def generate_visualizations(adata_cs, image_prefix):
         adata_cs,
         col="alpha_hat",
         out_path=f"{image_prefix}alpha_hat_dist.png",
-        kind="cdf"
+        kind="cdf",
+        show=False
     )
 
     cs_utils.plot_histogram(
         adata_cs, adata_df="var", col="ambient_hat",
-        out_path=f"{image_prefix}ambient_hat_histogram.png", kind="pdf", ylog=True
+        out_path=f"{image_prefix}ambient_hat_histogram.png", kind="pdf", ylog=True,
+        show=False
     )
     cs_utils.print_top_ambient_genes(adata_cs, top_n=20, out_path=f"{image_prefix}top_ambient_genes.csv")
 
