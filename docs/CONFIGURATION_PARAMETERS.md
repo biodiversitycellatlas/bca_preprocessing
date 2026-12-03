@@ -516,7 +516,8 @@ memory follows `dynamic_memory.MERGE_GROUP_H5AD`.
 | Variable | Required/Optional | Description |
 |----------|-------------------|-------------|
 | `perform_metacells` | Optional | Group the called cells into metacells and build `filtering_report.html`. Needs `run_method` `"standard"` or `"post_mapping"`. Default is `false`. |
-| `mc2_target_metacell_size` | Optional | Metacell2's target number of cells per metacell. Default is `96`. |
+| `mc2_target_metacell_size` | Optional | Metacell2's target number of cells per metacell. Default is `48`. |
+| `mc2_target_metacell_umis` | Optional | Metacell2's target number of UMIs per metacell. Default is `30000`. |
 | `mc2_random_seed` | Optional | Seed for every random step of Metacell2. It is fixed so that a rerun reproduces the assignment a selection was made on. Default is `42`. |
 | `mc2_min_cell_umis` / `mc2_max_cell_umis` | Optional | Cells outside this UMI range are not grouped. They are reported as the `__excluded__` group. Defaults are `100` and `null` (no upper bound). |
 | `mc2_max_excluded_genes_fraction` | Optional | Metacell2's cap on the fraction of a cell's UMIs in excluded genes. The mitochondrial genes are excluded genes, so this cap would drop the most mito-rich cells *before* grouping and hide them from the report. Default is `null` (off). |

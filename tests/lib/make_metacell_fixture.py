@@ -398,8 +398,8 @@ def write_mc2_smoke(outdir):
     import anndata as ad
 
     rng = np.random.default_rng(11)
-    # ~5,000 UMIs per cell: Metacell2 also sizes metacells by UMIs, so shallower cells
-    # give too few metacells to lay out
+    # ~5,000 UMIs per cell: Metacell2 also sizes metacells by UMIs (run_metacells.py's
+    # default target is 30,000), so much shallower cells give too few metacells to lay out
     base = 8 * rng.gamma(0.6, 1.0, SMOKE_GENES)
     rows, labels = [], []
     for t in range(SMOKE_TYPES):

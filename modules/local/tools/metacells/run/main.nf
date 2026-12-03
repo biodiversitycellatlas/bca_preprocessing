@@ -67,6 +67,7 @@ process METACELL2 {
         --mapping_method ${meta.mapping_method} \\
         --prefix ${meta.id} \\
         --target_metacell_size ${params.mc2_target_metacell_size} \\
+        --target_metacell_umis ${params.mc2_target_metacell_umis} \\
         --random_seed ${params.mc2_random_seed} \\
         --min_cell_umis ${params.mc2_min_cell_umis} \\
         ${max_umis_arg} \\

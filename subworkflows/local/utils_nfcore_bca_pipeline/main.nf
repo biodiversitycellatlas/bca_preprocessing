@@ -182,6 +182,9 @@ workflow PIPELINE_INITIALISATION {
         if (!(params.mc2_target_metacell_size instanceof Number) || params.mc2_target_metacell_size < 2) {
             error("'mc2_target_metacell_size' = '${params.mc2_target_metacell_size}' must be a number of cells, at least 2.")
         }
+        if (!(params.mc2_target_metacell_umis instanceof Number) || params.mc2_target_metacell_umis < 1) {
+            error("'mc2_target_metacell_umis' = '${params.mc2_target_metacell_umis}' must be a number of UMIs, at least 1.")
+        }
         if (!(params.metacell_gene_mode in ["drop", "flag"])) {
             error("Unknown 'metacell_gene_mode' = '${params.metacell_gene_mode}'. Use one of: drop, flag.")
         }

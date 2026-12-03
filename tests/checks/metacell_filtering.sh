@@ -894,9 +894,12 @@ else
         fi
     done
     if [[ "$SMOKE_OK" -eq 1 ]]; then
-        # Metacells of a planted type should not straddle types: each holds one type's cells
+        # Metacells of a planted type should not straddle types: each holds one type's cells.
+        # The UMI target is the script's default, which the summary must record.
         assert "mc2_smoke" \
             "((lambda a, b, c: (a['sample']['status'] == 'ok' and a['sample']['n_metacells'] >= F.SMOKE_TYPES
+                                and a['sample']['params'].get('target_metacell_umis') == 30000
+                                and a['sample']['params'].get('gene_selection_relaxed') in (True, False)
                                 and a['sample']['fingerprint'] == b['sample']['fingerprint']
                                 and all(len(set(g)) == 1 for m, g in
                                         pd.Series(c.obs['truth'].astype(str).to_numpy()).groupby(c.obs['metacell'].astype(str).to_numpy())
@@ -904,7 +907,7 @@ else
                                 and all(x['x'] is not None for x in a['metacells'] if not x['pseudo']),
                                 f\"{a['sample']['n_metacells']} pure metacells with a UMAP, same fingerprint twice\"))(
                 load(A[0]), load(A[1]), read_h5ad(A[2])))" \
-            "Metacell2 recovers the planted types, the UMAP is computed, the same seed gives the same assignment" \
+            "Metacell2 recovers the planted types, the UMAP is computed, the same seed gives the same assignment, the UMI target is recorded" \
             "$WORKDIR/mc2_a_mc_summary.json" "$WORKDIR/mc2_b_mc_summary.json" "$WORKDIR/mc2_a_mc2_cells.h5ad"
     fi
 

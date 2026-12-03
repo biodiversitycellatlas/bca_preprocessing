@@ -21,7 +21,13 @@ Metacell2 groups on a cleaned copy (metacells 0.9):
                         grouping, and the report's per-metacell mito percentage --
                         the thing it filters on -- would be censored.
     mark_lateral_genes  --lateral_gene_patterns (e.g. cell cycle), optional
-    divide_and_conquer_pipeline, collect_metacells, compute_umap_by_markers
+    divide_and_conquer_pipeline
+                        with --target_metacell_size and --target_metacell_umis.
+                        Metacell2 aims at both, so on shallow cells the UMI target
+                        sets the size. If the feature selection of small piles
+                        fails ("Failed to select"), it is retried once with the
+                        per-gene UMI minimums off, and the summary records that.
+    collect_metacells, compute_umap_by_markers
 
 All QC numbers are then computed on the full matrix by ``metacell_qc_summary.py``.
 
@@ -266,9 +272,23 @@ def run_mc2(adata, info, args):
         mc.pl.set_max_parallel_piles(1)
         logger.info("Computing piles one at a time (no forked workers)")
 
-    mc.pl.divide_and_conquer_pipeline(
-        clean, target_metacell_size=args.target_metacell_size, random_seed=args.random_seed
-    )
+    # Metacell2 aims at both targets. On shallow cells the UMI target decides the size,
+    # which is why it is set here rather than left at the package's 160,000.
+    kw = dict(target_metacell_size=args.target_metacell_size,
+              target_metacell_umis=args.target_metacell_umis,
+              random_seed=args.random_seed)
+    selection_relaxed = False
+    try:
+        mc.pl.divide_and_conquer_pipeline(clean, **kw)
+    except ValueError as exc:
+        if "Failed to select" not in str(exc):
+            raise
+        # The smaller piles of low-UMI cells may not hold enough genes that clear the
+        # per-gene UMI minimums of the feature selection. Retry once with those minimums off.
+        logger.warning(f"Metacell2's gene selection failed ({exc}); retrying with its per-gene "
+                       f"UMI minimums off (select_min_gene_total, select_min_gene_top3)")
+        selection_relaxed = True
+        mc.pl.divide_and_conquer_pipeline(clean, select_min_gene_total=None, select_min_gene_top3=None, **kw)
     log_memory("piles computed")
     metacells = mc.pl.collect_metacells(clean, name=f"{args.sample_id}.metacells", random_seed=args.random_seed)
     log_memory(f"{metacells.n_obs} metacells collected")
@@ -301,6 +321,7 @@ def run_mc2(adata, info, args):
         "n_excluded_cells": int(adata.n_obs - n_clean),
         "n_outlier_cells": int((index < 0).sum()),
         "n_excluded_genes": n_excluded_genes,
+        "gene_selection_relaxed": selection_relaxed,
         "metacells_version": package_version("metacells"),
     }
     return groups.to_numpy(), umap, stats
@@ -396,7 +417,9 @@ def main():
     parser.add_argument("--sample_id", required=True)
     parser.add_argument("--mapping_method", default="")
     parser.add_argument("--prefix", required=True, help="Output prefix, e.g. the sample id")
-    parser.add_argument("--target_metacell_size", type=int, default=96)
+    parser.add_argument("--target_metacell_size", type=int, default=48)
+    parser.add_argument("--target_metacell_umis", type=int, default=30000,
+                        help="Metacell2's target UMIs per metacell (its own default is 160,000)")
     parser.add_argument("--random_seed", type=int, default=42)
     parser.add_argument("--min_cell_umis", type=float, default=200)
     parser.add_argument("--max_cell_umis", type=float, default=None)
@@ -422,6 +445,7 @@ def main():
 
     params = {
         "target_metacell_size": args.target_metacell_size,
+        "target_metacell_umis": args.target_metacell_umis,
         "random_seed": args.random_seed,
         "min_cell_umis": args.min_cell_umis,
         "max_cell_umis": args.max_cell_umis,
