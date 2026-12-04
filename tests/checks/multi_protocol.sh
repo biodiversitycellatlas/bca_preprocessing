@@ -38,6 +38,8 @@ Cases:
   column          the column gives each sample its protocol; incomplete or unknown ones stop
   shared          bc_whitelist, layout settings and non-mixable families in a run of several
   whitelist       a bc_whitelist map's entry per protocol, a string only in a run of one
+  velocity        perform_velocity warns that MARS-seq samples get no Velocyto without the
+                  rebuild's barcode list or a given whitelist
   indices         one STAR index (settings must agree), one salmon index per k-mer length
   matrices        the analysed STARsolo matrix of every protocol, multi-gene ones first
   vendor          vendor pipeline checks over the run's protocols
@@ -117,6 +119,11 @@ def checks = [
         ["bc_whitelist['10xv3'] = 5: give the whitelist(s) as URLs or paths"], [], null],
     ['whitelist', 'bc_whitelist of another type', [bc_whitelist: true], rows.call(['a:10xv3']), true,
         ["'bc_whitelist' = true: give the whitelist(s)"], [], null],
+    ['velocity', 'MARS-seq without the rebuild gets no Velocyto', [perform_velocity: true, perform_demultiplexing: false], rows.call(['a:10xv3', 'b:marsseq_v1', 'c:marsseq_v2']), true,
+        [], ["with 'perform_demultiplexing' = false the marsseq_v1 and marsseq_v2 samples have no", "barcode list for STARsolo"], ['10xv3', 'marsseq_v1', 'marsseq_v2']],
+    ['velocity', 'MARS-seq with the rebuild keeps it', [perform_velocity: true, perform_demultiplexing: true], rows.call(['b:marsseq_v1', 'c:marsseq_v2']), true, [], [], ['marsseq_v1', 'marsseq_v2']],
+    ['velocity', 'MARS-seq with a given whitelist keeps it', [perform_velocity: true, perform_demultiplexing: false, bc_whitelist: [marsseq_v2: 'wl.txt']], rows.call(['c:marsseq_v2']), true, [], [], ['marsseq_v2']],
+    ['velocity', 'other protocols keep it', [perform_velocity: true, perform_demultiplexing: false], rows.call(['a:10xv3', 'b:10xv2']), true, [], [], ['10xv2', '10xv3']],
 ]
 
 checks.each { c ->
@@ -215,7 +222,7 @@ NF
 
 LOG="$BCA_TEST_LOGDIR/multi_protocol.log"
 if (cd "$WORKDIR" && run_logged "$LOG" nextflow -q run main.nf); then
-    for case_name in legacy column shared whitelist indices matrices vendor; do
+    for case_name in legacy column shared whitelist velocity indices matrices vendor; do
         expected=$(grep -c "^\s*\['$case_name'," "$WORKDIR/main.nf" || true)
         ok=$(grep -c -P "^OK\t$case_name\t" "$LOG" || true)
         bad=$(grep -P "^BAD\t$case_name\t" "$LOG" | head -2 | tr '\n' ' ' || true)

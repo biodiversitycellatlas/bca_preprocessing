@@ -21,6 +21,7 @@ workflow marsseq_workflow {
     main:
         // Define channels
         out_samplesheet = channel.empty()
+        ch_barcodes = channel.empty()
         ch_versions = channel.empty()
 
         if (params.perform_demultiplexing) {
@@ -33,6 +34,7 @@ workflow marsseq_workflow {
                 }
             }
             out_samplesheet = MARSSEQ_BUILD_READS.out.reformatted_files
+            ch_barcodes = MARSSEQ_BUILD_READS.out.barcodes
             ch_versions = ch_versions.mix(MARSSEQ_BUILD_READS.out.versions)
         } else {
             log.info "Skipping demultiplexing as perform_demultiplexing is set to false"
@@ -41,6 +43,7 @@ workflow marsseq_workflow {
 
     emit:
         data_output = out_samplesheet
+        barcodes    = ch_barcodes   // [meta, every barcode the rebuild saw]; empty without the rebuild
         versions    = ch_versions
 }
 

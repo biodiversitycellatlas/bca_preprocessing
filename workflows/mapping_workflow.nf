@@ -151,8 +151,10 @@ workflow QC_mapping_workflow {
         def ref_fasta_geneext_ch = null
 
         // Both mappers take each sample's whitelist as a list of files, one per barcode segment
-        // in segment order, and stage nothing for protocols running without one (e.g. MARS-seq).
-        // bc_whitelist_by_sample holds it per sample: its protocol's, or sciRNAseq3's own.
+        // in segment order, and stage nothing for protocols running without one.
+        // bc_whitelist_by_sample holds it per sample: its protocol's, or its own (sciRNAseq3,
+        // and MARS-seq, whose list of the barcodes in its reads only STARsolo takes: the
+        // barcode check and alevin-fry run as without a whitelist).
 
         // Quality Control, also for a sample the barcode check stops: the report on its
         // barcode read helps to find out why
@@ -170,7 +172,7 @@ workflow QC_mapping_workflow {
             def check_input = pair_whitelist(data_output, bc_whitelist_by_sample)
             BARCODE_CHECK(
                 check_input.data.map { row -> [row[0], row[2], Protocols.setting(params, row[0].protocol, 'star_soloTypestring', '')] },
-                check_input.wl,
+                check_input.wl.map { files -> Protocols.withoutGeneratedWhitelist(files) },
                 seqspec_layout,
                 min_match,
                 params.barcode_check_reads
@@ -410,7 +412,7 @@ workflow QC_mapping_workflow {
             ch_mapped_ss = ch_mapped_ss.mix(ch_alevin)
             // Same reference as the standard STARsolo run, so the two mappers are compared like for like
             def alevin_input = pair_whitelist(ch_alevin, bc_whitelist_by_sample)
-            mapping_alevin_workflow(alevin_input.data, alevin_input.wl, seqspec_layout, ref_gtf_ch, ref_fasta_ch, 'false', protocols)
+            mapping_alevin_workflow(alevin_input.data, alevin_input.wl.map { files -> Protocols.withoutGeneratedWhitelist(files) }, seqspec_layout, ref_gtf_ch, ref_fasta_ch, 'false', protocols)
 
             ch_alevin_meta_info    = ch_alevin_meta_info.mix(mapping_alevin_workflow.out.af_meta_info)
             ch_alevin_quant_json   = ch_alevin_quant_json.mix(mapping_alevin_workflow.out.af_quant_json)
@@ -432,7 +434,7 @@ workflow QC_mapping_workflow {
             def ch_alevin_geneext = apply_suffix(ch_samples, "_geneext_alevinfry")
             ch_mapped_ss = ch_mapped_ss.mix(ch_alevin_geneext)
             def alevin_geneext_input = pair_whitelist(ch_alevin_geneext, bc_whitelist_by_sample)
-            mapping_alevin_geneext_workflow(alevin_geneext_input.data, alevin_geneext_input.wl, seqspec_layout, ref_gtf_geneext_ch, ref_fasta_geneext_ch, 'true', protocols)
+            mapping_alevin_geneext_workflow(alevin_geneext_input.data, alevin_geneext_input.wl.map { files -> Protocols.withoutGeneratedWhitelist(files) }, seqspec_layout, ref_gtf_geneext_ch, ref_fasta_geneext_ch, 'true', protocols)
 
             ch_alevin_meta_info    = ch_alevin_meta_info.mix(mapping_alevin_geneext_workflow.out.af_meta_info)
             ch_alevin_quant_json   = ch_alevin_quant_json.mix(mapping_alevin_geneext_workflow.out.af_quant_json)

@@ -780,6 +780,8 @@ read from [`conf/seqtech_parameters.config`](../conf/seqtech_parameters.config).
 - each protocol's whitelist: its entry of a `bc_whitelist` map (a string or a list), or a string
   `bc_whitelist` in a run of one; an unknown key or a value of another type stops the run, and
   the entry of a protocol not in the run gives a warning;
+- `perform_velocity` warns that MARS-seq samples get no Velocyto when they have neither the read
+  rebuild's barcode list nor a given whitelist (STAR crashes in it without one);
 - one STAR index, whose settings must agree (sciRNAseq3 against the others) unless given, and a
   salmon k-mer length per protocol;
 - the analysed STARsolo matrices of several protocols, multi-gene ones before `matrix.mtx`;

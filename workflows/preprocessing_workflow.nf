@@ -140,9 +140,11 @@ workflow preprocessing_workflow {
         // a protocol's pre-processing rewrites them into (Parse, SPLiT-seq, ScaleBio, seqspec)
         def ch_mapper_wl = channel.empty()
 
-        // Whitelists of their own per sample, as [sample id, [files]]: only sciRNAseq3, where
-        // sci-rocket writes each sample's barcodes
+        // Whitelists of their own per sample, as [sample id, [files]]: sciRNAseq3, where
+        // sci-rocket writes each sample's barcodes, and MARS-seq without a given whitelist,
+        // where MARSSEQ_BUILD_READS lists the barcodes it saw
         def ch_wl_own_sample = channel.empty()
+        def own_whitelist_protocols = protocols.findAll { protocol -> Protocols.family(protocol) == 'sciRNAseq3' }
 
         // Pre-processed reads, vendor pipeline results the mapping statistics are read from
         // (as [pipeline, meta, file]), and the barcode/UMI layout read from the seqspec file
@@ -227,9 +229,21 @@ workflow preprocessing_workflow {
         }
 
         if ('marsseq' in families) {
-            // MARS-seq has no barcode whitelist; an empty list makes STARsolo use '--soloCBwhitelist None'
+            // MARS-seq has no barcode whitelist. STARsolo takes the barcodes the read rebuild saw
+            // instead, which it counts as it would without a list, but without a list STAR
+            // crashes in Velocyto counting. A given whitelist is used as it is; without the
+            // rebuild there is no list, and STARsolo runs with '--soloCBwhitelist None'.
             marsseq_workflow(ch_family.marsseq)
             data_output_ch = data_output_ch.mix(marsseq_workflow.out.data_output)
+            if (params.perform_demultiplexing) {
+                def generated = Protocols.ofFamily(protocols, 'marsseq').findAll { protocol -> !whitelist_of[protocol].tokens }
+                own_whitelist_protocols.addAll(generated)
+                ch_wl_own_sample = ch_wl_own_sample.mix(
+                    marsseq_workflow.out.barcodes
+                        .filter { meta, _list -> meta.protocol in generated }
+                        .map { meta, list -> [meta.id, [list]] }
+                )
+            }
             ch_versions = ch_versions.mix(marsseq_workflow.out.versions)
         }
 
@@ -303,10 +317,11 @@ workflow preprocessing_workflow {
             ch_mapper_wl = ch_mapper_wl.mix(seqspec_wl.map { files -> [protocol, files] })
         }
 
-        // Every sample's whitelist, as [sample id, [files]]: its protocol's, or (sciRNAseq3)
-        // its own. The mappers and the barcode check take each sample's from here.
+        // Every sample's whitelist, as [sample id, [files]]: its protocol's, or (sciRNAseq3,
+        // MARS-seq without a given one) its own. The mappers and the barcode check take each
+        // sample's from here.
         def bc_whitelist_by_sample_ch = data_output_ch
-            .filter { row -> Protocols.family(row[0].protocol) != 'sciRNAseq3' }
+            .filter { row -> !(row[0].protocol in own_whitelist_protocols) }
             .map { row -> [row[0].protocol, row[0].id] }
             .combine(ch_mapper_wl, by: 0)
             .map { _protocol, id, files -> [id, files] }

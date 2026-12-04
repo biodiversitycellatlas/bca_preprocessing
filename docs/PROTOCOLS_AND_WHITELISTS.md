@@ -157,13 +157,13 @@ After quantification the matrix's barcodes (`quants_mat_rows.txt`) are decoded t
 
 **Samplesheet.** Read 1 in `fastq_cDNA`, read 2 in `fastq_BC_UMI`.
 
-**Whitelist.** None: cells are called from the raw matrix by the pipeline's cell-calling step (`cellfilter_method`).
+**Whitelist.** None needed: cells are called from the raw matrix by the pipeline's cell-calling step (`cellfilter_method`). STARsolo takes the list of every barcode the read rebuild saw (`<sample>_marsseq_barcodes.txt`, below) as its whitelist. With exact matching it counts the same reads as without a whitelist, but STAR's Velocyto counting crashes without one. The barcode check and alevin-fry (which then picks cells by its knee) run without a whitelist. A `bc_whitelist` given for a MARS-seq protocol is used as it is, by both mappers and the barcode check.
 
 **Pre-processing.** Read 1 carries the batch barcode and the cDNA, read 2 the cell barcode and UMI. `MARSSEQ_BUILD_READS` rebuilds them before mapping:
 
 - **cDNA read**: read 1 from base 10 to its end;
 - **barcode read**: batch barcode + cell barcode + UMI. The batch barcode is part of the cell barcode, so cells from different batches in the same FASTQ stay distinct;
-- **barcode list**: every batch + cell barcode written, none with an N (`<sample>_marsseq_barcodes.txt`).
+- **barcode list**: every batch + cell barcode written, none with an N (`<sample>_marsseq_barcodes.txt`): STARsolo's whitelist.
 
 | `protocol`   | Read 1 design | Read 2 design | Cell barcode | UMI   |
 | ------------ | ------------- | ------------- | ------------ | ----- |
@@ -175,6 +175,8 @@ After quantification the matrix's barcodes (`quants_mat_rows.txt`) are decoded t
 The rebuild's log (`demultiplex/<sample>/<sample>_marsseq_reformat.log`) gives the read lengths seen, the pairs dropped and the commonest batch barcodes. Its warnings, also in the run's log, flag a design that drops over 5% of the pairs, and batch or cell barcodes that look random (the 32 commonest batch barcodes, or 384 commonest cell barcodes, carry under 60% of the reads), as a wrong position or protocol gives.
 
 **Several runs.** Give each sequencing run its own `sample`: the 4 nt batch barcodes are reused between sequencing batches, so merging runs merges the cells of different plates. A data set that mixes the layouts (e.g. one batch of 6 nt cell barcodes) can set `marsseq_v1` and `marsseq_v2` per sample in the samplesheet's `protocol` column.
+
+**RNA velocity.** Works through the barcode list. With `perform_demultiplexing = false` there is no list (nor a rebuilt barcode read), and STARsolo leaves Velocyto out: `perform_velocity` warns at startup.
 
 
 ## ScaleBio

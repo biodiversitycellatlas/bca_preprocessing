@@ -48,6 +48,17 @@ class Protocols {
         'marsseq_read1_design', 'marsseq_read2_design',
     ]
 
+    // MARSSEQ_BUILD_READS writes every barcode it saw to '<sample><suffix>'. STARsolo takes it
+    // as the sample's whitelist (STAR's Velocyto crashes without one); it holds every barcode
+    // of the reads, so the barcode check and alevin-fry (whose permit list it would replace)
+    // run as without a whitelist.
+    static final String MARSSEQ_BARCODES_SUFFIX = '_marsseq_barcodes.txt'
+
+    /** A sample's whitelist files without the barcode list MARSSEQ_BUILD_READS generates. */
+    static List withoutGeneratedWhitelist(List files) {
+        return (files ?: []).findAll { f -> !f.toString().endsWith(MARSSEQ_BARCODES_SUFFIX) }
+    }
+
     /** Every protocol the pipeline supports, in the order of FAMILIES. */
     static List<String> all() {
         return FAMILIES.values().flatten() as List<String>
@@ -213,6 +224,15 @@ class Protocols {
             def wl_check = checkWhitelist(params, protocols as List<String>, known)
             errors.addAll(wl_check.errors)
             warnings.addAll(wl_check.warnings)
+        }
+
+        // STAR crashes in Velocyto counting without a whitelist. MARS-seq has none, so STARsolo
+        // takes the barcodes MARSSEQ_BUILD_READS saw; without the rebuild there are none, and
+        // STARSOLO_ALIGN leaves Velocyto out
+        def marsseq_without = ofFamily(protocols as List, 'marsseq').findAll { protocol -> !whitelist(params, protocol, multi).tokens }
+        if (!errors && params.perform_velocity && params.perform_demultiplexing == false && marsseq_without) {
+            warnings << ("'perform_velocity' is set, but with 'perform_demultiplexing' = false the ${marsseq_without.join(' and ')} samples have no\n" +
+                "barcode list for STARsolo, which crashes in Velocyto counting without one, so they get no RNA-velocity matrices.").toString()
         }
 
         return [bySample: bySample, protocols: protocols, errors: errors, warnings: warnings]

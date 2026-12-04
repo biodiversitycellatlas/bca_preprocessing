@@ -99,10 +99,19 @@ process STARSOLO_ALIGN {
     // Minimal STARsolo run with only one feature enabled for 'geneext_only' mode.
     def solo_features = bam_only ? ['Gene'] : star_soloFeatures.tokenize(' ').findAll { it }
 
+    // Convert empty bc_whitelist to None
+    def whitelists = (bc_whitelist instanceof List ? bc_whitelist : [bc_whitelist]).findAll { wl -> wl }
+    def safe_bc_whitelist = whitelists ? whitelists.join(' ') : 'None'
+
     // params.perform_velocity adds the spliced/unspliced/ambiguous matrices used for RNA
     // velocity. STAR computes Velocyto from the Gene feature and exits without it, so Gene is
-    // added back for a custom star_soloFeatures that left it out.
-    if (params.perform_velocity && !bam_only) {
+    // added back for a custom star_soloFeatures that left it out. STAR 2.7.11b segfaults in
+    // Velocyto counting without a whitelist (MARS-seq has none), so such a sample gets none:
+    // its Velocyto/raw output is optional and the velocity steps skip the sample.
+    def velocity_skipped = params.perform_velocity && !bam_only && !whitelists
+    if (velocity_skipped) {
+        solo_features = solo_features.findAll { feature -> feature != 'Velocyto' }
+    } else if (params.perform_velocity && !bam_only) {
         if (!solo_features.contains('Gene')) { solo_features = ['Gene'] + solo_features }
         if (!solo_features.contains('Velocyto')) { solo_features << 'Velocyto' }
     }
@@ -113,10 +122,6 @@ process STARSOLO_ALIGN {
 
     // Disable unmapped reads for 'geneext_only' mode.
     def star_outSAMunmapped_effective  = bam_only ? 'None' : star_outSAMunmapped
-
-    // Convert empty bc_whitelist to None
-    def whitelists = (bc_whitelist instanceof List ? bc_whitelist : [bc_whitelist]).findAll { wl -> wl }
-    def safe_bc_whitelist = whitelists ? whitelists.join(' ') : 'None'
 
     // Reads always arrive as gzipped FASTQs: CRAM input is converted (CRAM_TO_FASTQ) or
     // demultiplexed (SCALEBIO_DEMUX, Ultima) before mapping
@@ -172,6 +177,7 @@ process STARSOLO_ALIGN {
     echo "bam_only (GeneExt): ${bam_only}"
     echo "star_solocellfilter (effective): ${star_solocellfilter_effective}"
     echo "star_soloFeatures (effective): ${star_soloFeatures_effective}"
+    ${velocity_skipped ? 'echo "perform_velocity: no Velocyto for this sample, STAR crashes in Velocyto counting without a barcode whitelist"' : ''}
     echo "star_soloCellReadStats (effective): ${star_soloCellReadStats}"
     echo "star_outSAMunmapped (effective): ${star_outSAMunmapped_effective}"
     echo "star_outSAMattributes (effective): ${star_outSAMattributes_effective}"
