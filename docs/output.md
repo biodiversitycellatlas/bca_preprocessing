@@ -10,7 +10,7 @@ them. Which directories appear depends on the options you enabled — see
 2. [Directory structure](#directory-structure)
 3. [Run information](#run-information) — `pipeline_info/`
 4. [Reference files](#reference-files) — `genome/`
-5. [Read preparation](#read-preparation) — `demultiplex/`, `marsseq_reformat/`, `fastp/`
+5. [Read preparation](#read-preparation) — `demultiplex/`, `fastp/`
 6. [Quality control](#quality-control) — `fastqc/`
 7. [Mapping: STARsolo](#mapping-starsolo) — `mapping_STARsolo/`
 8. [Mapping: alevin-fry](#mapping-alevin-fry) — `mapping_alevin/`
@@ -72,8 +72,7 @@ output_directory/
 ├── pipeline_info/                  # Run configuration, samplesheet, parameters
 ├── genome/                         # Generated reference indices
 │
-├── demultiplex/                    # (Protocol-dependent) demultiplexed FASTQ files
-├── marsseq_reformat/               # (MARS-seq only) reconstructed reads
+├── demultiplex/                    # (Protocol-dependent) demultiplexed FASTQ files, MARS-seq's rebuilt reads
 ├── fastp/                          # (Protocol-dependent) trimmed FASTQ files
 ├── fastqc/                         # Quality control reports for raw FASTQ files
 │
@@ -174,7 +173,7 @@ Which of these appear depends entirely on the protocol. See
 triggers.
 
 <details markdown="1">
-<summary><code>demultiplex/</code>, <code>marsseq_reformat/</code>, <code>fastp/</code></summary>
+<summary><code>demultiplex/</code>, <code>fastp/</code></summary>
 
 **`demultiplex/demux_custom/<sample>/`** — Parse Biosciences. Reads assigned to samples by
 matching the first barcode against the split-well definition within an edit distance of 2.
@@ -212,9 +211,11 @@ on its i7 (optional) and i5 index, as `<sample>_S1_L001_{R1,R2,I1,I2}_001.fastq.
 | `<sample>/<sample>_scalebio_BC_UMI.fastq.gz` | The synthetic barcode read: the cell barcode, then the UMI. v1.1 (37 nt): the corrected barcodes in list order. QuantumScale (24 nt): the cell's combination of list entries in 16 nt, decoded by `scalebio_demux.py decode`. |
 | `<sample>/<sample>.scalebio_demux.json` | The sample's read count, and the metrics of its libraries summed over their lanes. |
 
-**`marsseq_reformat/<sample>/`** — MARS-seq. Both reads rebuilt so that the batch barcode is
+**`demultiplex/<sample>/`** — MARS-seq. Both reads rebuilt so that the batch barcode is
 prepended to the cell barcode. The resulting barcode read is 14 nt for v1 (CB 1–10, UMI 11–14)
-and 19 nt for v2 (CB 1–11, UMI 12–19).
+and 19 nt for v2 (CB 1–11, UMI 12–19). `<sample>_marsseq_barcodes.txt` lists every cell barcode
+in it (STARsolo's whitelist), and `<sample>_marsseq_reformat.log` the read lengths, the pairs
+dropped, the commonest batch barcodes and any warnings.
 
 **`fastp/`** — Trimmed FASTQ files (`trimmed_<original_name>`), plus fastp's own HTML and JSON
 reports.

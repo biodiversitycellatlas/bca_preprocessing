@@ -35,7 +35,7 @@ Which read goes in which samplesheet column, and the format of the `p5`, `p7` an
 | ScaleBio            | `scalebio_quantum_rna`, `scalebio_rna_v1_1`            | correct barcodes, split samples on RT (+PCR) wells, trim | `fastq_indices`, `rt`, `p5` (optional) |
 | Other               | `seqspec`                                              | none; fastp with `perform_trimming = true`      | -                                    |
 
-- Pre-processing steps that split or rebuild reads can be skipped with `perform_demultiplexing = false` (not for sci-RNA-seq3, which needs them, nor for ScaleBio, where it has no effect), and fastp trimming with `perform_trimming = false`. Results of each step are written to `demultiplex/`, `fastp/` or `marsseq_reformat/`.
+- Pre-processing steps that split or rebuild reads can be skipped with `perform_demultiplexing = false` (not for sci-RNA-seq3, which needs them, nor for ScaleBio, where it has no effect), and fastp trimming with `perform_trimming = false`. Results of each step are written to `demultiplex/` or `fastp/`.
 - Protocols that pool several samples or sublibraries reuse the same barcodes for different cells. Give each its own `sample` name and combine them after mapping, see [Combining samples](SAMPLESHEET.md#combining-samples).
 - Reads can also be given as unaligned CRAMs, see [CRAM input](SAMPLESHEET.md#cram-input).
 - The commercial pipelines (Cell Ranger, split-pipe, BD Rhapsody) can run alongside for comparison, see [supported external pipelines](INSTALLATION_EXTERNAL_PIPELINES.md).

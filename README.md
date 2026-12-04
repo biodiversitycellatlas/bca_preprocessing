@@ -157,9 +157,8 @@ output_directory/
 ├── pipeline_info/                  # Run configuration, samplesheet, parameters
 |
 ├── genome/                         # Generated reference indices
-├── demultiplex/                    # Demultiplexed FASTQ files (Protocol-dependent)
+├── demultiplex/                    # Demultiplexed FASTQ files, MARS-seq's rebuilt reads (Protocol-dependent)
 ├── fastp/                          # Trimmed FASTQ files (Protocol-dependent)
-├── marsseq_reformat/               # Reconstructed reads (MARS-seq only)
 ├── fastqc/                         # Quality control reports for raw FASTQ files
 ├── mapping_STARsolo/               # STARsolo alignments, matrices and statistics
 ├── mapping_alevin/                 # (Optional) alevin-fry matrices and AlevinQC
