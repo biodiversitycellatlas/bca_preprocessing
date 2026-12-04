@@ -161,15 +161,20 @@ After quantification the matrix's barcodes (`quants_mat_rows.txt`) are decoded t
 
 **Pre-processing.** Read 1 carries the batch barcode and the cDNA, read 2 the cell barcode and UMI. `MARSSEQ_BUILD_READS` rebuilds them before mapping:
 
-- **cDNA read**: the 45 nt mapping region of read 1;
-- **barcode read**: batch barcode + cell barcode + UMI. The batch barcode is part of the cell barcode, so cells from different batches in the same FASTQ stay distinct.
+- **cDNA read**: read 1 from base 10 to its end;
+- **barcode read**: batch barcode + cell barcode + UMI. The batch barcode is part of the cell barcode, so cells from different batches in the same FASTQ stay distinct;
+- **barcode list**: every batch + cell barcode written, none with an N (`<sample>_marsseq_barcodes.txt`).
 
 | `protocol`   | Read 1 design | Read 2 design | Cell barcode | UMI   |
 | ------------ | ------------- | ------------- | ------------ | ----- |
-| `marsseq_v1` | `5I4B45M5I`   | `6W4R5I`      | 10 nt        | 4 nt  |
-| `marsseq_v2` | `5I4B45M5I`   | `7W8R5I`      | 11 nt        | 8 nt  |
+| `marsseq_v1` | `5I4BM`       | `6W4R`        | 10 nt        | 4 nt  |
+| `marsseq_v2` | `5I4BM`       | `7W8R`        | 11 nt        | 8 nt  |
 
-`B` = batch barcode, `W` = cell barcode, `R` = UMI, `M` = mapping region, `I` = ignored.
+`B` = batch barcode, `W` = cell barcode, `R` = UMI, `M` = mapping region, `I` = ignored. A last segment without a length (`M` above) takes the rest of the read, and bases after the last segment (the poly-T after the UMI) are ignored, so the defaults fit reads of any length: public uploads come with read 1 of 50–80 nt and read 2 of 15–32 nt. A pair is dropped when read 2 is shorter than its design or read 1 leaves fewer than `marsseq_min_cdna_length` (25) bases of cDNA. A fixed design such as `5I4B45M5I` still works and needs every base.
+
+The rebuild's log (`demultiplex/<sample>/<sample>_marsseq_reformat.log`) gives the read lengths seen, the pairs dropped and the commonest batch barcodes. Its warnings, also in the run's log, flag a design that drops over 5% of the pairs, and batch or cell barcodes that look random (the 32 commonest batch barcodes, or 384 commonest cell barcodes, carry under 60% of the reads), as a wrong position or protocol gives.
+
+**Several runs.** Give each sequencing run its own `sample`: the 4 nt batch barcodes are reused between sequencing batches, so merging runs merges the cells of different plates. A data set that mixes the layouts (e.g. one batch of 6 nt cell barcodes) can set `marsseq_v1` and `marsseq_v2` per sample in the samplesheet's `protocol` column.
 
 
 ## ScaleBio

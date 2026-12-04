@@ -26,6 +26,12 @@ workflow marsseq_workflow {
         if (params.perform_demultiplexing) {
             log.info "MARS-seq: rebuilding reads, the batch barcode moves in front of the cell barcode and UMI."
             MARSSEQ_BUILD_READS(ch_samplesheet)
+            // Show the rebuild's warnings (designs that drop many pairs, barcodes that look random) in the run log
+            MARSSEQ_BUILD_READS.out.stats.subscribe { meta, stats ->
+                stats.readLines().findAll { line -> line.startsWith('WARNING\t') }.each { line ->
+                    log.warn("MARSSEQ_BUILD_READS ${meta.id}: ${line.substring(8)}")
+                }
+            }
             out_samplesheet = MARSSEQ_BUILD_READS.out.reformatted_files
             ch_versions = ch_versions.mix(MARSSEQ_BUILD_READS.out.versions)
         } else {

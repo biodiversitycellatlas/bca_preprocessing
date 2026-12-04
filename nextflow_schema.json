@@ -397,12 +397,18 @@
                     "description": "OAK: Hamming distance allowed between a read's index and the aliquot's i7/i5 barcodes."
                 },
                 "marsseq_read1_design": {
-                    "description": "MARS-seq layout of read 1 for demultiplexing, e.g. '5I4B45M5I'. Unset: the protocol's default in conf/seqtech_parameters.config.",
+                    "description": "MARS-seq layout of read 1 for demultiplexing, e.g. '5I4BM' (a last segment without a length takes the rest of the read). Unset: the protocol's default in conf/seqtech_parameters.config.",
                     "type": "string"
                 },
                 "marsseq_read2_design": {
-                    "description": "MARS-seq layout of read 2 for demultiplexing, e.g. '6W4R5I'. Unset: the protocol's default in conf/seqtech_parameters.config.",
+                    "description": "MARS-seq layout of read 2 for demultiplexing, e.g. '7W8R' (bases after the last segment are ignored). Unset: the protocol's default in conf/seqtech_parameters.config.",
                     "type": "string"
+                },
+                "marsseq_min_cdna_length": {
+                    "type": "integer",
+                    "default": 25,
+                    "minimum": 1,
+                    "description": "MARS-seq: shortest mapping region kept when the read 1 design ends in an open-ended 'M' (e.g. '5I4BM'); shorter pairs are dropped."
                 },
                 "perform_10x_saturate": {
                     "type": "boolean",

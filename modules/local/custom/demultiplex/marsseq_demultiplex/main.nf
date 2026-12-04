@@ -19,6 +19,7 @@ process MARSSEQ_BUILD_READS {
     output:
     tuple val(meta), path("${meta.id}_marsseq_cDNA.fastq.gz"), path("${meta.id}_marsseq_BC_UMI.fastq.gz"), path(fastq_indices), path(input_file), emit: reformatted_files
     tuple val(meta), path("${meta.id}_marsseq_reformat.log"), emit: stats
+    tuple val(meta), path("${meta.id}_marsseq_barcodes.txt"), emit: barcodes   // every barcode seen: STARsolo's whitelist
     path "versions.yml", emit: versions
 
     script:
@@ -35,13 +36,15 @@ process MARSSEQ_BUILD_READS {
     echo "Read 1 design: ${marsseq_read1_design}"
     echo "Read 2 design: ${marsseq_read2_design}"
 
-    # Strip the ignore bases from read 1 and prepend its batch barcode to the read 2 barcode & UMI
+    # Strip the ignore bases from read 1 and prepend its batch barcode to the read 2 barcode & UMI.
+    # Problems with the designs (many pairs too short, barcodes that look random) are WARNING lines in the log.
     marsseq_build_reads.py \\
         --sample_id ${meta.id} \\
         --fq1 ${fastq_cDNA} \\
         --fq2 ${fastq_BC_UMI} \\
         --read1-design ${marsseq_read1_design} \\
         --read2-design ${marsseq_read2_design} \\
+        --min-cdna-length ${params.marsseq_min_cdna_length} \\
         --output . \\
         --threads ${task.cpus}
 
