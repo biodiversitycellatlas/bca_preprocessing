@@ -18,8 +18,9 @@ include { MERGE_GROUP_H5AD          } from '../modules/local/tools/metacells/mer
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     WORKFLOW TO GROUP CELLS INTO METACELLS AND FILTER THEM
-        Runs on the h5ad files the filtering workflow publishes. Each sample's cell-called
-        object is grouped into Metacell2 metacells, and every group is summarised for
+        Runs on the h5ad files the filtering workflow publishes: one cell-called object
+        per sample and mapper, with the doublet calls and CellSweep's annotations in it.
+        Each is grouped into Metacell2 metacells, and every group is summarised for
         filtering_report.html, where the user chooses the metacells and genes to keep.
 
         That choice cannot be made inside a run, so applying it is a second pass:
@@ -45,52 +46,10 @@ workflow metacell_workflow {
     main:
         def ch_final_h5ad = channel.empty()
 
-        // Same rule as filtering_workflow: unless this pipeline re-calls cells, alevin-fry's
-        // full matrix is already the mapper's own cell call
-        def alevin_full_is_cell_called = !(params.cellfilter_method in ["second_derivative", "manual_cutoff"])
-        def sample_key = { meta -> meta.subMap(['id', 'mapping_method']) }
-
-        def ch_candidates = ch_h5ad.filter { meta, _h5ad ->
+        // The filtering workflow publishes one object per sample and mapper: the cell-called
+        // matrix, carrying the doublet calls and CellSweep's annotations where they ran
+        def ch_mc_input = ch_h5ad.filter { meta, _h5ad ->
             !(params.mc2_skip_subsampled && meta.id.endsWith('_subsampled_starsolo'))
-        }
-
-        // One cell-called object per sample and mapper; where a mapper offers both, the
-        // re-called 'filtered' matrix is the one the doublet calls were made on
-        def ch_cell_called = ch_candidates
-            .filter { meta, _h5ad ->
-                meta.datatype == 'filtered' || (meta.datatype == 'full' && alevin_full_is_cell_called)
-            }
-            .map { meta, h5ad -> [sample_key.call(meta), meta, h5ad] }
-            .groupTuple(by: 0)
-            .map { _key, metas, h5ads ->
-                def i = metas.findIndexOf { m -> m.datatype == 'filtered' }
-                i = i >= 0 ? i : 0
-                [sample_key.call(metas[i]), metas[i], h5ads[i]]
-            }
-
-        /*
-         * CellSweep only runs on the unfiltered matrix, so its annotations are lifted from
-         * that sample's raw (STARsolo) or full (alevin-fry) object. Where the cell-called
-         * object is that same full object, it already carries them.
-         */
-        def ch_mc_input
-        if (params.perform_cellsweep) {
-            def ch_ambient = ch_candidates
-                .filter { meta, _h5ad -> meta.datatype in ['raw', 'full'] }
-                .map { meta, h5ad -> [sample_key.call(meta), meta, h5ad] }
-
-            ch_mc_input = ch_cell_called
-                .join(ch_ambient, remainder: true)
-                .filter { row -> row[1] instanceof Map }
-                .map { row ->
-                    def meta    = row[1]
-                    def ameta   = row.size() > 3 ? row[3] : null
-                    def ambient = row.size() > 4 ? row[4] : null
-                    def usable  = ambient && ameta instanceof Map && ameta.datatype != meta.datatype
-                    [meta, row[2], usable ? ambient : []]
-                }
-        } else {
-            ch_mc_input = ch_cell_called.map { _key, meta, h5ad -> [meta, h5ad, []] }
         }
 
         /*
@@ -103,21 +62,21 @@ workflow metacell_workflow {
          */
         def ch_routed = ch_mc_input
             .combine(filter_groups)
-            .branch { meta, _cells, _ambient, groups ->
+            .branch { meta, _cells, groups ->
                 grouped: groups[meta.base_id ?: meta.id]
                 single:  true
             }
 
         def ch_groups_in = ch_routed.grouped
-            .map { meta, cells, ambient, groups ->
+            .map { meta, cells, groups ->
                 def sample = meta.base_id ?: meta.id
                 def group  = groups[sample]
                 def suffix = meta.id.substring(sample.length())
                 def listed = groups.count { _s, g -> g == group }
-                [[group, suffix, meta.mapping_method, meta.datatype, listed], meta, cells, ambient]
+                [[group, suffix, meta.mapping_method, meta.datatype, listed], meta, cells]
             }
             .groupTuple(by: 0)
-            .map { key, metas, cells, ambients ->
+            .map { key, metas, cells ->
                 def order   = (0..<metas.size()).toList().sort { i -> metas[i].id }
                 def members = order.collect { i -> metas[i] }
                 def gmeta = [
@@ -133,17 +92,17 @@ workflow metacell_workflow {
                         "the others reached no metacell input (see earlier warnings)."
                 }
                 def manifest = order.collect { i ->
-                    [metas[i].id, metas[i].base_id ?: metas[i].id, cells[i].name, ambients[i] ? ambients[i].name : '']
+                    [metas[i].id, metas[i].base_id ?: metas[i].id, cells[i].name]
                 }
-                [gmeta, manifest, order.collect { i -> cells[i] }, order.collect { i -> ambients[i] }.findAll { a -> a }]
+                [gmeta, manifest, order.collect { i -> cells[i] }]
             }
 
         MERGE_GROUP_H5AD(ch_groups_in)
 
-        // The pooled object carries every member's CellSweep annotations already
+        // The pooled object carries every member's CellSweep annotations
         ch_mc_input = ch_routed.single
-            .map { meta, cells, ambient, _groups -> [meta, cells, ambient] }
-            .mix(MERGE_GROUP_H5AD.out.h5ad.map { meta, h5ad -> [meta, h5ad, []] })
+            .map { meta, cells, _groups -> [meta, cells] }
+            .mix(MERGE_GROUP_H5AD.out.h5ad)
 
         // Built once from the reference annotation and shared by every sample
         MC_GENE_TABLE(
@@ -189,7 +148,7 @@ workflow metacell_workflow {
             // Everything METACELL2 was given, so a sample whose task failed (and was
             // ignored) is listed in the report as failed instead of missing from it
             ch_mc_input
-                .map { meta, _cells, _ambient ->
+                .map { meta, _cells ->
                     "${meta.id}=${meta.mapping_method}:${(meta.members ?: []).join(',')}".toString()
                 }
                 .collect(sort: true).ifEmpty([]),

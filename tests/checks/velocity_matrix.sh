@@ -40,7 +40,8 @@ Options:
 
 Cases:
   help              the tools start and print usage
-  subset_barcodes   the subset keeps exactly the called cells, in order
+  subset_barcodes   the subset of plain Velocyto/raw keeps exactly the called cells,
+                    in order, written gzipped (h5ad_layers reads it back)
   subset_values     each layer's counts survive the subset unswapped
   h5ad_layers       the AnnData object carries each mapper's layers and the total
   alevin_unspliced  --counts U returns exactly the unspliced block
@@ -103,11 +104,12 @@ assert() {
 import sys
 LIB, W, A = sys.argv[1], sys.argv[2], sys.argv[3:]
 sys.path.insert(0, LIB)
+import gzip
 import numpy as np, pandas as pd, scipy.io as sio
 from make_velocyto_fixture import layer_value, usa_sum, barcode, gene, N_GENES, N_CELLS, N_CALLED_CELLS
 
 def read_lines(path):
-    with open(path) as fh:
+    with (gzip.open(path, 'rt') if path.endswith('.gz') else open(path)) as fh:
         return [l.strip() for l in fh if l.strip()]
 
 def read_mtx(path):
@@ -192,22 +194,22 @@ else
 fi
 
 assert "subset_barcodes.identity" \
-    "(read_lines(A[0] + '/barcodes.tsv') == read_lines(A[1]),
-      f\"got {read_lines(A[0] + '/barcodes.tsv')}\")" \
+    "(read_lines(A[0] + '/barcodes.tsv.gz') == read_lines(A[1]),
+      f\"got {read_lines(A[0] + '/barcodes.tsv.gz')}\")" \
     "exactly the called barcodes, in the called order" \
     "$SUBSET_OUT" "$CALLED"
 
 assert "subset_barcodes.features" \
-    "(read_lines(A[0] + '/features.tsv') == [gene(i) for i in range(N_GENES)],
+    "(read_lines(A[0] + '/features.tsv.gz') == [gene(i) for i in range(N_GENES)],
       'feature axis preserved')" \
     "the feature axis is untouched" \
     "$SUBSET_OUT"
 
 # All three matrices must be cut to the same columns, or the layers stop lining up.
 assert "subset_barcodes.shapes" \
-    "(all(read_mtx(A[0] + f'/{l}.mtx').shape == (N_GENES, N_CALLED_CELLS)
+    "(all(read_mtx(A[0] + f'/{l}.mtx.gz').shape == (N_GENES, N_CALLED_CELLS)
           for l in ('spliced', 'unspliced', 'ambiguous')),
-      {l: read_mtx(A[0] + f'/{l}.mtx').shape for l in ('spliced', 'unspliced', 'ambiguous')})" \
+      {l: read_mtx(A[0] + f'/{l}.mtx.gz').shape for l in ('spliced', 'unspliced', 'ambiguous')})" \
     "every layer cut to the same cells" \
     "$SUBSET_OUT"
 
@@ -220,7 +222,7 @@ assert "subset_barcodes.shapes" \
 # --------------------------------------------------------------------------
 
 assert "subset_values.counts" \
-    "(all(read_mtx(A[0] + f'/{l}.mtx')[g][c] == layer_value(l, g, c)
+    "(all(read_mtx(A[0] + f'/{l}.mtx.gz')[g][c] == layer_value(l, g, c)
           for l in ('spliced', 'unspliced', 'ambiguous')
           for g in range(N_GENES) for c in range(N_CALLED_CELLS)),
       'a retained count does not match the value it was generated with')" \
@@ -343,7 +345,7 @@ assert "alevin_unspliced.genes" \
 # --------------------------------------------------------------------------
 # Case: absent
 #
-# Most runs leave perform_velocity off, so no Velocyto directory exists. The
+# A run with perform_velocity = false has no Velocyto directory. The
 # subset must then refuse outright rather than write a partial or empty result
 # that would be published as a velocity matrix.
 # --------------------------------------------------------------------------

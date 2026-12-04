@@ -109,6 +109,17 @@ appended as they are, and only plain ones are compressed with pigz. `--dynamic` 
 on all the bytes a task reads, so for a sample with gzipped and plain inputs it would
 overstate the input. Tune that entry by hand.
 
+The steps that read count matrices are scaled on the matrices' plain size. The matrices
+and their barcode and feature lists are gzipped, and a gzipped one counts as 3.9 times its
+size (a list as 5.4 times; `sizeWeight` in [`lib/BcaResources.groovy`](../lib/BcaResources.groovy)).
+`--dynamic` anchors on the bytes a task reads (`rchar`), which for these steps are the gzipped
+bytes. Multiply the `ref_gb` it writes by 3.9 before using it for `FILTER_MATRICES`,
+`SECONDDERIV_CELLCALLING`, `SUBSET_STARSOLO_CELLS`, `SUBSET_VELOCYTO_MATRICES`,
+`MAPPING_STATS`, `MTX_TO_10X`, `DOUBLET_FILTER`, `CELLSWEEP`, `SCRUBLET` and `SCDBLFINDER`.
+Two exceptions: runs made before the pipeline gzipped its matrices, whose STARsolo matrices
+were plain (the doublet callers' were gzipped then too), and alevin-fry's matrices, which
+are not gzipped.
+
 `dynamic_cpus` steps a CPU count up above an input size. It has four entries:
 
 - `STARSOLO_ALIGN: [ above_gb: 1.5, cpus: 16 ]` gives 16 cores to FASTQs above 1.5 GiB,

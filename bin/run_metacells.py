@@ -6,10 +6,9 @@ for the metacell filtering report.
 Input is the cell-called h5ad MTX_TO_H5AD published: raw counts in X and, where
 detection ran, the consensus calls in ``obs['doublet_status']``. Doublets are
 annotated, not removed, so that they gather into metacells of their own and can be
-excluded there, by the user, with the rest of the metacell in view. CellSweep only
-ever runs on the unfiltered matrix, so its per-cell ``alpha_hat``, per-gene
-``ambient_hat`` and denoised layer are lifted from the raw (or alevin-fry 'full')
-h5ad for the called barcodes.
+excluded there, by the user, with the rest of the metacell in view. Where CellSweep
+ran, the same object carries its per-cell ``alpha_hat``, per-gene ``ambient_hat`` and
+denoised layer, which are passed through.
 
 Metacell2 groups on a cleaned copy (metacells 0.9):
 
@@ -21,7 +20,13 @@ Metacell2 groups on a cleaned copy (metacells 0.9):
                         grouping, and the report's per-metacell mito percentage --
                         the thing it filters on -- would be censored.
     mark_lateral_genes  --lateral_gene_patterns (e.g. cell cycle), optional
-    divide_and_conquer_pipeline, collect_metacells, compute_umap_by_markers
+    divide_and_conquer_pipeline
+                        with --target_metacell_size and --target_metacell_umis.
+                        Metacell2 aims at both, so on shallow cells the UMI target
+                        sets the size. If the feature selection of small piles
+                        fails ("Failed to select"), it is retried once with the
+                        per-gene UMI minimums off, and the summary records that.
+    collect_metacells, compute_umap_by_markers
 
 All QC numbers are then computed on the full matrix by ``metacell_qc_summary.py``.
 
@@ -63,7 +68,6 @@ logging.basicConfig(
 logger = logging.getLogger("RunMetacells")
 
 CS_LAYER = "cellsweep"
-CS_OBS_COLS = [qcs.ALPHA_COL, "is_empty", "celltype"]
 
 # Below this many metacells a UMAP has fewer points than neighbours to place them by
 MIN_METACELLS_FOR_UMAP = 15
@@ -94,86 +98,6 @@ def log_memory(stage):
         peak = None
     fmt = lambda v: "?" if v is None else f"{v:.1f} GB"
     logger.info(f"Memory after {stage}: {fmt(current)} resident, {fmt(peak)} peak")
-
-
-# --------------------------------------------------------------------------
-# Ambient-RNA annotations
-# --------------------------------------------------------------------------
-
-def _anndata_io():
-    try:
-        from anndata.io import read_elem, sparse_dataset
-    except ImportError:
-        from anndata.experimental import read_elem, sparse_dataset
-    return read_elem, sparse_dataset
-
-
-def lift_ambient(adata, ambient_h5ad):
-    """
-    Copy CellSweep's annotations for ``adata``'s cells and genes out of the raw h5ad.
-
-    The raw object holds every droplet, so it is read through h5py: obs and var in
-    full, and only the called barcodes' rows of the denoised layer. Alignment is by
-    name on both axes.
-    """
-    import h5py
-
-    read_elem, sparse_dataset = _anndata_io()
-
-    with h5py.File(ambient_h5ad, "r") as f:
-        obs = read_elem(f["obs"])
-        var = read_elem(f["var"])
-
-        rows = obs.index.get_indexer(adata.obs_names)
-        missing = int((rows < 0).sum())
-        if missing:
-            logger.warning(f"{missing} / {adata.n_obs} called barcodes are absent from {ambient_h5ad}")
-
-        # A called cell absent from the raw object (the warning above) leaves a gap, and
-        # a gap turns a bool is_empty or, through to_numpy(), a categorical celltype into
-        # an object array h5ad cannot write. Nullable bool and .values keep both typed.
-        for col in CS_OBS_COLS:
-            if col in obs.columns:
-                s = obs[col]
-                if s.dtype == bool:
-                    s = s.astype("boolean")
-                adata.obs[col] = s.reindex(adata.obs_names).values
-        if qcs.AMBIENT_VAR_COL in var.columns:
-            adata.var[qcs.AMBIENT_VAR_COL] = var[qcs.AMBIENT_VAR_COL].reindex(adata.var_names).to_numpy()
-
-        if "layers" in f and CS_LAYER in f["layers"]:
-            adata.layers[CS_LAYER] = _rows_of_layer(
-                sparse_dataset(f["layers"][CS_LAYER]), rows, var.index, adata.var_names
-            )
-            logger.info(f"Lifted CellSweep's denoised counts for {adata.n_obs - missing} cells")
-
-    present = [c for c in CS_OBS_COLS if c in adata.obs.columns]
-    logger.info(f"Lifted CellSweep annotations: obs {present}, "
-                f"var {[qcs.AMBIENT_VAR_COL] if qcs.AMBIENT_VAR_COL in adata.var.columns else []}")
-    return adata
-
-
-def _rows_of_layer(dataset, rows, source_var, target_var):
-    """``rows`` of a backed sparse layer, on ``target_var``'s gene axis; -1 rows stay zero."""
-    present = np.flatnonzero(rows >= 0)
-    src = rows[present]
-    order = np.argsort(src)
-    block = sp.csr_matrix(dataset[src[order]])
-
-    # back to the called cells' order
-    inverse = np.empty_like(order)
-    inverse[order] = np.arange(len(order))
-    block = block[inverse]
-
-    cols = source_var.get_indexer(target_var)
-    if not (cols >= 0).all() or not np.array_equal(cols, np.arange(len(target_var))):
-        keep = np.flatnonzero(cols >= 0)
-        block = sp.csr_matrix(block[:, cols[keep]])
-        coo = block.tocoo()
-        block = sp.csr_matrix((coo.data, (coo.row, keep[coo.col])), shape=(block.shape[0], len(target_var)))
-
-    coo = block.tocoo()
-    return sp.csr_matrix((coo.data, (present[coo.row], coo.col)), shape=(len(rows), len(target_var)))
 
 
 # --------------------------------------------------------------------------
@@ -266,9 +190,23 @@ def run_mc2(adata, info, args):
         mc.pl.set_max_parallel_piles(1)
         logger.info("Computing piles one at a time (no forked workers)")
 
-    mc.pl.divide_and_conquer_pipeline(
-        clean, target_metacell_size=args.target_metacell_size, random_seed=args.random_seed
-    )
+    # Metacell2 aims at both targets. On shallow cells the UMI target decides the size,
+    # which is why it is set here rather than left at the package's 160,000.
+    kw = dict(target_metacell_size=args.target_metacell_size,
+              target_metacell_umis=args.target_metacell_umis,
+              random_seed=args.random_seed)
+    selection_relaxed = False
+    try:
+        mc.pl.divide_and_conquer_pipeline(clean, **kw)
+    except ValueError as exc:
+        if "Failed to select" not in str(exc):
+            raise
+        # The smaller piles of low-UMI cells may not hold enough genes that clear the
+        # per-gene UMI minimums of the feature selection. Retry once with those minimums off.
+        logger.warning(f"Metacell2's gene selection failed ({exc}); retrying with its per-gene "
+                       f"UMI minimums off (select_min_gene_total, select_min_gene_top3)")
+        selection_relaxed = True
+        mc.pl.divide_and_conquer_pipeline(clean, select_min_gene_total=None, select_min_gene_top3=None, **kw)
     log_memory("piles computed")
     metacells = mc.pl.collect_metacells(clean, name=f"{args.sample_id}.metacells", random_seed=args.random_seed)
     log_memory(f"{metacells.n_obs} metacells collected")
@@ -301,6 +239,7 @@ def run_mc2(adata, info, args):
         "n_excluded_cells": int(adata.n_obs - n_clean),
         "n_outlier_cells": int((index < 0).sum()),
         "n_excluded_genes": n_excluded_genes,
+        "gene_selection_relaxed": selection_relaxed,
         "metacells_version": package_version("metacells"),
     }
     return groups.to_numpy(), umap, stats
@@ -389,14 +328,15 @@ def write_versions(path, process):
 
 def main():
     parser = argparse.ArgumentParser(description="Group one sample's called cells into Metacell2 metacells.")
-    parser.add_argument("--cells_h5ad", required=True, help="Cell-called h5ad (MTX_TO_H5AD)")
-    parser.add_argument("--ambient_h5ad", default=None,
-                        help="Optional raw/full h5ad carrying CellSweep's annotations for these barcodes")
+    parser.add_argument("--cells_h5ad", required=True,
+                        help="Cell-called h5ad (MTX_TO_H5AD), with CellSweep's annotations where it ran")
     parser.add_argument("--gene_table", required=True, help="build_gene_table.py output")
     parser.add_argument("--sample_id", required=True)
     parser.add_argument("--mapping_method", default="")
     parser.add_argument("--prefix", required=True, help="Output prefix, e.g. the sample id")
-    parser.add_argument("--target_metacell_size", type=int, default=96)
+    parser.add_argument("--target_metacell_size", type=int, default=48)
+    parser.add_argument("--target_metacell_umis", type=int, default=30000,
+                        help="Metacell2's target UMIs per metacell (its own default is 160,000)")
     parser.add_argument("--random_seed", type=int, default=42)
     parser.add_argument("--min_cell_umis", type=float, default=200)
     parser.add_argument("--max_cell_umis", type=float, default=None)
@@ -422,6 +362,7 @@ def main():
 
     params = {
         "target_metacell_size": args.target_metacell_size,
+        "target_metacell_umis": args.target_metacell_umis,
         "random_seed": args.random_seed,
         "min_cell_umis": args.min_cell_umis,
         "max_cell_umis": args.max_cell_umis,
@@ -443,10 +384,6 @@ def main():
     logger.info(f"Read {adata.n_obs} called cells x {adata.n_vars} genes from {args.cells_h5ad} "
                 f"({adata.X.nnz} non-zero, {adata.X.dtype})")
     log_memory("reading the cells")
-
-    if args.ambient_h5ad:
-        lift_ambient(adata, args.ambient_h5ad)
-        log_memory("lifting the CellSweep annotations")
 
     info, how = qcs.gene_info(adata.var_names, qcs.load_gene_table(args.gene_table))
     logger.info(

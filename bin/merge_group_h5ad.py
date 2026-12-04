@@ -11,9 +11,9 @@ ambient profile and the doublets belong to one capture. Pooling only follows tha
                     segments of a complex barcode with '_'), so rpartition(':') undoes it.
     obs['sample']   the member's samplesheet name; obs['sample_id'] keeps its analytical
                     run id, as MTX_TO_H5AD wrote it
-    CellSweep       lifted per member from that member's own raw (or full) h5ad, as
-                    run_metacells.py would (its lift_ambient): alpha_hat, is_empty and
-                    celltype in obs, the denoised counts in layers['cellsweep']
+    CellSweep       each member's own, as its cell-called h5ad carries it: alpha_hat,
+                    is_empty and celltype in obs, the denoised counts in
+                    layers['cellsweep']
     ambient_hat     per gene, the members' mean weighted by their cells, with each
                     member's own value kept as var['ambient_hat:<sample>']
 
@@ -33,7 +33,7 @@ import numpy as np
 import pandas as pd
 
 import metacell_qc_summary as qcs
-from run_metacells import CS_LAYER, lift_ambient, package_version
+from run_metacells import CS_LAYER, package_version
 
 logging.basicConfig(
     level=logging.INFO,
@@ -66,15 +66,13 @@ def plain_strings(adata):
     return adata
 
 
-def read_member(member_id, sample, cells_h5ad, ambient_h5ad):
+def read_member(member_id, sample, cells_h5ad):
     import anndata as ad
 
     adata = plain_strings(ad.read_h5ad(cells_h5ad))
     adata.var_names_make_unique()
     adata.X = qcs.as_csr(adata.X)
     logger.info(f"{sample} ({member_id}): {adata.n_obs} cells x {adata.n_vars} genes from {cells_h5ad}")
-    if ambient_h5ad:
-        lift_ambient(adata, ambient_h5ad)
     return adata
 
 
@@ -222,10 +220,9 @@ def write_versions(path, process):
 def main():
     parser = argparse.ArgumentParser(description="Pool the cell-called objects of a filtering_report group.")
     parser.add_argument("--group_id", required=True)
-    parser.add_argument("--member", action="append", nargs="+", required=True,
-                        metavar=("ID SAMPLE CELLS_H5AD", "AMBIENT_H5AD"),
-                        help="One member: its analytical id, its samplesheet name, its cell-called h5ad "
-                             "and optionally its raw/full h5ad carrying CellSweep's annotations")
+    parser.add_argument("--member", action="append", nargs=3, required=True,
+                        metavar=("ID", "SAMPLE", "CELLS_H5AD"),
+                        help="One member: its analytical id, its samplesheet name and its cell-called h5ad")
     parser.add_argument("--output", required=True)
     parser.add_argument("--members_tsv", default=None)
     parser.add_argument("--compression", default="gzip")
@@ -233,9 +230,6 @@ def main():
     parser.add_argument("--process_name", default="MERGE_GROUP_H5AD")
     args = parser.parse_args()
 
-    for m in args.member:
-        if len(m) not in (3, 4):
-            parser.error(f"--member takes ID SAMPLE CELLS_H5AD [AMBIENT_H5AD], got {m}")
     member_ids = [m[0] for m in args.member]
     samples = [m[1] for m in args.member]
     if len(set(samples)) != len(samples):
@@ -244,7 +238,7 @@ def main():
     if bad:
         parser.error(f"sample names cannot hold '{SEPARATOR}', which separates them from the barcode: {bad}")
 
-    objs = [read_member(m[0], m[1], m[2], m[3] if len(m) == 4 and m[3] else None) for m in args.member]
+    objs = [read_member(m[0], m[1], m[2]) for m in args.member]
     pooled = merge(objs, member_ids, samples)
 
     compression = None if args.compression.lower() in ("", "none", "null") else args.compression

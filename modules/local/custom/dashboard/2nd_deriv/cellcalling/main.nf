@@ -14,7 +14,7 @@ process SECONDDERIV_CELLCALLING {
             params.dynamic_memory?.SECONDDERIV_CELLCALLING,
             mapper == 'alevin-fry'
                 ? [curve_source]
-                : BcaResources.filesIn(curve_source, [matrix_name, 'barcodes.tsv', 'features.tsv']),
+                : BcaResources.filesIn(curve_source, StarsoloMatrix.candidates([matrix_name, StarsoloMatrix.BARCODES, StarsoloMatrix.FEATURES])),
             1, 10))
     }
     time   { BcaResources.attemptTime(task, '30m') }
@@ -52,7 +52,7 @@ process SECONDDERIV_CELLCALLING {
 
     // The curve is written in STARsolo's format from the analysed matrix, so that it and the
     // matrix the caller tests give the same barcode ranks
-    def multi_match = matrix_name ? (matrix_name =~ /^UniqueAndMult-(.+)\.mtx$/) : null
+    def multi_match = matrix_name ? (matrix_name =~ /^UniqueAndMult-(.+)\.mtx(\.gz)?$/) : null
     def multi_type = multi_match ? multi_match[0][1] : 'Unique'
     def umi_curve = mapper == 'alevin-fry' ? "${meta.id}_alevin_UMIperCellSorted.txt"
         : "${meta.id}_${multi_type}_UMIperCellSorted.txt"

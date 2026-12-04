@@ -26,13 +26,11 @@ process METACELL2 {
     cpus 2
     time { BcaResources.attemptTime(task, '2h') }
 
-    // Memory tracks the cell-called h5ad. Of the raw (or full) h5ad only obs, var and the
-    // called rows of the denoised layer are read, before the metacells are computed, so it
-    // raises the floor (resident_factor in the entry) rather than adding to the input.
+    // Memory tracks the cell-called h5ad, which carries CellSweep's denoised layer too.
     // No pile worker is forked, so a shortage fails at once with exit 137 and the retry
     // doubles memory, instead of a killed worker stalling the task until the wall time.
     memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(
-        params.dynamic_memory?.METACELL2, [cells_h5ad], 1, 36, ambient_h5ad)) }
+        params.dynamic_memory?.METACELL2, [cells_h5ad], 1, 36)) }
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
@@ -40,7 +38,7 @@ process METACELL2 {
         'community.wave.seqera.io/library/python_h5py_metacells_anndata_pruned:fe586013035ea72f' }"
 
     input:
-    tuple val(meta), path(cells_h5ad), path(ambient_h5ad)
+    tuple val(meta), path(cells_h5ad)
     path(gene_table)
 
     output:
@@ -50,7 +48,6 @@ process METACELL2 {
     path "versions.yml",                                    emit: versions
 
     script:
-    def ambient_arg  = ambient_h5ad ? "--ambient_h5ad ${ambient_h5ad}" : ""
     def max_umis_arg = params.mc2_max_cell_umis ? "--max_cell_umis ${params.mc2_max_cell_umis}" : ""
     def max_excl_arg = params.mc2_max_excluded_genes_fraction != null
         ? "--max_excluded_genes_fraction ${params.mc2_max_excluded_genes_fraction}" : ""
@@ -61,12 +58,12 @@ process METACELL2 {
 
     run_metacells.py \\
         --cells_h5ad ${cells_h5ad} \\
-        ${ambient_arg} \\
         --gene_table ${gene_table} \\
         --sample_id ${meta.id} \\
         --mapping_method ${meta.mapping_method} \\
         --prefix ${meta.id} \\
         --target_metacell_size ${params.mc2_target_metacell_size} \\
+        --target_metacell_umis ${params.mc2_target_metacell_umis} \\
         --random_seed ${params.mc2_random_seed} \\
         --min_cell_umis ${params.mc2_min_cell_umis} \\
         ${max_umis_arg} \\

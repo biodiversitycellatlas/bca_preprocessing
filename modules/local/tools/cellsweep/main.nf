@@ -1,5 +1,8 @@
 process CELLSWEEP {
-    publishDir path: { "${params.outdir}/cellsweep/${meta.id}" }, mode: 'copy', saveAs: { filename -> filename == 'versions.yml' ? null : filename }
+    // The denoised object is not published: MTX_TO_H5AD carries all of it into the
+    // cell-called anndata/<id>/<id>.h5ad. Only the diagnostics are.
+    publishDir path: { "${params.outdir}/cellsweep/${meta.id}" }, mode: 'copy',
+               saveAs: { filename -> filename == 'versions.yml' || filename.endsWith('_cs_full.h5ad') ? null : filename }
     tag "${meta.id} | ${meta.mapping_method}"
 
     // Memory tracks the size of the raw matrix, which is loaded in full
@@ -33,7 +36,12 @@ process CELLSWEEP {
         'community.wave.seqera.io/library/python_pip_anndata_scanpy_pruned:482ff25ccf8e0ce3' }"
 
     input:
-    tuple val(meta), path(mtx), path(barcodes), path(features), path(doublet_results)
+    // called_barcodes: the pipeline's cell call (the cell-called matrix's barcodes), which
+    // CellSweep takes as its cells; [] where the raw matrix is the cell call already
+    // (alevin-fry's full matrix without re-calling), and its knee plot decides instead.
+    // Staged in a folder of its own, as the raw matrix's barcodes file has the same name; the
+    // name is kept, as its .gz (or none, in results published before gzipping) says how to read it.
+    tuple val(meta), path(mtx), path(barcodes), path(features), path(doublet_results), path(called_barcodes, stageAs: 'called/*')
     path(ref_gtf)
 
     output:
@@ -45,6 +53,7 @@ process CELLSWEEP {
 
     script:
     def doublet_arg = doublet_results ? "--doublet_results ${doublet_results} --doublet_method ${params.doublet_consensus_method}" : ""
+    def called_arg  = called_barcodes ? "--called_barcodes ${called_barcodes}" : ""
     """
     echo -e "\\n\\n==================  CellSweep =================="
     echo "Meta: ${meta}"
@@ -52,6 +61,7 @@ process CELLSWEEP {
     echo "Mapping method: ${meta.mapping_method}"
     echo "Datatype: ${meta.datatype}"
     echo "Doublet results: ${doublet_results ?: 'none (already filtered, or detection off)'}"
+    echo "Cell call: ${called_barcodes ?: 'none (the knee plot decides)'}"
 
     # scanpy's numba functions cache next to their source, which a container image keeps read-only
     export NUMBA_CACHE_DIR=\$PWD/.numba_cache
@@ -67,6 +77,7 @@ process CELLSWEEP {
         --gtf ${ref_gtf} \\
         --mt_contig ${params.mt_contig ?: ''} \\
         --threads ${task.cpus} \\
+        ${called_arg} \\
         ${doublet_arg}
 
     cat <<-END_VERSIONS > versions.yml

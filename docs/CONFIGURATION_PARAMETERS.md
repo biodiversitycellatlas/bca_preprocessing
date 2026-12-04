@@ -59,7 +59,7 @@ Within each custom configuration file the following variables can be defined:
 | `alevin_usa_counts`    | Optional          | Which of alevin-fry's USA blocks are summed into each gene's count before ambient-RNA removal and doublet detection: `"SUA"` (spliced + unspliced + ambiguous), `"SA"`, `"S"`, `"UA"` or `"U"`. Default set to `"SUA"`. See [USA counts](#usa-counts). |
 | `salmon_index_k`       | Optional          | k-mer length of the salmon index alevin-fry maps against, odd, 15 to 31. Unset uses the protocol's value: 23 for ScaleBio, else 31. See [alevin-fry settings](#alevin-fry-variables). |
 | `alevin_resolution`    | Optional          | alevin-fry's UMI resolution: `"cr-like"` discards UMIs that stay ambiguous between genes, as Cell Ranger and STARsolo with `star_soloMultiMappers = "Unique"` do; `"cr-like-em"` splits them between the genes by expectation-maximisation, giving fractional counts, the counterpart of STARsolo's default `"EM"`. Default set to `"cr-like-em"`. See [alevin-fry settings](#alevin-fry-variables). |
-| `perform_velocity`     | Optional          | Boolean flag to additionally produce intronic counts for RNA velocity: STARsolo's `Velocyto` feature (spliced/unspliced/ambiguous) and alevin-fry's unspliced block, plus a velocity-ready `.h5ad` per mapper. Default is `false`. See [RNA velocity](#rna-velocity). |
+| `perform_velocity`     | Optional          | Boolean flag to additionally produce intronic counts for RNA velocity: STARsolo's `Velocyto` feature (spliced/unspliced/ambiguous) and alevin-fry's unspliced block, plus a velocity-ready `.h5ad` per mapper. Default is `true`. See [RNA velocity](#rna-velocity). |
 | `validate_params`      | Optional          | Check every parameter and the samplesheet against `nextflow_schema.json` and `assets/schema_input.json` before anything runs: types, allowed values, and that given input files and directories exist. Default is `true`; set `false` to skip it. |
 
 
@@ -128,7 +128,7 @@ in the assembly under another name is not detected. Check new sequence against t
 | `star_soloTypestring` | Optional          | String of defining soloType and barcode structure. See [protocol-specific defaults](../conf/seqtech_parameters.config) set in the seqtech_paramaters.config file. With `protocol = "seqspec"`, derived from the seqspec file when unset. |
 | `star_soloCBmatchWLtype` | Optional       | Type of matching the cell barcodes to the barcode whiteList. See [protocol-specific defaults](../conf/seqtech_parameters.config) set in the seqtech_paramaters.config file. A split-barcode seqspec layout (`CB_UMI_Complex`) uses `1MM` when unset. |
 | `star_soloUMIfiltering` | Optional        | Type of UMI filtering. See [protocol-specific defaults](../conf/seqtech_parameters.config) set in the seqtech_paramaters.config file. |
-| `star_soloMultiMappers` | Optional        | Counting method for reads mapping to multiple genes, and so which STARsolo matrix the pipeline analyses: `"Unique"` drops them (`raw/matrix.mtx`); `"EM"`, `"Uniform"`, `"PropUnique"` or `"Rescue"` adds them to the unique counts (`raw/UniqueAndMult-<type>.mtx`, fractional counts). With several types listed, the first one other than `Unique` is analysed. The protocols default to `"EM"`, except ScaleBio, which defaults to `"PropUnique"` as ScaleBio's own pipeline does (see [protocol-specific defaults](../conf/seqtech_parameters.config)). See [STARsolo multi-gene reads](#starsolo-multi-gene-reads). |
+| `star_soloMultiMappers` | Optional        | Counting method for reads mapping to multiple genes, and so which STARsolo matrix the pipeline analyses: `"Unique"` drops them (`raw/matrix.mtx.gz`); `"EM"`, `"Uniform"`, `"PropUnique"` or `"Rescue"` adds them to the unique counts (`raw/UniqueAndMult-<type>.mtx.gz`, fractional counts). With several types listed, the first one other than `Unique` is analysed. The protocols default to `"EM"`, except ScaleBio, which defaults to `"PropUnique"` as ScaleBio's own pipeline does (see [protocol-specific defaults](../conf/seqtech_parameters.config)). See [STARsolo multi-gene reads](#starsolo-multi-gene-reads). |
 | `star_soloUMIdedup` | Optional         | Type of UMI deduplication algorithm. See [protocol-specific defaults](../conf/seqtech_parameters.config) set in the seqtech_paramaters.config file. |
 | `star_clipAdapterType` | Optional         | Type of adapter clipping. See [protocol-specific defaults](../conf/seqtech_parameters.config) set in the seqtech_paramaters.config file. |
 | `star_soloStrand`      | Optional         | Strand of the reads relative to the gene: `"Forward"`, `"Reverse"` or `"Unstranded"`. alevin-fry and the antisense metrics follow it. Default `null`: `"Forward"`, or `"Reverse"` for samples read from Ultima CRAMs (`cram_type = "ultima"`), whose reads are antisense. |
@@ -148,7 +148,7 @@ of the same cell (Kaminow et al. 2021). `"PropUnique"`, the ScaleBio default, di
 it in proportion to the unique counts those genes have in the cell, and evenly when none
 has any. Either way one UMI is distributed in full, so the UMIs per cell, and with them
 the cells called, do not depend on the method; the counts per gene do. STAR always writes
-the unique counts to `raw/matrix.mtx`; `raw/UniqueAndMult-<type>.mtx` holds the unique plus
+the unique counts to `raw/matrix.mtx.gz`; `raw/UniqueAndMult-<type>.mtx.gz` holds the unique plus
 the multi-gene counts, and is the matrix the pipeline analyses whenever
 `star_soloMultiMappers` lists such a type. The file names below are those of `"EM"`; with
 another type its name takes the place of `EM`:
@@ -156,8 +156,8 @@ another type its name takes the place of `EM`:
 - **Cell calling.** With `second_derivative` or `manual_cutoff`, the cutoff is read off a
   curve derived from that matrix, `filtered_secondderiv/<id>_EM_UMIperCellSorted.txt`
   (STAR's own `UMIperCellSorted.txt` counts unique-gene UMIs only; with `"Unique"` the curve
-  is derived from `matrix.mtx` as `<id>_Unique_UMIperCellSorted.txt`), and filters it; the
-  filtered matrix is written as `filtered_secondderiv/filtered/matrix.mtx`. With
+  is derived from `matrix.mtx.gz` as `<id>_Unique_UMIperCellSorted.txt`), and filters it; the
+  filtered matrix is written as `filtered_secondderiv/filtered/matrix.mtx.gz`. With
   `star_solocellfilter`, STAR's own cells are kept (STAR calls them on unique counts), and
   the multi-gene matrix is subset to them in `GeneFull_Ex50pAS/filtered_UniqueAndMult-EM/`;
   STAR's own `filtered/` keeps the unique matrix. The dashboard's median UMIs, median genes
@@ -328,9 +328,9 @@ The mappers share their verdicts through files under `<workDir>/.mapping_rate_ch
 ## RNA velocity
 
 `perform_velocity = true` adds an intron-aware third matrix to the exonic (`Gene`) and
-exonic+intronic (`GeneFull_Ex50pAS`) matrices the pipeline already produces. It is off by
-default because it costs STARsolo extra memory and disk on every run, and most analyses do
-not need it.
+exonic+intronic (`GeneFull_Ex50pAS`) matrices the pipeline already produces. It is on by
+default. It costs STARsolo extra memory and disk on every run, so set
+`perform_velocity = false` when the analysis does not need velocity.
 
 On the STARsolo side it appends `Velocyto` to `--soloFeatures`, which classifies each UMI
 as **spliced** (compatible only with the mature mRNA), **unspliced** (overlapping an intron
@@ -357,9 +357,10 @@ ambiguous classes are defined differently, so compare `spliced` with `spliced` a
 
 The velocity matrices are subset to the cells called on `GeneFull_Ex50pAS`, not to a cutoff
 of their own, so every matrix published for a sample describes the same cells. This holds
-under every `cellfilter_method`, STARsolo's own included: STAR stops writing after the first
-count column when it filters, so its `Velocyto/filtered` would hold `spliced.mtx` alone. It
-is discarded and the subset is derived from `Velocyto/raw` instead.
+under every `cellfilter_method`, STARsolo's own included. STAR's own `Velocyto/filtered`
+takes its cells from the `Gene` feature (exonic counts), whose call can differ from the
+`GeneFull_Ex50pAS` one. It is published as STAR writes it, but the pipeline's subset is
+derived from `Velocyto/raw` instead (`Velocyto/filtered_secondderiv/filtered`).
 
 The velocity matrices are a terminal output: they are deliberately not fed to ambient-RNA
 removal or doublet detection, since neither is meaningful on unspliced counts.
@@ -492,14 +493,14 @@ would leave GeneExt with nothing to read.
 
 | Variable               | Required/Optional | Description |
 |------------------------|-------------------|-------------|
-| `perform_doublet_detection` | Optional          | Boolean flag to enable or disable consensus doublet detection (Scrublet + scDblFinder, with the wrappers and consensus rules of [Demuxafy](https://demultiplexing-doublet-detecting-docs.readthedocs.io/), ported into `bin/`). Runs under every profile: the callers have their own conda environments and containers. Detection runs on the cell-called matrix, and the calls reach `.obs["doublet_status"]` of every published AnnData object — independently of `perform_cellsweep`, though CellSweep additionally projects them onto its UMAP comparison plot when it runs. When one caller cannot run on a matrix (usually too few cells), the other caller's calls are used alone and the log says so; the h5ad lists the tools that contributed in `.uns["doublet_callers"]`. A sample neither caller can handle continues without doublet annotation. Default is `true`. |
-| `perform_doublet_filtering` | Optional          | Boolean flag to filter the detected (consensus) doublets out of the count matrices instead of only annotating them. The filtered matrix replaces the original for everything after it, so CellSweep denoises and `<outdir>/anndata/` publishes a matrix the doublets are gone from. Requires `perform_doublet_detection`; setting it without aborts the run at launch. Default is `false`. |
+| `perform_doublet_detection` | Optional          | Boolean flag to enable or disable consensus doublet detection (Scrublet + scDblFinder, with the wrappers and consensus rules of [Demuxafy](https://demultiplexing-doublet-detecting-docs.readthedocs.io/), ported into `bin/`). Runs under every profile: the callers have their own conda environments and containers. Detection runs on the cell-called matrix, and the calls reach `.obs["doublet_status"]` of the published AnnData object (`<outdir>/anndata/<id>/<id>.h5ad`) — independently of `perform_cellsweep`, though CellSweep additionally projects them onto its UMAP comparison plot when it runs. When one caller cannot run on a matrix (usually too few cells), the other caller's calls are used alone and the log says so; the h5ad lists the tools that contributed in `.uns["doublet_callers"]`. A sample neither caller can handle continues without doublet annotation. Default is `true`. |
+| `perform_doublet_filtering` | Optional          | Boolean flag to filter the detected (consensus) doublets out of the count matrices instead of only annotating them. The filtered matrix replaces the original for everything after it, so CellSweep denoises and `<outdir>/anndata/<id>/<id>.h5ad` holds a matrix the doublets are gone from; that object records it in `.uns["doublets_removed"]`, with the number removed. The doublet-free triplets themselves are not published. Requires `perform_doublet_detection`; setting it without aborts the run at launch. Default is `false`. |
 | `doublet_consensus_method`  | Optional          | Rule that combines the Scrublet and scDblFinder calls, one of Demuxafy's `Combine_Results.R` methods. Default is `"AnySinglet"` (a cell is only called a doublet if *all* tools agree -- i.e. an intersection of doublet calls); `"AnyDoublet"` calls it a doublet if any tool does (the union). With two tools, `"MajoritySinglet"` equals `"AnyDoublet"` and `"AtLeastHalfSinglet"` equals `"AnySinglet"`. When only one tool could run, every rule gives that tool's own calls. See the [Demuxafy combining-results docs](https://demultiplexing-doublet-detecting-docs.readthedocs.io/en/latest/CombineResults.html). |
 | `doublet_rate_per_1000`     | Optional          | Expected doublet rate per 1,000 cells, for both callers: a matrix of *n* cells is expected to hold *n* / 1,000 × this rate of doublets (capped at 0.5). Default is `0.008`, the 10x Chromium loading rate Demuxafy uses. Split-pool protocols (Parse, sci-RNA-seq3, ScaleBio) have a collision rate set by the barcode combinations and cells per well rather than by loading, and may want another value. |
 | `demuxafy_sif`              | Deprecated        | Has no effect: doublet detection no longer runs from the Demuxafy image. A run that sets it warns at startup. |
-| `perform_cellsweep`    | Optional          | Boolean flag to remove ambient RNA with CellSweep, on the unfiltered matrices. Default is `true`. |
+| `perform_cellsweep`    | Optional          | Boolean flag to remove ambient RNA with CellSweep, on the unfiltered matrices. CellSweep takes the pipeline's cell call as its cells and every other barcode as an empty droplet, so every called cell is denoised; the results go into `<outdir>/anndata/<id>/<id>.h5ad` (`layers["cellsweep"]`, `obs["alpha_hat"]`, `var["ambient_hat"]`), with `X` left as the raw counts. Only where the unfiltered matrix is already the cell call (alevin-fry under `"star_solocellfilter"`) does CellSweep draw its own line, from `expected_cells`. Default is `true`. |
 | `ambient_rna_remover`  | Deprecated        | Has no effect: replaced by `perform_cellsweep`, as CellSweep is the only ambient RNA method left. A run that sets it warns at startup. |
-| `h5ad_compression`     | Optional          | HDF5 compression for the objects in `<outdir>/anndata/`: `"gzip"` (default), `"lzf"` or `"none"`. Compression dominates `MTX_TO_H5AD`'s runtime on a raw matrix; `"lzf"` writes several times faster for roughly 15% more disk, but is only readable through h5py — fine for scanpy, not for R-side readers. |
+| `h5ad_compression`     | Optional          | HDF5 compression for the objects in `<outdir>/anndata/`: `"gzip"` (default), `"lzf"` or `"none"`. Compression dominates `MTX_TO_H5AD`'s runtime on a large matrix; `"lzf"` writes several times faster for roughly 15% more disk, but is only readable through h5py — fine for scanpy, not for R-side readers. |
 
 
 ## Metacells and the filtering report
@@ -516,7 +517,8 @@ memory follows `dynamic_memory.MERGE_GROUP_H5AD`.
 | Variable | Required/Optional | Description |
 |----------|-------------------|-------------|
 | `perform_metacells` | Optional | Group the called cells into metacells and build `filtering_report.html`. Needs `run_method` `"standard"` or `"post_mapping"`. Default is `false`. |
-| `mc2_target_metacell_size` | Optional | Metacell2's target number of cells per metacell. Default is `96`. |
+| `mc2_target_metacell_size` | Optional | Metacell2's target number of cells per metacell. Default is `48`. |
+| `mc2_target_metacell_umis` | Optional | Metacell2's target number of UMIs per metacell. Default is `30000`. |
 | `mc2_random_seed` | Optional | Seed for every random step of Metacell2. It is fixed so that a rerun reproduces the assignment a selection was made on. Default is `42`. |
 | `mc2_min_cell_umis` / `mc2_max_cell_umis` | Optional | Cells outside this UMI range are not grouped. They are reported as the `__excluded__` group. Defaults are `100` and `null` (no upper bound). |
 | `mc2_max_excluded_genes_fraction` | Optional | Metacell2's cap on the fraction of a cell's UMIs in excluded genes. The mitochondrial genes are excluded genes, so this cap would drop the most mito-rich cells *before* grouping and hide them from the report. Default is `null` (off). |

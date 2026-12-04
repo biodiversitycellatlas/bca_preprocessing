@@ -40,7 +40,7 @@ process APPLY_METACELL_FILTER {
     stub:
     """
     mkdir -p ${meta.id}_final
-    touch ${meta.id}_final/matrix.mtx ${meta.id}_final/barcodes.tsv ${meta.id}_final/features.tsv
+    touch ${meta.id}_final/matrix.mtx.gz ${meta.id}_final/barcodes.tsv.gz ${meta.id}_final/features.tsv.gz
     touch ${meta.id}_final/${meta.id}_final.h5ad ${meta.id}_final/${meta.id}_final_metacells.h5ad
     echo '{}' > ${meta.id}_final/${meta.id}_filter_summary.json
     touch versions.yml

@@ -29,8 +29,16 @@ directory on ``sys.path``, so a plain ``import mtx_io`` works from any of them
 (as ``scirocket_demux_rocket.py`` already relies on).
 
 ``anndata`` is imported lazily: not every module that needs the reader carries it.
+
+Every 10x-style triplet is gzipped, as Cell Ranger v3 writes it: STARSOLO_ALIGN compresses
+STAR's, and ``write_triplet`` writes the pipeline's own as ``matrix.mtx.gz``,
+``barcodes.tsv.gz`` and ``features.tsv.gz``. A directory published before that holds the
+plain names, so a file looked up inside a directory goes through ``resolve``: the gzipped
+name, else the plain one. ``scipy.io.mmread`` and ``pandas.read_csv`` read either by the
+extension, so a path handed over directly needs nothing.
 """
 
+import gzip
 import logging
 import os
 
@@ -45,6 +53,54 @@ _INT32_MAX = np.iinfo(np.int32).max
 
 # What the columns of a 10x/STARsolo features.tsv hold, in order
 FEATURE_COLUMNS = ["gene_id", "gene_name", "feature_type"]
+
+# The names a triplet is written under (lib/StarsoloMatrix.groovy holds the same)
+MATRIX_FILE = "matrix.mtx.gz"
+BARCODES_FILE = "barcodes.tsv.gz"
+FEATURES_FILE = "features.tsv.gz"
+
+# gzip's own default: level 9 takes several times as long for a few percent
+_GZIP_LEVEL = 6
+
+
+def resolve(dirpath, name):
+    """
+    The file ``name`` in ``dirpath``, gzipped or plain, whichever exists (gzipped first):
+    the pipeline writes the gzipped name, results published before that hold the plain
+    one. ``name`` may be given in either form. Raises FileNotFoundError naming both.
+    """
+    zipped = name if name.endswith(".gz") else name + ".gz"
+    plain = zipped[:-3]
+    for candidate in (zipped, plain):
+        path = os.path.join(dirpath, candidate)
+        if os.path.exists(path):
+            return path
+    raise FileNotFoundError(f"Neither {zipped} nor {plain} found in {dirpath}")
+
+
+def open_text(path, mode="rt"):
+    """Open a text file for reading or writing, through gzip when its name ends in .gz."""
+    if str(path).endswith(".gz"):
+        return gzip.open(path, mode, compresslevel=_GZIP_LEVEL) if "w" in mode else gzip.open(path, mode)
+    return open(path, mode)
+
+
+def write_mtx(path, matrix):
+    """
+    Write a MatrixMarket file, gzipped when ``path`` ends in .gz. Written through a file
+    handle: given a name, scipy appends .mtx to one that does not end in it.
+    """
+    if str(path).endswith(".gz"):
+        with gzip.open(path, "wb", compresslevel=_GZIP_LEVEL) as fh:
+            sio.mmwrite(fh, matrix)
+    else:
+        sio.mmwrite(path, matrix)
+
+
+def write_table(path, frame):
+    """Write a headerless tab-separated table (a barcode or feature list), gzipped when ``path`` ends in .gz."""
+    with open_text(path, "wt") as fh:
+        frame.to_csv(fh, sep="\t", header=False, index=False)
 
 
 def downcast_counts(data):
@@ -205,13 +261,14 @@ def read_triplet_anndata(mtx, barcodes, features, sample_id=None, downcast=False
 
 
 def write_triplet(outdir, matrix, barcodes, features,
-                  mtx_name="matrix.mtx", barcodes_name="barcodes.tsv", features_name="features.tsv"):
+                  mtx_name=MATRIX_FILE, barcodes_name=BARCODES_FILE, features_name=FEATURES_FILE):
     """
     Write a genes x cells matrix back out as a triplet.
 
     Always written in the 10x orientation, whichever mapper the input came from, so
     a rewritten triplet reads back the same way for both. The file names default to
-    STARsolo's, which is what the workflow resolves a matrix directory into.
+    the gzipped 10x ones, which is what the workflow resolves a matrix directory into;
+    a name without .gz is written plain.
     """
     os.makedirs(outdir, exist_ok=True)
 
@@ -221,13 +278,8 @@ def write_triplet(outdir, matrix, barcodes, features,
             f"{len(barcodes)} barcodes"
         )
 
-    sio.mmwrite(os.path.join(outdir, mtx_name), matrix)
-
-    pd.Series(barcodes).to_csv(
-        os.path.join(outdir, barcodes_name), sep="\t", header=False, index=False
-    )
-    features.to_csv(
-        os.path.join(outdir, features_name), sep="\t", header=False, index=False
-    )
+    write_mtx(os.path.join(outdir, mtx_name), matrix)
+    write_table(os.path.join(outdir, barcodes_name), pd.Series(barcodes))
+    write_table(os.path.join(outdir, features_name), features)
 
     logger.info(f"Triplet written to {outdir}: {matrix.shape[0]} genes x {matrix.shape[1]} cells")

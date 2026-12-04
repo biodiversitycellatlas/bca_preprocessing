@@ -11,7 +11,8 @@ process MAPPING_STATS {
         params.dynamic_memory?.MAPPING_STATS,
         [dests, files instanceof List ? files : [files]].transpose()
             .findAll { dest, _f -> dest.toString().endsWith('/raw') }
-            .collect { _dest, f -> BcaResources.filesIn(f, star_raw_matrix.toString().tokenize() + ['barcodes.tsv', 'features.tsv']) }
+            .collect { _dest, f -> BcaResources.filesIn(f, StarsoloMatrix.candidates(
+                star_raw_matrix.toString().tokenize() + [StarsoloMatrix.BARCODES, StarsoloMatrix.FEATURES])) }
             .max { run -> BcaResources.totalBytes(run) } ?: [],
         1, 10)) }
 

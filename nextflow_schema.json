@@ -458,7 +458,7 @@
                 "perform_velocity": {
                     "description": "Also count for RNA velocity: STARsolo's Velocyto feature (spliced, unspliced, ambiguous) and alevin-fry's unspliced counts, with a velocity-ready .h5ad per mapper.",
                     "type": "boolean",
-                    "default": false
+                    "default": true
                 }
             }
         },
@@ -545,8 +545,15 @@
                 "mc2_target_metacell_size": {
                     "description": "Metacell2's target number of cells per metacell.",
                     "type": "integer",
-                    "default": 96,
+                    "default": 48,
                     "minimum": 2
+                },
+                "mc2_target_metacell_umis": {
+                    "description": "Metacell2's target number of UMIs per metacell. Metacell2 aims at both this and the target size, so on shallow cells the UMI target sets the metacell size.",
+                    "help_text": "Metacell2's own default is 160,000, which on cells with ~100 UMIs gives metacells of hundreds of cells. For unusually shallow or deep data, about target size x median UMIs per cell is a reasonable value.",
+                    "type": "integer",
+                    "default": 30000,
+                    "minimum": 1
                 },
                 "mc2_random_seed": {
                     "description": "Seed for Metacell2's random steps, fixed so that a rerun reproduces the assignment a selection was made on.",

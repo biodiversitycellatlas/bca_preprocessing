@@ -1,5 +1,5 @@
 process VELOCITY_H5AD {
-    publishDir path: { "${params.outdir}/anndata/${meta.id}/velocity" }, mode: 'copy', saveAs: { filename -> filename == 'versions.yml' ? null : filename }
+    publishDir path: { "${params.outdir}/anndata/${meta.id}" }, mode: 'copy', saveAs: { filename -> filename == 'versions.yml' ? null : filename }
     tag "${meta.id} | ${meta.mapping_method} | ${meta.datatype}"
 
     // Memory tracks the size of the matrices being read. Coefficients live in
@@ -30,7 +30,7 @@ process VELOCITY_H5AD {
     velocity_matrices_to_h5ad.py \\
         ${source_arg} ${matrix_dir} \\
         --sample-id ${meta.id} \\
-        --out ${meta.id}_${meta.datatype}_velocity.h5ad
+        --out ${meta.id}_velocity.h5ad
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

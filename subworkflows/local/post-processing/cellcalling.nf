@@ -34,7 +34,7 @@ include { SUBSET_STARSOLO_CELLS          } from '../../../modules/local/custom/m
         every matrix published for a sample describes the same cells.
 
         With a multi-gene STARsolo matrix (star_soloMultiMappers "EM" etc., see
-        lib/StarsoloMatrix.groovy) the cutoff filters raw/UniqueAndMult-<type>.mtx and the
+        lib/StarsoloMatrix.groovy) the cutoff filters raw/UniqueAndMult-<type>.mtx.gz and the
         curve is derived from that matrix, like alevin-fry's, since STAR's own curve counts
         unique-gene UMIs only. STAR's own cell call keeps its cells (it was made on unique
         counts), but its filtered/ directory holds the unique matrix only, so the raw
@@ -93,7 +93,7 @@ workflow cellcalling_workflow {
             }
             def ch_subset_input = matrix
                 .join(ch_own_call.multi)
-                .map { meta, raw_dir, filtered_dir -> [meta, raw_dir, file("${filtered_dir}/barcodes.tsv"), matrixName(mapper, meta)] }
+                .map { meta, raw_dir, filtered_dir -> [meta, raw_dir, StarsoloMatrix.resolve(filtered_dir, StarsoloMatrix.BARCODES), matrixName(mapper, meta)] }
 
             SUBSET_STARSOLO_CELLS(ch_subset_input)
             ch_filtered_mtx = SUBSET_STARSOLO_CELLS.out.filtered_matrix.mix(ch_own_call.unique)
@@ -106,7 +106,7 @@ workflow cellcalling_workflow {
         // describes the same cells. This runs under every cellfilter_method.
         def ch_velocyto_input = velocyto_raw
             .join(ch_filtered_mtx)
-            .map { meta, raw_dir, filtered_dir -> [meta, raw_dir, file("${filtered_dir}/barcodes.tsv")] }
+            .map { meta, raw_dir, filtered_dir -> [meta, raw_dir, StarsoloMatrix.resolve(filtered_dir, StarsoloMatrix.BARCODES)] }
 
         SUBSET_VELOCYTO_MATRICES(ch_velocyto_input)
         ch_versions = ch_versions.mix(SUBSET_VELOCYTO_MATRICES.out.versions)

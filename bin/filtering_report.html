@@ -2609,7 +2609,8 @@
             calledCellsRow(s),
             ["UMIs per cell", dv ? fmt(dv.medUmis, 0) : "–", "median"],
             ["Genes per cell", dv ? fmt(dv.medGenes, 0) : "–", "median"],
-            ["Metacells", fmt(s.n_metacells, 0), `target size ${p.target_metacell_size || "?"} cells`],
+            ["Metacells", fmt(s.n_metacells, 0), `target size ${p.target_metacell_size || "?"} cells` +
+                (p.target_metacell_umis ? `, ${fmt(p.target_metacell_umis, 0)} UMIs` : "")],
             ["Cells per metacell", s.n_metacells ? fmt(grouped / s.n_metacells, 0) : "–", "mean"],
             ["Outlier cells", fmt(groupCells(OUTLIERS), 0), "grouped with no metacell"],
             ["Ungrouped cells", fmt(groupCells(EXCLUDED), 0), "outside Metacell2's UMI range"],

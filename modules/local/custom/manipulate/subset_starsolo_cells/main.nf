@@ -2,7 +2,7 @@ process SUBSET_STARSOLO_CELLS {
     // Published as e.g. GeneFull_Ex50pAS/filtered_UniqueAndMult-EM, next to STAR's own filtered/ (unique counts)
     publishDir path: { "${params.outdir}/mapping_STARsolo/${meta.id}/${meta.id}_Solo.out/GeneFull_Ex50pAS" }, mode: 'copy',
                saveAs: { filename -> filename == 'versions.yml' ? null
-                                   : filename == 'filtered' ? "filtered_${matrix_name.replaceAll(/\.mtx$/, '')}"
+                                   : filename == 'filtered' ? "filtered_${StarsoloMatrix.stem(matrix_name)}"
                                    : filename }
     tag "${meta.id}"
 
@@ -14,7 +14,7 @@ process SUBSET_STARSOLO_CELLS {
     time   { BcaResources.attemptTime(task, '30m') }
     memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(
         params.dynamic_memory?.SUBSET_STARSOLO_CELLS,
-        [BcaResources.filesIn(raw_dir, [matrix_name, 'barcodes.tsv', 'features.tsv']), cell_barcodes],
+        [BcaResources.filesIn(raw_dir, StarsoloMatrix.candidates([matrix_name, StarsoloMatrix.BARCODES, StarsoloMatrix.FEATURES])), cell_barcodes],
         1, 10)) }
 
     conda "${moduleDir}/environment.yml"
@@ -23,7 +23,7 @@ process SUBSET_STARSOLO_CELLS {
         'community.wave.seqera.io/library/python_numpy_pandas_scipy:b12b357472dfbd06' }"
 
     input:
-    // raw_dir: STARsolo's GeneFull_Ex50pAS/raw. cell_barcodes: STAR's own call (filtered/barcodes.tsv).
+    // raw_dir: STARsolo's GeneFull_Ex50pAS/raw. cell_barcodes: STAR's own call (filtered/barcodes.tsv.gz).
     // matrix_name: the multi-gene matrix in raw_dir to subset (StarsoloMatrix.rawFileName)
     tuple val(meta), path(raw_dir), path(cell_barcodes), val(matrix_name)
 
@@ -34,9 +34,9 @@ process SUBSET_STARSOLO_CELLS {
 
     script:
     // e.g. <id>_UniqueAndMult-EM_statistics.json, published next to filtered_UniqueAndMult-EM/
-    def stats_json = "${meta.id}_${matrix_name.replaceAll(/\.mtx$/, '')}_statistics.json"
+    def stats_json = "${meta.id}_${StarsoloMatrix.stem(matrix_name)}_statistics.json"
     """
-    echo "Subsetting ${matrix_name} of ${meta.id} to STARsolo's \$(wc -l < ${cell_barcodes}) called cells"
+    echo "Subsetting ${matrix_name} of ${meta.id} to STARsolo's \$(zcat -f ${cell_barcodes} | wc -l) called cells"
 
     subset_matrices_to_cells.py \\
         --dir ${raw_dir} \\
@@ -44,15 +44,16 @@ process SUBSET_STARSOLO_CELLS {
         --matrices ${matrix_name} \\
         --outdir filtered/
 
-    # Every matrix directory the pipeline writes holds the analysed counts as matrix.mtx
-    mv filtered/${matrix_name} filtered/matrix.mtx
+    # Every matrix directory the pipeline writes holds the analysed counts as matrix.mtx.gz
+    # (subset_matrices_to_cells.py writes each matrix gzipped, whichever form it read)
+    mv filtered/${StarsoloMatrix.stem(matrix_name)}.mtx.gz filtered/matrix.mtx.gz
 
     # STAR's Summary.csv describes the unique-gene counts of these cells, so the dashboard
     # takes the median UMIs, median genes and genes detected of this matrix from here
     secondderiv_filter_matrices.py stats \\
         --dir filtered/ \\
-        --matrix matrix.mtx \\
-        --label ${matrix_name} \\
+        --matrix matrix.mtx.gz \\
+        --label ${StarsoloMatrix.plainName(matrix_name)} \\
         --stats ${stats_json}
 
     cat <<-END_VERSIONS > versions.yml

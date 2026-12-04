@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# description: Check that STARsolo's multi-gene matrix (UniqueAndMult-EM.mtx) is the one curve, cutoff and filter use
+# description: Check that STARsolo's multi-gene matrix (UniqueAndMult-EM.mtx.gz) is the one curve, cutoff and filter use
 #
 # With star_soloMultiMappers = "EM" (the default of every protocol but ScaleBio, which uses
 # "PropUnique" and so writes UniqueAndMult-PropUnique.mtx) STAR writes two raw matrices:
@@ -15,7 +15,9 @@
 #     unique counts (Summary.csv) for the EM matrix that is analysed.
 #
 # The fixture has a cell whose total clears the cutoff only with its EM counts, and a gene
-# that only ever receives EM fractions below one UMI.
+# that only ever receives EM fractions below one UMI. It is written plain, as STAR writes it
+# and as results published before the pipeline gzipped its matrices hold it; the gzip case
+# runs the same steps on a gzipped copy, as STARSOLO_ALIGN now publishes it.
 #
 # Needs numpy, pandas and scipy. The name case also needs nextflow, and is skipped without it.
 
@@ -45,7 +47,7 @@ Cases:
   umis            secondderiv_filter_matrices.py umis writes the descending totals
                   of the requested matrix, truncated to whole UMIs
   filter          the cutoff keeps the cells whose EM total reaches it, the
-                  filtered matrix holds the EM counts as matrix.mtx, and genes
+                  filtered matrix holds the EM counts as matrix.mtx.gz, and genes
                   count as detected from one UMI
   missing_matrix  asking for a multi-gene matrix that is not there fails
   fallback        secondderiv_cellcalling.py without --matrix reads the multi-gene
@@ -54,6 +56,7 @@ Cases:
                   SUBSET_STARSOLO_CELLS does, and that matrix's statistics
   dashboard       dashboard_mappingstats.py takes the median UMIs, median genes
                   and genes detected from those statistics, the rest from STAR
+  gzip            the same steps on a gzipped raw/ give the same outputs, all gzipped
   name           StarsoloMatrix picks the file from star_soloMultiMappers
                   (needs nextflow)
 EOF
@@ -97,13 +100,14 @@ trap cleanup EXIT
 assert() {
     local name="$1" detail="$2" code="$3" out
     if out="$("$PYTHON" - "$WORKDIR" 2>&1 <<PY
-import json, os, sys
+import gzip, json, os, sys
 import numpy as np, scipy.io as sio
 W = sys.argv[1]
 fx = json.load(open(os.path.join(W, "fixture.json")))
 U, E = np.array(fx["unique"]), np.array(fx["em"])           # genes x cells
 BC, CUT = fx["barcodes"], fx["cutoff"]
-def lines(p): return [l.strip() for l in open(p) if l.strip()]
+def opened(p): return gzip.open(p, "rt") if p.endswith(".gz") else open(p)
+def lines(p): return [l.strip() for l in opened(p) if l.strip()]
 def mtx(p): return sio.mmread(p).toarray()
 ok, msg = False, "no verdict"
 $code
@@ -193,17 +197,18 @@ if run_logged "$BCA_TEST_LOGDIR/starsolo_em_filter.log" \
     assert "filter.cells" "cell 5 kept on its EM total (10.5), dropped on its unique total (9)" '
 keep_em = [BC[i] for i in np.where(E.sum(axis=0) >= CUT)[0]]
 keep_un = [BC[i] for i in np.where(U.sum(axis=0) >= CUT)[0]]
-got_em = lines(os.path.join(W, "filtered_em", "barcodes.tsv"))
-got_un = lines(os.path.join(W, "filtered_unique", "barcodes.tsv"))
+got_em = lines(os.path.join(W, "filtered_em", "barcodes.tsv.gz"))
+got_un = lines(os.path.join(W, "filtered_unique", "barcodes.tsv.gz"))
 ok = got_em == keep_em and got_un == keep_un and "CELL05" in got_em and "CELL05" not in got_un
 msg = f"em kept {got_em}, unique kept {got_un}"
 '
-    assert "filter.matrix" "written as matrix.mtx, real-valued, holding the EM counts" '
-p = os.path.join(W, "filtered_em", "matrix.mtx")
+    assert "filter.matrix" "written gzipped as matrix.mtx.gz, real-valued, holding the EM counts" '
+p = os.path.join(W, "filtered_em", "matrix.mtx.gz")
 keep = np.where(E.sum(axis=0) >= CUT)[0]
-header = open(p).readline()
-ok = "real" in header and np.allclose(mtx(p), E[:, keep]) and not os.path.exists(os.path.join(W, "filtered_em", "UniqueAndMult-EM.mtx"))
-msg = f"header {header.strip()!r}"
+header = opened(p).readline()
+files = sorted(os.listdir(os.path.join(W, "filtered_em")))
+ok = "real" in header and np.allclose(mtx(p), E[:, keep]) and files == ["barcodes.tsv.gz", "features.tsv.gz", "matrix.mtx.gz"]
+msg = f"header {header.strip()!r}, files {files}"
 '
     assert "filter.genes_detected" "genes count from one UMI: G4 (fractions only) is never detected" '
 st = json.load(open(os.path.join(W, "em_stats.json")))
@@ -226,7 +231,7 @@ fi
 if "$PYTHON" "$FILTER_TOOL" filter -d "$WORKDIR/raw_unique" -m UniqueAndMult-EM.mtx -c 10 \
         -o "$WORKDIR/filtered_missing" -s "$WORKDIR/missing_stats.json" >"$BCA_TEST_LOGDIR/starsolo_em_missing.log" 2>&1; then
     record FAIL "missing_matrix" "a missing UniqueAndMult-EM.mtx did not fail"
-elif [[ -e "$WORKDIR/filtered_missing/matrix.mtx" ]]; then
+elif [[ -e "$WORKDIR/filtered_missing/matrix.mtx.gz" ]]; then
     record FAIL "missing_matrix" "failed, but still wrote a matrix"
 elif grep -q "star_soloMultiMappers" "$BCA_TEST_LOGDIR/starsolo_em_missing.log"; then
     record PASS "missing_matrix" "fails, naming star_soloMultiMappers, without writing output"
@@ -245,16 +250,17 @@ cp "$RAW/matrix.mtx" "$WORKDIR/raw_prop/"
 cp "$RAW/UniqueAndMult-EM.mtx" "$WORKDIR/raw_prop/UniqueAndMult-PropUnique.mtx"
 cp "$RAW/UniqueAndMult-EM.mtx" "$WORKDIR/raw_both/"
 cp "$RAW/UniqueAndMult-EM.mtx" "$WORKDIR/raw_both/UniqueAndMult-PropUnique.mtx"
-assert "fallback" "multi-gene matrix of either type, else matrix.mtx; two types need --matrix" '
+assert "fallback" "multi-gene matrix of either type, else matrix.mtx.gz; two types need --matrix" '
 sys.path.insert(0, "'"$PROJECT_ROOT"'/bin")
 from secondderiv_cellcalling import starsolo_matrix_name as pick
+# The gzipped name is returned for plain files too; reading resolves it to what is there
 got = [pick(os.path.join(W, d), None) for d in ("raw", "raw_prop", "raw_unique")]
 got.append(pick(os.path.join(W, "raw_both"), "matrix.mtx"))
 try:
     several = "picked " + pick(os.path.join(W, "raw_both"), None)
 except ValueError as e:
     several = "error" if "--matrix" in str(e) else str(e)
-want = ["UniqueAndMult-EM.mtx", "UniqueAndMult-PropUnique.mtx", "matrix.mtx", "matrix.mtx"]
+want = ["UniqueAndMult-EM.mtx.gz", "UniqueAndMult-PropUnique.mtx.gz", "matrix.mtx.gz", "matrix.mtx"]
 ok = got == want and several == "error"
 msg = f"picked {got}, want {want}; with two multi-gene matrices: {several}"
 '
@@ -265,17 +271,17 @@ msg = f"picked {got}, want {want}; with two multi-gene matrices: {several}"
 
 if run_logged "$BCA_TEST_LOGDIR/starsolo_em_subset.log" \
         "$PYTHON" "$SUBSET_TOOL" --dir "$RAW" --barcodes "$WORKDIR/star_cells.tsv" \
-            --matrices UniqueAndMult-EM.mtx --outdir "$WORKDIR/subset" \
-   && mv "$WORKDIR/subset/UniqueAndMult-EM.mtx" "$WORKDIR/subset/matrix.mtx" \
+            --matrices UniqueAndMult-EM.mtx.gz --outdir "$WORKDIR/subset" \
+   && mv "$WORKDIR/subset/UniqueAndMult-EM.mtx.gz" "$WORKDIR/subset/matrix.mtx.gz" \
    && run_logged "$BCA_TEST_LOGDIR/starsolo_em_subset_stats.log" \
-        "$PYTHON" "$FILTER_TOOL" stats -d "$WORKDIR/subset" -m matrix.mtx --label UniqueAndMult-EM.mtx \
+        "$PYTHON" "$FILTER_TOOL" stats -d "$WORKDIR/subset" -m matrix.mtx.gz --label UniqueAndMult-EM.mtx \
             -s "$WORKDIR/S1_UniqueAndMult-EM_statistics.json"; then
-    assert "subset" "STAR's cells, in its order, from the EM matrix only" '
+    assert "subset" "STAR's cells, in its order, from the EM matrix only, gzipped" '
 order = [BC.index(b) for b in ["CELL03", "CELL00", "CELL05"]]
-got = lines(os.path.join(W, "subset", "barcodes.tsv"))
-files = sorted(f for f in os.listdir(os.path.join(W, "subset")) if f.endswith(".mtx"))
-ok = got == ["CELL03", "CELL00", "CELL05"] and files == ["matrix.mtx"] \
-     and np.allclose(mtx(os.path.join(W, "subset", "matrix.mtx")), E[:, order])
+got = lines(os.path.join(W, "subset", "barcodes.tsv.gz"))
+files = sorted(os.listdir(os.path.join(W, "subset")))
+ok = got == ["CELL03", "CELL00", "CELL05"] and files == ["barcodes.tsv.gz", "features.tsv.gz", "matrix.mtx.gz"] \
+     and np.allclose(mtx(os.path.join(W, "subset", "matrix.mtx.gz")), E[:, order])
 msg = f"barcodes {got}, files {files}"
 '
     assert "subset.stats" "EM statistics of STAR's cells, labelled with the raw matrix, no cutoff" '
@@ -291,6 +297,41 @@ msg = f"stats {st}, want {want}"
 '
 else
     record FAIL "subset" "see starsolo_em_subset*.log"
+fi
+
+# --------------------------------------------------------------------------
+# Case: gzip (a raw/ as STARSOLO_ALIGN now publishes it)
+# --------------------------------------------------------------------------
+
+# The same steps on a gzipped copy of raw/, with the names the pipeline passes; their outputs
+# must equal the ones from the plain raw/ above
+RAW_GZ="$WORKDIR/raw_gz"
+mkdir -p "$RAW_GZ"
+for f in matrix.mtx UniqueAndMult-EM.mtx barcodes.tsv features.tsv; do gzip -c "$RAW/$f" >"$RAW_GZ/$f.gz"; done
+if run_logged "$BCA_TEST_LOGDIR/starsolo_em_gzip.log" \
+        "$PYTHON" "$FILTER_TOOL" umis -d "$RAW_GZ" -m UniqueAndMult-EM.mtx.gz -o "$WORKDIR/gz_curve.txt" \
+   && run_logged "$BCA_TEST_LOGDIR/starsolo_em_gzip_filter.log" \
+        "$PYTHON" "$FILTER_TOOL" filter -d "$RAW_GZ" -m UniqueAndMult-EM.mtx.gz -c 10 \
+            -o "$WORKDIR/gz_filtered" -s "$WORKDIR/gz_stats.json" \
+   && run_logged "$BCA_TEST_LOGDIR/starsolo_em_gzip_subset.log" \
+        "$PYTHON" "$SUBSET_TOOL" --dir "$RAW_GZ" --barcodes "$WORKDIR/subset/barcodes.tsv.gz" \
+            --matrices UniqueAndMult-EM.mtx.gz --outdir "$WORKDIR/gz_subset"; then
+    assert "gzip" "curve, filter and subset of a gzipped raw/ equal the plain one's, written gzipped" '
+sys.path.insert(0, "'"$PROJECT_ROOT"'/bin")
+from secondderiv_cellcalling import starsolo_matrix_name as pick
+def same(a, b):
+    return lines(a) == lines(b) if not a.endswith((".mtx", ".mtx.gz")) else np.allclose(mtx(a), mtx(b))
+pairs = [("em_curve.txt", "gz_curve.txt"), ("em_stats.json", "gz_stats.json")]
+pairs += [(f"filtered_em/{f}", f"gz_filtered/{f}") for f in ("matrix.mtx.gz", "barcodes.tsv.gz", "features.tsv.gz")]
+pairs += [("subset/matrix.mtx.gz", "gz_subset/UniqueAndMult-EM.mtx.gz"), ("subset/barcodes.tsv.gz", "gz_subset/barcodes.tsv.gz")]
+differ = [b for a, b in pairs if not same(os.path.join(W, a), os.path.join(W, b))]
+picked = pick(os.path.join(W, "raw_gz"), None)
+ok = not differ and picked == "UniqueAndMult-EM.mtx.gz" and sorted(os.listdir(os.path.join(W, "gz_subset"))) == \
+     ["UniqueAndMult-EM.mtx.gz", "barcodes.tsv.gz", "features.tsv.gz"]
+msg = f"differ: {differ}; picked {picked}"
+'
+else
+    record FAIL "gzip" "see starsolo_em_gzip*.log"
 fi
 
 # --------------------------------------------------------------------------
@@ -350,13 +391,13 @@ else
     cat >"$NF/main.nf" <<'NF'
 def proto = [p10: [star_soloMultiMappers: 'EM'], pU: [star_soloMultiMappers: 'Unique'], pSB: [star_soloMultiMappers: 'PropUnique']]
 def cases = [
-    [[star_soloMultiMappers: null,          protocol: 'pSB', cellfilter_method: 'second_derivative'],   'UniqueAndMult-PropUnique.mtx', true],
-    [[star_soloMultiMappers: null,          protocol: 'p10', cellfilter_method: 'second_derivative'],   'UniqueAndMult-EM.mtx', true],
-    [[star_soloMultiMappers: 'Unique',      protocol: 'p10', cellfilter_method: 'second_derivative'],   'matrix.mtx',           false],
-    [[star_soloMultiMappers: null,          protocol: 'pU',  cellfilter_method: 'second_derivative'],   'matrix.mtx',           false],
-    [[star_soloMultiMappers: 'Unique Uniform EM', protocol: 'pU', cellfilter_method: 'manual_cutoff'], 'UniqueAndMult-Uniform.mtx', true],
-    [[star_soloMultiMappers: 'EM',          protocol: 'pU',  cellfilter_method: 'star_solocellfilter'], 'UniqueAndMult-EM.mtx', false],
-    [[star_soloMultiMappers: null,          protocol: 'none', cellfilter_method: 'second_derivative'],  'matrix.mtx',           false],
+    [[star_soloMultiMappers: null,          protocol: 'pSB', cellfilter_method: 'second_derivative'],   'UniqueAndMult-PropUnique.mtx.gz', true],
+    [[star_soloMultiMappers: null,          protocol: 'p10', cellfilter_method: 'second_derivative'],   'UniqueAndMult-EM.mtx.gz', true],
+    [[star_soloMultiMappers: 'Unique',      protocol: 'p10', cellfilter_method: 'second_derivative'],   'matrix.mtx.gz',        false],
+    [[star_soloMultiMappers: null,          protocol: 'pU',  cellfilter_method: 'second_derivative'],   'matrix.mtx.gz',        false],
+    [[star_soloMultiMappers: 'Unique Uniform EM', protocol: 'pU', cellfilter_method: 'manual_cutoff'], 'UniqueAndMult-Uniform.mtx.gz', true],
+    [[star_soloMultiMappers: 'EM',          protocol: 'pU',  cellfilter_method: 'star_solocellfilter'], 'UniqueAndMult-EM.mtx.gz', false],
+    [[star_soloMultiMappers: null,          protocol: 'none', cellfilter_method: 'second_derivative'],  'matrix.mtx.gz',        false],
 ]
 cases.each { p, file, curve ->
     def params_map = p + [seqtech_parameters: proto]

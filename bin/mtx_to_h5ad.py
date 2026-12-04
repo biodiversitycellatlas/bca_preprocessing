@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Packs a count-matrix triplet into the published .h5ad, merging in whatever the
-detections upstream produced.
+Packs the cell-called count-matrix triplet into the published .h5ad, merging in
+whatever the detections upstream produced.
 
 This is the last step of the filtering chain, not the first: doublet detection,
 optional doublet filtering and ambient-RNA denoising all work on the triplet, and
-their results converge here so that one object per matrix carries all of them
-instead of a succession of partial h5ads.
+their results converge here so that one object per sample and mapper carries all of
+them instead of a succession of partial h5ads.
 
     X                                    counts from the triplet, doublet-filtered
                                          when params.perform_doublet_filtering ran
@@ -17,18 +17,24 @@ instead of a succession of partial h5ads.
         'scrublet_score' / 'scdblfinder_score'],
     uns['doublet_method']                --doublet_results; each tool's own call and
                                          score, and the consensus rule
+    uns['doublets_removed'],             --doublets_removed: the consensus doublets were
+    uns['n_doublets_removed']            taken out of the matrix upstream, so every cell
+                                         left reads 'singlet'; how many went
     layers['cellsweep']                  --cellsweep_h5ad, CellSweep's denoised counts
-    obs['is_empty' / 'celltype' /        --cellsweep_h5ad; the barcodes CellSweep called
-        'alpha_hat']                     empty are absent from it and read empty here
+    obs['is_empty' / 'celltype' /        --cellsweep_h5ad; a barcode CellSweep called
+        'alpha_hat']                     empty is absent from it and reads empty here
     var['ambient_hat']                   --cellsweep_h5ad
 
 Both annotation inputs are optional; without either, this is the plain triplet ->
-h5ad conversion it has always been.
+h5ad conversion.
 
-CellSweep reads the same triplet but returns only the barcodes it did not call empty,
-so its barcode axis is normally a subset of this object's. Its results are merged by
-name -- never by position, since a positional merge that silently slipped would
-produce an object of exactly the right shape carrying the wrong numbers.
+CellSweep runs on the unfiltered matrix, with this matrix's barcodes as its cells, and
+returns only those (the empty droplets it learnt the ambient profile from are left
+out), so its barcode axis is normally this object's. Without that cell call (alevin-
+fry's full matrix when cells are not re-called) its own knee decides, and a barcode it
+called empty reads empty here. Its results are merged by name -- never by position,
+since a positional merge that silently slipped would produce an object of exactly the
+right shape carrying the wrong numbers.
 """
 
 import argparse
@@ -159,6 +165,9 @@ def main():
     parser.add_argument("--doublet_method", type=str, default=None,
                         help="Consensus method name used in Combine_Results.R (e.g. AnySinglet). "
                              "Required with --doublet_results")
+    parser.add_argument("--doublets_removed", action="store_true",
+                        help="The matrix was doublet-filtered upstream (params.perform_doublet_filtering); "
+                             "recorded in uns with the number removed. Needs --doublet_results")
     parser.add_argument("--cellsweep_h5ad", type=str, default=None,
                         help="Optional CellSweep '_cs_full.h5ad'; its denoised counts and "
                              "ambient-RNA annotations are merged in")
@@ -172,6 +181,8 @@ def main():
 
     if args.doublet_results and not args.doublet_method:
         parser.error("--doublet_method is required when --doublet_results is given")
+    if args.doublets_removed and not args.doublet_results:
+        parser.error("--doublets_removed needs --doublet_results, to count what was removed")
 
     adata = mtx_io.read_triplet_anndata(
         args.mtx, args.barcodes, args.features, sample_id=args.sample_id
@@ -184,6 +195,13 @@ def main():
         barcodes = doublet_calls.doublet_barcodes(combined, args.doublet_method, source=args.doublet_results)
         adata = doublet_calls.annotate(adata, barcodes)
         adata = doublet_calls.annotate_callers(adata, combined, args.doublet_method)
+        if args.doublets_removed:
+            # The calls were made on this matrix before the doublets were taken out of it,
+            # so the consensus doublets absent from it are the ones removed
+            n_removed = len(set(barcodes) - set(adata.obs_names))
+            adata.uns["doublets_removed"] = True
+            adata.uns["n_doublets_removed"] = n_removed
+            logger.info(f"{n_removed} consensus doublets were removed from this matrix upstream")
 
     if args.cellsweep_h5ad:
         adata = merge_cellsweep(adata, args.cellsweep_h5ad)

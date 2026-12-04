@@ -21,7 +21,11 @@ The two triplets hold the *same* matrix in opposite orientations:
 
 The CellSweep object is deliberately awkward: its barcodes and genes are shuffled
 subsets, so a merge that trusts positions cannot pass. The barcodes it leaves out are
-the empty droplets, as CellSweep does.
+the empty droplets, as CellSweep does; its cells are exactly the cell call, which is
+how the pipeline now runs it.
+
+    starsolo_called/             the cell-called triplet (the barcodes not empty)
+    starsolo_called_nodoublets/  the same, with the consensus doublets removed
 
 Usage: make_annotation_fixture.py OUTDIR
 """
@@ -110,14 +114,20 @@ def kept_barcodes():
     return [bc for bc in barcodes() if bc not in doublet_barcodes()]
 
 
-def write_starsolo(outdir):
-    """STARsolo's genes x cells triplet."""
-    os.makedirs(outdir, exist_ok=True)
+def called_cells():
+    """The cell call: the barcodes CellSweep is told are cells, the rest empty droplets."""
+    return [c for c in range(N_CELLS) if not is_empty(c)]
 
-    sio.mmwrite(os.path.join(outdir, "matrix.mtx"), sp.csr_matrix(raw_matrix()))
+
+def write_starsolo(outdir, cells=None):
+    """STARsolo's genes x cells triplet, over ``cells`` (positions; every cell by default)."""
+    os.makedirs(outdir, exist_ok=True)
+    cells = list(range(N_CELLS)) if cells is None else list(cells)
+
+    sio.mmwrite(os.path.join(outdir, "matrix.mtx"), sp.csr_matrix(raw_matrix()[:, cells]))
 
     with open(os.path.join(outdir, "barcodes.tsv"), "w") as f:
-        f.write("\n".join(barcodes()) + "\n")
+        f.write("\n".join(barcode(c) for c in cells) + "\n")
 
     with open(os.path.join(outdir, "features.tsv"), "w") as f:
         for name in genes():
@@ -232,6 +242,10 @@ def main():
     os.makedirs(outdir, exist_ok=True)
 
     write_starsolo(os.path.join(outdir, "starsolo"))
+    # The cell-called matrix MTX_TO_H5AD now converts, with and without the doublets
+    write_starsolo(os.path.join(outdir, "starsolo_called"), called_cells())
+    write_starsolo(os.path.join(outdir, "starsolo_called_nodoublets"),
+                   [c for c in called_cells() if c not in DOUBLET_CELLS])
     write_alevin(os.path.join(outdir, "alevin"))
     write_combined_results(os.path.join(outdir, "combined_results.tsv"))
 

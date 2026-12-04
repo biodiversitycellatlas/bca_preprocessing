@@ -52,12 +52,12 @@ Cases:
   gene_table            mito by contig, rRNA by biotype, domains via transcript and
                         protein ids with versions stripped
   match_genes           gene id, gene name and alevin-fry's cut id all match
-  summary_qc            pooled mito %, doublet % and the lifted alpha_hat per metacell
+  summary_qc            pooled mito %, doublet % and the mean alpha_hat per metacell
   summary_cells         the per-cell arrays the cell level filters on, in obs order
   summary_tau           gene specificity over the real metacells
   summary_expression    the markers' metacell profiles, in CP10k
   summary_modes         doublet % is null, not 0, when calls are absent or removed
-  cells_h5ad            the per-cell annotations and CellSweep's layer land by barcode
+  cells_h5ad            the per-cell annotations and CellSweep's layer carried by barcode
   fingerprint           the fingerprint is stable and stored with the cells
   report_escape         every JSON block parses; no gene name can close the script
   report_template       a filled report is refused as the template, and the report is
@@ -303,7 +303,7 @@ OUT="$WORKDIR/mc"
 mkdir -p "$OUT"
 for sid in S1_starsolo S1_alevinfry; do
     step "run_metacells.$sid" "run_$sid" "$PYTHON" "$RUN_TOOL" \
-        --cells_h5ad "$FIX/cells.h5ad" --ambient_h5ad "$FIX/raw.h5ad" \
+        --cells_h5ad "$FIX/cells_cs.h5ad" \
         --gene_table "$WORKDIR/gene_table.tsv" --sample_id "$sid" --mapping_method fixture \
         --prefix "$OUT/$sid" --metacell_obs_col mc_truth --compression none
 done
@@ -331,13 +331,12 @@ assert "summary_qc.doublets" \
     "doublet % per group equals the planted calls" \
     "$SUMMARY"
 
-# alpha_hat comes from the shuffled raw object: a lift by position would give the
-# empty droplets' 0.99
+# alpha_hat comes with the cell-called object, as MTX_TO_H5AD writes it
 assert "summary_qc.ambient" \
     "((lambda s: (all(close(mc(s, g)['alpha_hat_mean'], F.ALPHA[g], 1e-9) for g in F.PROFILES)
                   and s['sample']['ambient_available'],
                   {g: mc(s, g)['alpha_hat_mean'] for g in F.PROFILES}))(load(A[0])))" \
-    "alpha_hat lifted by barcode from the raw object" \
+    "alpha_hat carried from the cell-called object" \
     "$SUMMARY"
 
 assert "summary_qc.groups" \
@@ -815,7 +814,7 @@ assert "apply_keep" \
         and np.array_equal(dense(m[0]), F.counts()[np.ix_(keep, gi)].T),
         f'{len(m[1])} cells x {m[0].shape[0]} genes'))(
             [j for j, g in enumerate(F.GENE_IDS) if g not in $DROPPED_EXPR]))(
-        __import__('mtx_io').read_triplet(A[0] + '/matrix.mtx', A[0] + '/barcodes.tsv', A[0] + '/features.tsv'), $KEPT_EXPR))" \
+        __import__('mtx_io').read_triplet(A[0] + '/matrix.mtx.gz', A[0] + '/barcodes.tsv.gz', A[0] + '/features.tsv.gz'), $KEPT_EXPR))" \
     "the kept metacells' cells in order, less the excluded cells, every count unchanged" \
     "$FINAL"
 
@@ -869,7 +868,7 @@ for guard in stale:S1_starsolo unknown:S1_starsolo cell:S1_starsolo schema:S1_st
     if [[ "$rc" -ne 2 ]]; then
         record FAIL "apply_guards.$kind.$sid" "exit $rc, expected 2"
         GUARDS_OK=0
-    elif [[ -e "$WORKDIR/guard_${kind}_${sid}/matrix.mtx" ]]; then
+    elif [[ -e "$WORKDIR/guard_${kind}_${sid}/matrix.mtx.gz" ]]; then
         record FAIL "apply_guards.$kind.$sid" "wrote a matrix despite refusing"
         GUARDS_OK=0
     fi
@@ -894,9 +893,12 @@ else
         fi
     done
     if [[ "$SMOKE_OK" -eq 1 ]]; then
-        # Metacells of a planted type should not straddle types: each holds one type's cells
+        # Metacells of a planted type should not straddle types: each holds one type's cells.
+        # The UMI target is the script's default, which the summary must record.
         assert "mc2_smoke" \
             "((lambda a, b, c: (a['sample']['status'] == 'ok' and a['sample']['n_metacells'] >= F.SMOKE_TYPES
+                                and a['sample']['params'].get('target_metacell_umis') == 30000
+                                and a['sample']['params'].get('gene_selection_relaxed') in (True, False)
                                 and a['sample']['fingerprint'] == b['sample']['fingerprint']
                                 and all(len(set(g)) == 1 for m, g in
                                         pd.Series(c.obs['truth'].astype(str).to_numpy()).groupby(c.obs['metacell'].astype(str).to_numpy())
@@ -904,7 +906,7 @@ else
                                 and all(x['x'] is not None for x in a['metacells'] if not x['pseudo']),
                                 f\"{a['sample']['n_metacells']} pure metacells with a UMAP, same fingerprint twice\"))(
                 load(A[0]), load(A[1]), read_h5ad(A[2])))" \
-            "Metacell2 recovers the planted types, the UMAP is computed, the same seed gives the same assignment" \
+            "Metacell2 recovers the planted types, the UMAP is computed, the same seed gives the same assignment, the UMI target is recorded" \
             "$WORKDIR/mc2_a_mc_summary.json" "$WORKDIR/mc2_b_mc_summary.json" "$WORKDIR/mc2_a_mc2_cells.h5ad"
     fi
 
