@@ -104,7 +104,23 @@ bin/resource_efficiency.py --results /path/to/outdir --dynamic
 That writes a `resources_dynamic_*.config` you can pass with `-c`, or copy into
 `nextflow.config`. It holds the `dynamic_time` and `dynamic_memory`.
 
-`dynamic_cpus` steps a CPU count up above an input size. It has three entries:
+`MERGE_FASTQS` is scaled on its plain (uncompressed) FASTQs only: gzipped inputs are
+appended as they are, and only plain ones are compressed with pigz. `--dynamic` anchors
+on all the bytes a task reads, so for a sample with gzipped and plain inputs it would
+overstate the input. Tune that entry by hand.
+
+The steps that read count matrices are scaled on the matrices' plain size. The matrices
+and their barcode and feature lists are gzipped, and a gzipped one counts as 3.9 times its
+size (a list as 5.4 times; `sizeWeight` in [`lib/BcaResources.groovy`](../lib/BcaResources.groovy)).
+`--dynamic` anchors on the bytes a task reads (`rchar`), which for these steps are the gzipped
+bytes. Multiply the `ref_gb` it writes by 3.9 before using it for `FILTER_MATRICES`,
+`SECONDDERIV_CELLCALLING`, `SUBSET_STARSOLO_CELLS`, `SUBSET_VELOCYTO_MATRICES`,
+`MAPPING_STATS`, `MTX_TO_10X`, `DOUBLET_FILTER`, `CELLSWEEP`, `SCRUBLET` and `SCDBLFINDER`.
+Two exceptions: runs made before the pipeline gzipped its matrices, whose STARsolo matrices
+were plain (the doublet callers' were gzipped then too), and alevin-fry's matrices, which
+are not gzipped.
+
+`dynamic_cpus` steps a CPU count up above an input size. It has four entries:
 
 - `STARSOLO_ALIGN: [ above_gb: 1.5, cpus: 16 ]` gives 16 cores to FASTQs above 1.5 GiB,
   and 8 below. On `genoa64`, 3.1 GiB of ScaleBio reads took 38 min at 8 threads, 26 at
@@ -135,6 +151,10 @@ That writes a `resources_dynamic_*.config` you can pass with `-c`, or copy into
   on the others, so a small FASTA leaves extra cores idle. To refine the threshold,
   compare kraken2's `... processed in Xs` line in a task's `.command.log` with the
   task's run time: what remains is the database load.
+- `MERGE_FASTQS: [ above_gb: 0.5, cpus: 8 ]` gives 8 pigz threads to a sample with
+  more than 0.5 GB of plain FASTQ (an SRA dump, say), and 1 otherwise. Gzipped inputs
+  are only appended, which needs no threads. On one thread, compressing ~19 MB/s ran
+  out of 1 h on a single plain cDNA FASTQ.
 
 
 ## Tips

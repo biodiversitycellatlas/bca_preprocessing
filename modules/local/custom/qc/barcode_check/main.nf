@@ -13,9 +13,8 @@ process BARCODE_CHECK {
         'community.wave.seqera.io/library/htslib_samtools_seqspec_star_pruned:583718e0c3d7bddd' }"
 
     input:
-    tuple val(meta), path(fastq_BC_UMI)
+    tuple val(meta), path(fastq_BC_UMI), val(solo_type_string)  // solo_type_string: the --soloType ... options STARsolo gets for the sample's protocol
     path(bc_whitelist, stageAs: 'whitelist_?/*')  // in barcode-segment order; empty without a whitelist
-    val solo_type_string                          // the --soloType ... options STARsolo gets for this protocol
     path(seqspec_layout, stageAs: 'seqspec_layout/*') // SEQSPEC_LAYOUT's layout for protocol 'seqspec', empty otherwise
     val min_barcode_match                         // % of reads on the whitelist below which the sample fails
     val check_reads                               // number of reads checked, from the start of the file
@@ -27,7 +26,7 @@ process BARCODE_CHECK {
     script:
     def whitelists = (bc_whitelist instanceof List ? bc_whitelist : [bc_whitelist]).findAll { wl -> wl }
     // Protocol 'seqspec': the layout derived from the seqspec file, unless star_soloTypestring is set
-    def use_seqspec_layout = seqspec_layout && !solo_type_string
+    def use_seqspec_layout = meta.protocol == 'seqspec' && seqspec_layout && !solo_type_string
     """
     echo -e "\\n\\n==============  BARCODE CHECK  ================"
     echo "Sample: ${meta.id}"

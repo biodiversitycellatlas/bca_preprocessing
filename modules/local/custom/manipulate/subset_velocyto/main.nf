@@ -3,13 +3,13 @@ process SUBSET_VELOCYTO_MATRICES {
     tag "${meta.id}"
 
     // Memory tracks the size of the three matrices being read. Coefficients live in
-    // params.dynamic_memory; without an entry the request is process_single_mem2's 10 GB.
+    // params.dynamic_memory; without an entry the request is 10 GB.
     // Deliberately no resource label, since a withLabel setting would take precedence over
-    // these: cpus and time are process_single_mem2's.
+    // these cpus, time and memory.
     cpus   1
-    time   { 30.m * task.attempt }
-    memory { BcaResources.scaledMemory(
-        params.dynamic_memory?.SUBSET_VELOCYTO_MATRICES, [velocyto_raw_dir], task.attempt, 10) }
+    time   { BcaResources.attemptTime(task, '30m') }
+    memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(
+        params.dynamic_memory?.SUBSET_VELOCYTO_MATRICES, [velocyto_raw_dir], 1, 10)) }
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
@@ -25,7 +25,7 @@ process SUBSET_VELOCYTO_MATRICES {
 
     script:
     """
-    echo "Subsetting the Velocyto matrices of ${meta.id} to \$(wc -l < ${filtered_barcodes}) called cells"
+    echo "Subsetting the Velocyto matrices of ${meta.id} to \$(zcat -f ${filtered_barcodes} | wc -l) called cells"
 
     subset_matrices_to_cells.py \\
         --dir ${velocyto_raw_dir} \\

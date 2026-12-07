@@ -71,8 +71,8 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 # ---------------------------------------------------------------------------
 
 # Tiers in conf/base.config that carry cpus/memory/time. Labels outside this set
-# (error_ignore, error_optional, error_retry, process_gpu) change error handling
-# or accelerators, not resource size, so they are recorded but never retuned.
+# (error_optional, error_retry) change error handling, not resource size, so they
+# are recorded but never retuned.
 #
 # This set is DISCOVERED from conf/base.config by ``adopt_resource_labels()``, not
 # maintained by hand: the hardcoded list below is only the fallback for when
@@ -85,7 +85,8 @@ FALLBACK_RESOURCE_LABELS: List[str] = [
     "process_low",
     "process_medium",
     "process_high",
-    "process_high_memory",
+    "process_single2",
+    "process_single_long2",
 ]
 
 RESOURCE_LABELS: List[str] = list(FALLBACK_RESOURCE_LABELS)
@@ -520,7 +521,7 @@ class ProcessLabels:
 
     @property
     def modifiers(self) -> List[str]:
-        """Labels that are not resource tiers (error_*, process_gpu)."""
+        """Labels that are not resource tiers (error_*)."""
         return [label for label in self.labels if label not in RESOURCE_LABELS]
 
     @property
@@ -725,8 +726,8 @@ def adopt_resource_labels(tiers: Dict[str, TierSpec]) -> List[str]:
     """Rebind :data:`RESOURCE_LABELS` and :data:`KNOWN_LABELS` from parsed *tiers*.
 
     A tier is resource-bearing exactly when it declares at least one of
-    cpus/memory/time; the behaviour-only labels (``error_ignore``,
-    ``error_optional``, ``error_retry``, ``process_gpu``) declare none of the three
+    cpus/memory/time; the behaviour-only labels (``error_optional``,
+    ``error_retry``) declare none of the three
     and are therefore excluded, which is the same distinction the hand-maintained
     list used to encode -- only now it cannot fall out of date.
 

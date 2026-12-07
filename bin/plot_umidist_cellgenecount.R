@@ -26,12 +26,24 @@ if (!require('RColorBrewer')) install.packages('RColorBrewer'); library('RColorB
 # Get command line arguments
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 1) {
-  stop("Usage: Rscript plot_umidist_cellgenecount.R <data_directory> [raw_matrix_name]")
+  stop("Usage: Rscript plot_umidist_cellgenecount.R <data_directory> [raw_matrix_names]")
 }
 data_dir <- args[1]
-# The analysed matrix in each raw/ directory: matrix.mtx (unique-gene counts) or a
-# multi-gene UniqueAndMult-<type>.mtx, which holds fractional counts
-raw_matrix <- if (length(args) >= 2) args[2] else "matrix.mtx"
+# The analysed matrix in each raw/ directory: matrix.mtx.gz (unique-gene counts) or a
+# multi-gene UniqueAndMult-<type>.mtx.gz, which holds fractional counts. A run of several
+# protocols gives one name per protocol, space-separated: each raw/ is read with the first
+# of them it holds (the multi-gene ones come first, as matrix.mtx.gz is written next to them).
+# Each name is also tried without .gz, for results published before the pipeline gzipped
+# its matrices.
+raw_matrices <- if (length(args) >= 2) strsplit(trimws(args[2]), "[[:space:]]+")[[1]] else "matrix.mtx.gz"
+raw_matrices <- unique(as.vector(rbind(raw_matrices, sub("\\.gz$", "", raw_matrices))))
+raw_matrix_in <- function(directory) {
+  present <- raw_matrices[file.exists(file.path(directory, raw_matrices))]
+  if (length(present) == 0) {
+    stop(sprintf("None of %s found in %s", paste(raw_matrices, collapse = ", "), directory))
+  }
+  present[1]
+}
 
 # Define a base font size and set a global theme
 base_font <- 14
@@ -66,11 +78,22 @@ for (sample_id in sample_ids) {
 # =============================================================================
 # Function to read STARsolo data
 # =============================================================================
+# A barcode or feature list in a raw/ directory: name.tsv.gz, or name.tsv in results published
+# before gzipping. Read with base R, whose file() opens gzip and plain alike; data.table's fread
+# needs R.utils for .gz.
+read_list <- function(directory, name) {
+  path <- file.path(directory, paste0(name, ".tsv.gz"))
+  if (!file.exists(path)) path <- file.path(directory, paste0(name, ".tsv"))
+  data.table::as.data.table(utils::read.delim(path, header = FALSE, quote = "", comment.char = "",
+                                              colClasses = "character", na.strings = character(0)))
+}
+
 read_star_data <- function(directory, dataset_name) {
-  # Read matrix, features, and barcodes
-  mat <- Matrix::readMM(file.path(directory, raw_matrix))
-  features <- data.table::fread(file.path(directory, "features.tsv"), header = FALSE)
-  barcodes_dt <- data.table::fread(file.path(directory, "barcodes.tsv"), header = FALSE)
+  # Read matrix, features, and barcodes. readMM opens the matrix through file(), which reads
+  # gzip as well
+  mat <- Matrix::readMM(file.path(directory, raw_matrix_in(directory)))
+  features <- read_list(directory, "features")
+  barcodes_dt <- read_list(directory, "barcodes")
 
   # Assign row and column names to the matrix
   rownames(mat) <- features$V1

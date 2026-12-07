@@ -4,11 +4,11 @@ process STARSOLO_INDEX {
     // Memory and time track the size of the reference being indexed. CPUs step up from 2
     // above a reference size in params.dynamic_cpus: a small genome indexes on about one core.
     cpus   { BcaResources.tieredCpus(
-        params.dynamic_cpus?.STARSOLO_INDEX, [ref_fasta, ref_gtf], task.attempt, 2) }
-    time   { BcaResources.scaledTime(
-        params.dynamic_time?.STARSOLO_INDEX, [ref_fasta, ref_gtf], task.attempt, 2) }
-    memory { BcaResources.scaledMemory(
-        params.dynamic_memory?.STARSOLO_INDEX, [ref_fasta, ref_gtf], task.attempt, 10) }
+        params.dynamic_cpus?.STARSOLO_INDEX, [ref_fasta, ref_gtf], 1, 2) }
+    time   { BcaResources.attemptTime(task, BcaResources.scaledTime(
+        params.dynamic_time?.STARSOLO_INDEX, [ref_fasta, ref_gtf], 1, 2)) }
+    memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(
+        params.dynamic_memory?.STARSOLO_INDEX, [ref_fasta, ref_gtf], 1, 10)) }
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
@@ -22,16 +22,13 @@ process STARSOLO_INDEX {
     path ref_gtf
     path ref_fasta
     val index_suffix
+    tuple val(star_genomeSAindexNbases), val(star_genomeSAsparseD)  // resolved for the run's protocols (Protocols.starIndexSettings)
 
     output:
     path("GenomeDir"),  emit: index
     path "versions.yml", emit: versions
 
     script:
-    // Retrieve settings from custom parameters if set, otherwise from conf/seqtech_parameters.config
-    def star_genomeSAindexNbases = params.star_genomeSAindexNbases ?: params.seqtech_parameters[params.protocol].star_genomeSAindexNbases
-    def star_genomeSAsparseD = params.star_genomeSAsparseD ?: params.seqtech_parameters[params.protocol].star_genomeSAsparseD
-
     // Derive it from task.memory * 0.85, and allow for a user override via params.star_limitGenomeGenerateRAM.
     def genomegen_ram = params.star_limitGenomeGenerateRAM
         ?: ((task.memory ? task.memory.toBytes() : 32000000000L) * 0.85) as long

@@ -28,8 +28,8 @@ Within each custom configuration file the following variables can be defined:
 |------------------------|-------------------|-------------|
 | `input`                | __Required__      | Path to the samplesheet, see [Samplesheet](SAMPLESHEET.md). |
 | `outdir`               | __Required__      | Path to the results/output directory; created if missing. |
-| `bc_whitelist`         | __Required__      | Path or link to the barcode whitelist file(s), multiple ones separated by whitespace. If links are given, they are automatically downloaded (and unzipped if applicable) for any protocol. Not used by `"marsseq_v1"`/`"marsseq_v2"`, which run without a whitelist.|
-| `protocol`              | __Required__     | Specifies the sequencing technology used (must be one of the following: `"oak_v1"`, `"10xv1"`, `"10xv2"`, `"10xv3"`, `"10xv4"`, `"parse_biosciences_WT_mini"` or `"parse_biosciences_WT"`,     `"bd_rhapsody_v1"`, `"bd_rhapsody_enhancedbeads"`, `"sciRNAseq3"`, `"marsseq_v1"`, `"marsseq_v2"`, `"scalebio_quantum_rna"`, `"scalebio_rna_v1_1"` or `"seqspec"`). |
+| `bc_whitelist`         | __Required__      | Path or link to the barcode whitelist file(s), multiple ones separated by whitespace. If links are given, they are automatically downloaded (and unzipped if applicable) for any protocol. Not used by `"marsseq_v1"`/`"marsseq_v2"`, which run without a whitelist. In a configuration or params file it can also be a map from protocol to whitelist(s), e.g. `['10xv3': "a.txt", 'splitseq_v1': "bc1.txt bc2.txt bc3.txt"]`; a samplesheet with several protocols needs the map. See [Several protocols in one run](SAMPLESHEET.md#several-protocols-in-one-run). |
+| `protocol`              | __Required__     | Required unless the samplesheet has a `protocol` column, which gives each sample its own (see [Several protocols in one run](SAMPLESHEET.md#several-protocols-in-one-run)). Specifies the sequencing technology used (must be one of the following: `"oak_v1"`, `"10xv2"`, `"10xv3"`, `"10xv4"`, `"parse_biosciences_WT_mini"` or `"parse_biosciences_WT"`, `"splitseq_v1"`, `"bd_rhapsody_v1"`, `"bd_rhapsody_enhancedbeads"`, `"sciRNAseq3"`, `"marsseq_v1"`, `"marsseq_v2"`, `"scalebio_quantum_rna"`, `"scalebio_rna_v1_1"` or `"seqspec"`). |
 | `ref_fasta`            | __Required__      | Path to the genome FASTA file used for mapping reads. |
 | `ref_gtf`              | __Required__      | Path to the GTF/GFF file formatted for STARsolo. |
 | `ref_fasta_addfeature` | Optional          | Extra sequences appended to `ref_fasta` for mapping, e.g. a consensus rDNA unit missing from the assembly. Every read on them counts as rRNA. Records that copy sequence already in `ref_fasta` are dropped. See [Added rRNA reference](#added-rrna-reference). |
@@ -39,11 +39,16 @@ Within each custom configuration file the following variables can be defined:
 | `previous_outdir`      | Optional          | Only used with `run_method = "post_mapping"`: the results directory the published mapping results are read back from. Defaults to `outdir`, i.e. re-running in place. |
 | `mapping_software`     | Optional          | Software used to map reads (must be one of the following: `"starsolo"`, `"alevin"`, `"both"/"alevin_starsolo"` or `"alevin_subsampled_starsolo"`). Default set to `"starsolo"`. |
 | `cellfilter_method`    | Optional          | How cells are called: `"star_solocellfilter"` (each mapper's own cell filter: STARsolo's `--soloCellFilter`, alevin-fry's knee), `"second_derivative"` or `"manual_cutoff"`. Default set to `"second_derivative"`. The latter two apply to both mappers: they filter the count matrix on a UMI cutoff and recompute every cell-dependent statistic in the report on the retained cells, differing only in where that cutoff comes from. See [Cell calling](#cell-calling). |
-| `perform_demultiplexing` | Optional        | Boolean flag to enable or disable demultiplexing of the FASTQ files, where applicable. Default is `true`. |
+| `perform_demultiplexing` | Optional        | Boolean flag to enable or disable demultiplexing of the FASTQ files, where applicable. Default is `true`. sci-RNA-seq3 cannot run without it: `false` stops the run. |
 | `perform_trimming`     | Optional          | Boolean flag to enable or disable trimming of adapters and low-quality bases with fastp, where applicable (sci-RNA-seq3 and seqspec). Unset, the protocol's default applies: on for sci-RNA-seq3, off for seqspec. |
 | `oak_demux_max_mismatches` | Optional      | (OAK only) Mismatches allowed between an index read and the aliquot's i5/i7 barcode. Default is `1` (set in `conf/seqtech_parameters.config`). |
+| `marsseq_read1_design` | Optional        | (MARS-seq only) Layout of read 1 for `MARSSEQ_BUILD_READS`, e.g. `"5I4BM"`. A last segment without a length takes the rest of the read. Default is the protocol's, `"5I4BM"` (set in `conf/seqtech_parameters.config`). See [MARS-seq](PROTOCOLS_AND_WHITELISTS.md#mars-seq). |
+| `marsseq_read2_design` | Optional        | (MARS-seq only) Layout of read 2, e.g. `"7W8R"`; bases after the last segment are ignored. Default is the protocol's: `"6W4R"` (`marsseq_v1`), `"7W8R"` (`marsseq_v2`). |
+| `marsseq_min_cdna_length` | Optional     | (MARS-seq only) Shortest mapping region kept when the read 1 design ends open-ended; shorter pairs are dropped. Default is `25`. |
 | `bc_whitelist_parse_splitwells` | Required (Parse) | (Parse Biosciences only) split-pipe's round-1 CSV (`bci,sequence,uid,well,stype`), e.g. `bc_data_n26_R1_v3_4.csv`. It tells which well each round-1 barcode belongs to, for the built-in demultiplexing and for `parse_collapse_bc1`. Not needed when both are off. |
 | `parse_collapse_bc1`   | Optional          | (Parse Biosciences only) Rewrite each read's round-1 barcode to its well's oligo-dT barcode before mapping, so the oligo-dT, random-hexamer and targeted reads of a cell are counted as one cell. Without it, every cell is split over two or more barcodes. Default is `true`. See [Parse Biosciences](PROTOCOLS_AND_WHITELISTS.md#parse-biosciences). |
+| `splitseq_wells`       | Optional          | (SPLiT-seq only) A round-1 well CSV (`bci,sequence,uid,well,stype`) for the RT-well demultiplexing and `splitseq_collapse_bc1`. Unset, it is derived from the 96 barcodes of `bc_whitelist`: barcodes *i* (oligo-dT) and *i*+48 (random hexamer) share well *i*, `A1`-`D12`. See [SPLiT-seq](PROTOCOLS_AND_WHITELISTS.md#split-seq). |
+| `splitseq_collapse_bc1` | Optional         | (SPLiT-seq only) Rewrite each read's round-1 barcode to its well's oligo-dT barcode before mapping, so the oligo-dT and random-hexamer reads of a cell are counted as one cell. Default is `true`. |
 | `scalebio_max_mismatches` | Optional       | (ScaleBio only) Substitutions corrected per barcode (0-2). Default is `1` (set in `conf/seqtech_parameters.config`). See [ScaleBio](PROTOCOLS_AND_WHITELISTS.md#scalebio). |
 | `scalebio_i5_revcomp`  | Optional          | (ScaleBio only) Whether I2 holds the PCR (i5) index reverse-complemented: `"auto"` (decided per lane from its first 200,000 reads), `"true"` or `"false"`. Default is `"auto"`. |
 | `scalebio_write_unassigned` | Optional     | (ScaleBio only) Also write the reads with valid barcodes whose RT/PCR wells belong to no sample, to `demultiplex/scalebio/<library>/`. Default is `false`. |
@@ -55,8 +60,9 @@ Within each custom configuration file the following variables can be defined:
 | `seqspec_file`         | Optional          | Path to the seqspec file, for `protocol = "seqspec"`. The barcode and UMI positions of STARsolo and alevin-fry are derived from it, and its barcode onlists are the whitelists when `bc_whitelist` is unset. See [seqspec](PROTOCOLS_AND_WHITELISTS.md#seqspec). |
 | `subsample_nreads`     | Optional          | The size (number of reads) of the subset used to map to STARsolo, in case the parameter `mapping_software = alevin_subsampled_starsolo`. Default set to `100000000` reads. |
 | `alevin_usa_counts`    | Optional          | Which of alevin-fry's USA blocks are summed into each gene's count before ambient-RNA removal and doublet detection: `"SUA"` (spliced + unspliced + ambiguous), `"SA"`, `"S"`, `"UA"` or `"U"`. Default set to `"SUA"`. See [USA counts](#usa-counts). |
+| `salmon_index_k`       | Optional          | k-mer length of the salmon index alevin-fry maps against, odd, 15 to 31. Unset uses the protocol's value: 23 for ScaleBio, else 31. See [alevin-fry settings](#alevin-fry-variables). |
 | `alevin_resolution`    | Optional          | alevin-fry's UMI resolution: `"cr-like"` discards UMIs that stay ambiguous between genes, as Cell Ranger and STARsolo with `star_soloMultiMappers = "Unique"` do; `"cr-like-em"` splits them between the genes by expectation-maximisation, giving fractional counts, the counterpart of STARsolo's default `"EM"`. Default set to `"cr-like-em"`. See [alevin-fry settings](#alevin-fry-variables). |
-| `perform_velocity`     | Optional          | Boolean flag to additionally produce intronic counts for RNA velocity: STARsolo's `Velocyto` feature (spliced/unspliced/ambiguous) and alevin-fry's unspliced block, plus a velocity-ready `.h5ad` per mapper. Default is `false`. See [RNA velocity](#rna-velocity). |
+| `perform_velocity`     | Optional          | Boolean flag to additionally produce intronic counts for RNA velocity: STARsolo's `Velocyto` feature (spliced/unspliced/ambiguous) and alevin-fry's unspliced block, plus a velocity-ready `.h5ad` per mapper. Default is `true`. See [RNA velocity](#rna-velocity). |
 | `validate_params`      | Optional          | Check every parameter and the samplesheet against `nextflow_schema.json` and `assets/schema_input.json` before anything runs: types, allowed values, and that given input files and directories exist. Default is `true`; set `false` to skip it. |
 
 
@@ -125,11 +131,11 @@ in the assembly under another name is not detected. Check new sequence against t
 | `star_soloTypestring` | Optional          | String of defining soloType and barcode structure. See [protocol-specific defaults](../conf/seqtech_parameters.config) set in the seqtech_paramaters.config file. With `protocol = "seqspec"`, derived from the seqspec file when unset. |
 | `star_soloCBmatchWLtype` | Optional       | Type of matching the cell barcodes to the barcode whiteList. See [protocol-specific defaults](../conf/seqtech_parameters.config) set in the seqtech_paramaters.config file. A split-barcode seqspec layout (`CB_UMI_Complex`) uses `1MM` when unset. |
 | `star_soloUMIfiltering` | Optional        | Type of UMI filtering. See [protocol-specific defaults](../conf/seqtech_parameters.config) set in the seqtech_paramaters.config file. |
-| `star_soloMultiMappers` | Optional        | Counting method for reads mapping to multiple genes, and so which STARsolo matrix the pipeline analyses: `"Unique"` drops them (`raw/matrix.mtx`); `"EM"`, `"Uniform"`, `"PropUnique"` or `"Rescue"` adds them to the unique counts (`raw/UniqueAndMult-<type>.mtx`, fractional counts). With several types listed, the first one other than `Unique` is analysed. The protocols default to `"EM"`, except ScaleBio, which defaults to `"PropUnique"` as ScaleBio's own pipeline does (see [protocol-specific defaults](../conf/seqtech_parameters.config)). See [STARsolo multi-gene reads](#starsolo-multi-gene-reads). |
+| `star_soloMultiMappers` | Optional        | Counting method for reads mapping to multiple genes, and so which STARsolo matrix the pipeline analyses: `"Unique"` drops them (`raw/matrix.mtx.gz`); `"EM"`, `"Uniform"`, `"PropUnique"` or `"Rescue"` adds them to the unique counts (`raw/UniqueAndMult-<type>.mtx.gz`, fractional counts). With several types listed, the first one other than `Unique` is analysed. The protocols default to `"EM"`, except ScaleBio, which defaults to `"PropUnique"` as ScaleBio's own pipeline does (see [protocol-specific defaults](../conf/seqtech_parameters.config)). See [STARsolo multi-gene reads](#starsolo-multi-gene-reads). |
 | `star_soloUMIdedup` | Optional         | Type of UMI deduplication algorithm. See [protocol-specific defaults](../conf/seqtech_parameters.config) set in the seqtech_paramaters.config file. |
 | `star_clipAdapterType` | Optional         | Type of adapter clipping. See [protocol-specific defaults](../conf/seqtech_parameters.config) set in the seqtech_paramaters.config file. |
 | `star_soloStrand`      | Optional         | Strand of the reads relative to the gene: `"Forward"`, `"Reverse"` or `"Unstranded"`. alevin-fry and the antisense metrics follow it. Default `null`: `"Forward"`, or `"Reverse"` for samples read from Ultima CRAMs (`cram_type = "ultima"`), whose reads are antisense. |
-| `star_extraargs`       | Optional         | Further STAR options, as one string, for example `"--outFilterMismatchNmax 5"`. They are added to the protocol's own (see [protocol-specific defaults](../conf/seqtech_parameters.config)). An option given here replaces the protocol's option of the same name; the protocol's other options stay. To undo one of the protocol's options, give it here with STAR's default value. |
+| `star_extraargs`       | Optional         | Further STAR options, as one string, for example `"--outFilterMismatchNmax 5"`. They are added to the protocol's own (see [protocol-specific defaults](../conf/seqtech_parameters.config)). An option given here replaces the protocol's option of the same name, in its extra options or in its read layout (`star_soloTypestring`, or the layout of a seqspec file); the protocol's other options stay. To undo one of the protocol's options, give it here with STAR's default value. Options the pipeline sets through parameters of their own (e.g. `--outFilterScoreMin`, `--soloStrand`, `--soloCBmatchWLtype`) cannot be given here: the run stops at startup and names the parameter to use. |
 | `star_limitBAMsortRAM` | Optional         | STAR's own ceiling on the BAM sort buffer, in bytes. Default `0`, which makes the pipeline derive it from `task.memory` minus the resident genome index. Set a number only to pin it, e.g. to the figure a STAR error asks for. Note this is *not* the scheduler allocation — see [Resource Tuning](RESOURCE_TUNING.md). |
 | `star_limitGenomeGenerateRAM` | Optional  | STAR's own ceiling for index construction, in bytes. Default `null`, which derives it from `task.memory`. A pinned value neither grows with a larger resource tier nor shrinks with a smaller one. |
 
@@ -145,7 +151,7 @@ of the same cell (Kaminow et al. 2021). `"PropUnique"`, the ScaleBio default, di
 it in proportion to the unique counts those genes have in the cell, and evenly when none
 has any. Either way one UMI is distributed in full, so the UMIs per cell, and with them
 the cells called, do not depend on the method; the counts per gene do. STAR always writes
-the unique counts to `raw/matrix.mtx`; `raw/UniqueAndMult-<type>.mtx` holds the unique plus
+the unique counts to `raw/matrix.mtx.gz`; `raw/UniqueAndMult-<type>.mtx.gz` holds the unique plus
 the multi-gene counts, and is the matrix the pipeline analyses whenever
 `star_soloMultiMappers` lists such a type. The file names below are those of `"EM"`; with
 another type its name takes the place of `EM`:
@@ -153,8 +159,8 @@ another type its name takes the place of `EM`:
 - **Cell calling.** With `second_derivative` or `manual_cutoff`, the cutoff is read off a
   curve derived from that matrix, `filtered_secondderiv/<id>_EM_UMIperCellSorted.txt`
   (STAR's own `UMIperCellSorted.txt` counts unique-gene UMIs only; with `"Unique"` the curve
-  is derived from `matrix.mtx` as `<id>_Unique_UMIperCellSorted.txt`), and filters it; the
-  filtered matrix is written as `filtered_secondderiv/filtered/matrix.mtx`. With
+  is derived from `matrix.mtx.gz` as `<id>_Unique_UMIperCellSorted.txt`), and filters it; the
+  filtered matrix is written as `filtered_secondderiv/filtered/matrix.mtx.gz`. With
   `star_solocellfilter`, STAR's own cells are kept (STAR calls them on unique counts), and
   the multi-gene matrix is subset to them in `GeneFull_Ex50pAS/filtered_UniqueAndMult-EM/`;
   STAR's own `filtered/` keeps the unique matrix. The dashboard's median UMIs, median genes
@@ -184,9 +190,10 @@ inclusive ranges, concatenated in the order listed. Read `1` is the CB/UMI FASTQ
 | `alevin_umi_geometry` | [protocol-specific](../conf/seqtech_parameters.config); `seqspec`: from the seqspec file | Position of the UMI, e.g. `"1[17-28]"`. |
 | `alevin_read_geometry` | `"2[1-end]"` (every built-in protocol); `seqspec`: from the seqspec file | Position of the biological sequence. |
 | `alevin_resolution` | `"cr-like-em"` | `"cr-like"` is Cell Ranger's rule (STARsolo's `"Unique"`): a UMI ambiguous between genes is discarded. `"cr-like-em"` splits it by EM instead, the counterpart of STARsolo's default `"EM"`. |
+| `salmon_index_k` | [protocol-specific](../conf/seqtech_parameters.config): 23 for ScaleBio, else 31 | k-mer length of the salmon index (`salmon index -k`), odd, 15 to 31. salmon cannot map a read shorter than k. |
 | `alevin_usa_counts` | `"SUA"` | Which spliced/unspliced/ambiguous blocks are summed into each gene's count. See [USA counts](#usa-counts). |
 | Orientation | *fixed*, follows `star_soloStrand` | `generate-permit-list -d`: `Forward` → `fw`, `Reverse` → `rc`, `Unstranded` → `both`. Both mappers count the same strand; `GeneFull_Ex50pAS` leaves antisense reads out too. |
-| Permit list | *fixed*, follows `cellfilter_method` | `--unfiltered-pl`, `--min-reads 1` | Every whitelisted barcode with a read is kept, a raw matrix like STARsolo's `raw`, for the pipeline's own cell call, so the ambient-RNA step sees the same empty droplets (alevin-fry's default is 10 reads). Falls back to alevin-fry's knee (`-k`) with no whitelist (MARS-seq), with `cellfilter_method = "star_solocellfilter"`, or when a multi-part whitelist expands to more than 10 million barcodes. The task log says which permit list was used and why. |
+| Permit list | *fixed*, follows `cellfilter_method` | `--unfiltered-pl`, `--min-reads 1` | Every whitelisted barcode with a read is kept, a raw matrix like STARsolo's `raw`, for the pipeline's own cell call, so the ambient-RNA step sees the same empty droplets (alevin-fry's default is 10 reads). sciRNAseq3 and ScaleBio QuantumScale, whose barcodes are corrected before mapping, take the barcodes that occur in the reads instead, without a cap. Falls back to alevin-fry's knee (`-k`) with no whitelist (MARS-seq), with `cellfilter_method = "star_solocellfilter"`, or when a multi-part whitelist expands to more than 10 million barcodes. The task log says which permit list was used and why. |
 | Multi-segment barcodes (Parse, BD Rhapsody, sci-RNA-seq3) | *fixed*, from `bc_whitelist` | Every combination of the per-segment whitelist files, joined in segment order. alevin-fry corrects the joined barcode as a whole: one edit over the whole barcode, where STARsolo allows one mismatch per segment. |
 
 
@@ -324,9 +331,9 @@ The mappers share their verdicts through files under `<workDir>/.mapping_rate_ch
 ## RNA velocity
 
 `perform_velocity = true` adds an intron-aware third matrix to the exonic (`Gene`) and
-exonic+intronic (`GeneFull_Ex50pAS`) matrices the pipeline already produces. It is off by
-default because it costs STARsolo extra memory and disk on every run, and most analyses do
-not need it.
+exonic+intronic (`GeneFull_Ex50pAS`) matrices the pipeline already produces. It is on by
+default. It costs STARsolo extra memory and disk on every run, so set
+`perform_velocity = false` when the analysis does not need velocity.
 
 On the STARsolo side it appends `Velocyto` to `--soloFeatures`, which classifies each UMI
 as **spliced** (compatible only with the mature mRNA), **unspliced** (overlapping an intron
@@ -353,9 +360,10 @@ ambiguous classes are defined differently, so compare `spliced` with `spliced` a
 
 The velocity matrices are subset to the cells called on `GeneFull_Ex50pAS`, not to a cutoff
 of their own, so every matrix published for a sample describes the same cells. This holds
-under every `cellfilter_method`, STARsolo's own included: STAR stops writing after the first
-count column when it filters, so its `Velocyto/filtered` would hold `spliced.mtx` alone. It
-is discarded and the subset is derived from `Velocyto/raw` instead.
+under every `cellfilter_method`, STARsolo's own included. STAR's own `Velocyto/filtered`
+takes its cells from the `Gene` feature (exonic counts), whose call can differ from the
+`GeneFull_Ex50pAS` one. It is published as STAR writes it, but the pipeline's subset is
+derived from `Velocyto/raw` instead (`Velocyto/filtered_secondderiv/filtered`).
 
 The velocity matrices are a terminal output: they are deliberately not fed to ambient-RNA
 removal or doublet detection, since neither is meaningful on unspliced counts.
@@ -380,7 +388,8 @@ the original annotation become spliced against the extended one.
 
 Resource note: `Velocyto` adds a third feature structure to STARsolo's solo post-map step.
 `STARSOLO_ALIGN`'s dynamic memory scales on FASTQ size, which does not change when a feature
-is added, so its anchor may under-provision — see [Resource tuning](RESOURCE_TUNING.md).
+is added, so its anchor may under-provision. An out-of-memory kill is retried with twice the
+memory; see [Resource tuning](RESOURCE_TUNING.md#starsolo_align).
 
 
 
@@ -479,6 +488,7 @@ would leave GeneExt with nothing to read.
 |------------------------|-------------------|-------------|
 | `perform_kraken`       | Optional          | Boolean flag to enable or disable Kraken2 classification of unmapped reads. Default is `false`. |
 | `kraken_db_path`       | Optional          | Path to the Kraken2 database used for taxonomic classification of unmapped reads, if empty, a default database will be installed. `KRAKEN` requests memory from the size of the database's `*.k2d` files, which kraken2 loads whole. |
+| `kraken_confidence`    | Optional          | kraken2's `--confidence`: the share of a read's k-mers that must support its classification, between 0 and 1. A read below it is moved up the taxonomy until enough k-mers agree, or left unclassified. Default is `0.15`; `0` is kraken2's own default. |
 
 
 
@@ -486,15 +496,14 @@ would leave GeneExt with nothing to read.
 
 | Variable               | Required/Optional | Description |
 |------------------------|-------------------|-------------|
-| `perform_doublet_detection` | Optional          | Boolean flag to enable or disable consensus doublet detection (Scrublet + scDblFinder, with the wrappers and consensus rules of [Demuxafy](https://demultiplexing-doublet-detecting-docs.readthedocs.io/), ported into `bin/`). Runs under every profile: the callers have their own conda environments and containers. Detection runs on the cell-called matrix, and the calls reach `.obs["doublet_status"]` of every published AnnData object — independently of `perform_cellsweep`, though CellSweep additionally projects them onto its UMAP comparison plot when it runs. When one caller cannot run on a matrix (usually too few cells), the other caller's calls are used alone and the log says so; the h5ad lists the tools that contributed in `.uns["doublet_callers"]`. A sample neither caller can handle continues without doublet annotation. Default is `true`. |
-| `perform_doublet_filtering` | Optional          | Boolean flag to filter the detected (consensus) doublets out of the count matrices instead of only annotating them. The filtered matrix replaces the original for everything after it, so CellSweep denoises and `<outdir>/anndata/` publishes a matrix the doublets are gone from. Requires `perform_doublet_detection`; setting it without aborts the run at launch. Default is `false`. |
+| `perform_doublet_detection` | Optional          | Boolean flag to enable or disable consensus doublet detection (Scrublet + scDblFinder, with the wrappers and consensus rules of [Demuxafy](https://demultiplexing-doublet-detecting-docs.readthedocs.io/), ported into `bin/`). Runs under every profile: the callers have their own conda environments and containers. Detection runs on the cell-called matrix, and the calls reach `.obs["doublet_status"]` of the published AnnData object (`<outdir>/anndata/<id>/<id>.h5ad`) — independently of `perform_cellsweep`, though CellSweep additionally projects them onto its UMAP comparison plot when it runs. When one caller cannot run on a matrix (usually too few cells), the other caller's calls are used alone and the log says so; the h5ad lists the tools that contributed in `.uns["doublet_callers"]`. A sample neither caller can handle continues without doublet annotation. Default is `true`. |
+| `perform_doublet_filtering` | Optional          | Boolean flag to filter the detected (consensus) doublets out of the count matrices instead of only annotating them. The filtered matrix replaces the original for everything after it, so CellSweep denoises and `<outdir>/anndata/<id>/<id>.h5ad` holds a matrix the doublets are gone from; that object records it in `.uns["doublets_removed"]`, with the number removed. The doublet-free triplets themselves are not published. Requires `perform_doublet_detection`; setting it without aborts the run at launch. Default is `false`. |
 | `doublet_consensus_method`  | Optional          | Rule that combines the Scrublet and scDblFinder calls, one of Demuxafy's `Combine_Results.R` methods. Default is `"AnySinglet"` (a cell is only called a doublet if *all* tools agree -- i.e. an intersection of doublet calls); `"AnyDoublet"` calls it a doublet if any tool does (the union). With two tools, `"MajoritySinglet"` equals `"AnyDoublet"` and `"AtLeastHalfSinglet"` equals `"AnySinglet"`. When only one tool could run, every rule gives that tool's own calls. See the [Demuxafy combining-results docs](https://demultiplexing-doublet-detecting-docs.readthedocs.io/en/latest/CombineResults.html). |
 | `doublet_rate_per_1000`     | Optional          | Expected doublet rate per 1,000 cells, for both callers: a matrix of *n* cells is expected to hold *n* / 1,000 × this rate of doublets (capped at 0.5). Default is `0.008`, the 10x Chromium loading rate Demuxafy uses. Split-pool protocols (Parse, sci-RNA-seq3, ScaleBio) have a collision rate set by the barcode combinations and cells per well rather than by loading, and may want another value. |
 | `demuxafy_sif`              | Deprecated        | Has no effect: doublet detection no longer runs from the Demuxafy image. A run that sets it warns at startup. |
-| `perform_cellsweep`    | Optional          | Boolean flag to remove ambient RNA with CellSweep, on the unfiltered matrices. Default is `true`. |
+| `perform_cellsweep`    | Optional          | Boolean flag to remove ambient RNA with CellSweep, on the unfiltered matrices. CellSweep takes the pipeline's cell call as its cells and every other barcode as an empty droplet, so every called cell is denoised; the results go into `<outdir>/anndata/<id>/<id>.h5ad` (`layers["cellsweep"]`, `obs["alpha_hat"]`, `var["ambient_hat"]`), with `X` left as the raw counts. Only where the unfiltered matrix is already the cell call (alevin-fry under `"star_solocellfilter"`) does CellSweep draw its own line, from `expected_cells`. Default is `true`. |
 | `ambient_rna_remover`  | Deprecated        | Has no effect: replaced by `perform_cellsweep`, as CellSweep is the only ambient RNA method left. A run that sets it warns at startup. |
-| `h5ad_compression`     | Optional          | HDF5 compression for the objects in `<outdir>/anndata/`: `"gzip"` (default), `"lzf"` or `"none"`. Compression dominates `MTX_TO_H5AD`'s runtime on a raw matrix; `"lzf"` writes several times faster for roughly 15% more disk, but is only readable through h5py — fine for scanpy, not for R-side readers. |
-| `gpu_cluster_options`  | Optional          | Scheduler flags used to request a GPU, applied only when running with `-profile gpu`. Defaults to the SLURM syntax `--partition=gpu --gres=gpu:1g.10gb:1`; set to `null` on schedulers that take no such flags, or override with your site's equivalent. |
+| `h5ad_compression`     | Optional          | HDF5 compression for the objects in `<outdir>/anndata/`: `"gzip"` (default), `"lzf"` or `"none"`. Compression dominates `MTX_TO_H5AD`'s runtime on a large matrix; `"lzf"` writes several times faster for roughly 15% more disk, but is only readable through h5py — fine for scanpy, not for R-side readers. |
 
 
 ## Metacells and the filtering report
@@ -511,7 +520,8 @@ memory follows `dynamic_memory.MERGE_GROUP_H5AD`.
 | Variable | Required/Optional | Description |
 |----------|-------------------|-------------|
 | `perform_metacells` | Optional | Group the called cells into metacells and build `filtering_report.html`. Needs `run_method` `"standard"` or `"post_mapping"`. Default is `false`. |
-| `mc2_target_metacell_size` | Optional | Metacell2's target number of cells per metacell. Default is `96`. |
+| `mc2_target_metacell_size` | Optional | Metacell2's target number of cells per metacell. Default is `48`. |
+| `mc2_target_metacell_umis` | Optional | Metacell2's target number of UMIs per metacell. Default is `30000`. |
 | `mc2_random_seed` | Optional | Seed for every random step of Metacell2. It is fixed so that a rerun reproduces the assignment a selection was made on. Default is `42`. |
 | `mc2_min_cell_umis` / `mc2_max_cell_umis` | Optional | Cells outside this UMI range are not grouped. They are reported as the `__excluded__` group. Defaults are `100` and `null` (no upper bound). |
 | `mc2_max_excluded_genes_fraction` | Optional | Metacell2's cap on the fraction of a cell's UMIs in excluded genes. The mitochondrial genes are excluded genes, so this cap would drop the most mito-rich cells *before* grouping and hide them from the report. Default is `null` (off). |
@@ -559,8 +569,14 @@ themselves, with Pfam's gathering cut-offs, and every protein is listed. eggNOG-
 appear. Ortholog tables (`.hits`, `.orthologs`, `.seed_orthologs`, `diamond_bbh`),
 SignalP/TMHMM output and name-only lists carry no domains, so they cannot be used here.
 
-`gene_table_stats.json` in `<outdir>/metacells/gene_table/` records the detected format
-and how many rows resolved to a gene. A warning is logged when fewer than half resolve.
+The annotation must be made for the same gene set as `ref_gtf`: two annotations of one
+species (e.g. NCBI RefSeq transcripts `XM_029323402.2` and a lab's gene models
+`Amillepora16769-RA`) number their genes independently, and no id of one is an id of
+the other. When none of the annotation's rows resolve, `MC_GENE_TABLE` stops the run,
+naming example ids of the annotation and of the GTF. When fewer than half resolve, the
+run continues with a warning in the Nextflow log. `gene_table_stats.json` in
+`<outdir>/metacells/gene_table/` records the detected format and how many rows resolved
+to a gene, and the report's Genes tab says why a sample has no domains to filter on.
 
 
 ## External Pipeline Variables
@@ -571,6 +587,20 @@ and how many rows resolved to a gene. A warning is logged when fewer than half r
 | `rhapsody_installation` | Optional          | Path to the BD-Rhapsody pipeline installation folder. |
 | `splitpipe_installation`| Optional        | Path to the split-pipe installation folder. |
 | `splitpipe_conda_env`   | Required (if `splitpipe_installation` is provided)         | Path to the split-pipe conda environment created by following these [instructions](INSTALLATION_EXTERNAL_PIPELINES.md), required if running the split-pipe pipeline. |
+
+Each vendor pipeline runs only for its own protocols: Cell Ranger for 10x Genomics and OAK,
+split-pipe for Parse Biosciences, the BD Rhapsody pipeline for BD Rhapsody. These settings are
+checked at startup:
+
+- An installation path that is given but does not exist stops the run, as does
+  `splitpipe_installation` without `splitpipe_conda_env`.
+- `run_method = "external_pipeline_only"` stops the run when no vendor pipeline would run. That
+  happens when none is enabled, or when the protocol has none (MARS-seq, sciRNAseq3, ScaleBio,
+  seqspec).
+- A setting of another protocol's vendor pipeline (for example `perform_cellranger` with Parse)
+  is ignored, with a warning.
+- With `run_method = "post_mapping"` the vendor pipelines are not rerun, so any vendor setting
+  given is ignored, with a warning.
 
 
 ## Execution Reports

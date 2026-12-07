@@ -2,9 +2,9 @@
 """
 Subset one or more matrices in a directory to a given list of cell barcodes.
 
-Written for STARsolo's ``Velocyto/raw`` directory, which holds ``spliced.mtx``,
-``unspliced.mtx`` and ``ambiguous.mtx`` over a single shared ``barcodes.tsv`` /
-``features.tsv`` pair. The cell set is taken from a barcode list rather than
+Written for STARsolo's ``Velocyto/raw`` directory, which holds ``spliced.mtx.gz``,
+``unspliced.mtx.gz`` and ``ambiguous.mtx.gz`` over a single shared ``barcodes.tsv.gz`` /
+``features.tsv.gz`` pair. The cell set is taken from a barcode list rather than
 recomputed from a UMI cutoff, so that the velocity matrices describe exactly the
 cells that were called on the main ``GeneFull_Ex50pAS`` matrix -- see
 ``secondderiv_filter_matrices.py``, which produces that call and that barcode
@@ -13,6 +13,10 @@ every feature, and the published matrices would no longer be comparable.
 
 Barcodes are emitted in the order they appear in the barcode list, so every
 output matrix shares one column order.
+
+The input files are read gzipped or plain, whichever the directory holds (results
+published before the pipeline gzipped its matrices are plain). The output is always
+gzipped: ``<name>.mtx.gz`` for each matrix, ``barcodes.tsv.gz`` and ``features.tsv.gz``.
 """
 
 import argparse
@@ -24,53 +28,66 @@ from typing import List
 import pandas as pd
 import scipy.io as sio
 
+import mtx_io
+
 
 def parse_args() -> argparse.Namespace:
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(
         description="Subset the matrices in a directory to a list of cell barcodes."
     )
-    parser.add_argument("-d", "--dir", required=True, help="Directory holding the matrices, barcodes.tsv and features.tsv")
-    parser.add_argument("-b", "--barcodes", required=True, help="One barcode per line; the cells to keep")
+    parser.add_argument("-d", "--dir", required=True, help="Directory holding the matrices, barcodes.tsv.gz and features.tsv.gz (or plain)")
+    parser.add_argument("-b", "--barcodes", required=True, help="One barcode per line, gzipped or plain; the cells to keep")
     parser.add_argument("-o", "--outdir", required=True, help="Output directory for the subset matrices")
     parser.add_argument(
         "-m", "--matrices", nargs="+", default=None,
-        help="Matrix file names to subset (default: every *.mtx in --dir)",
+        help="Matrix file names to subset, gzipped or plain (default: every *.mtx.gz and *.mtx in --dir)",
     )
     return parser.parse_args()
 
 
 def resolve_features(dirpath: str) -> str:
     """Return the features file, tolerating STARsolo's older ``genes.tsv`` name."""
-    features_path = os.path.join(dirpath, "features.tsv")
-    if not os.path.exists(features_path):
-        features_path = os.path.join(dirpath, "genes.tsv")
-    return features_path
+    try:
+        return mtx_io.resolve(dirpath, mtx_io.FEATURES_FILE)
+    except FileNotFoundError:
+        return mtx_io.resolve(dirpath, "genes.tsv")
+
+
+def plain_name(name: str) -> str:
+    """A matrix file name without .gz: spliced.mtx for spliced.mtx.gz."""
+    return name[:-3] if name.endswith(".gz") else name
 
 
 def resolve_matrices(dirpath: str, requested: List[str]) -> List[str]:
-    """Return the matrix file names to subset, erroring when none can be found."""
+    """Return the paths of the matrices to subset, erroring when none can be found."""
     if requested:
-        missing = [name for name in requested if not os.path.exists(os.path.join(dirpath, name))]
+        found, missing = [], []
+        for name in requested:
+            try:
+                found.append(mtx_io.resolve(dirpath, name))
+            except FileNotFoundError:
+                missing.append(name)
         if missing:
             raise SystemExit(f"Error: {', '.join(missing)} not found in {dirpath}")
-        return requested
+        return found
 
-    found = sorted(os.path.basename(p) for p in glob.glob(os.path.join(dirpath, "*.mtx")))
-    if not found:
-        raise SystemExit(f"Error: no .mtx files found in {dirpath}")
-    return found
+    # One per matrix, gzipped preferred where a directory somehow holds both forms
+    names = sorted({plain_name(os.path.basename(p))
+                    for pattern in ("*.mtx", "*.mtx.gz") for p in glob.glob(os.path.join(dirpath, pattern))})
+    if not names:
+        raise SystemExit(f"Error: no .mtx or .mtx.gz files found in {dirpath}")
+    return [mtx_io.resolve(dirpath, name) for name in names]
 
 
 def main() -> None:
     args = parse_args()
 
-    barcodes_path = os.path.join(args.dir, "barcodes.tsv")
-    features_path = resolve_features(args.dir)
-
-    for path in (barcodes_path, features_path):
-        if not os.path.exists(path):
-            raise SystemExit(f"Error: {path} not found; is {args.dir} a matrix directory?")
+    try:
+        barcodes_path = mtx_io.resolve(args.dir, mtx_io.BARCODES_FILE)
+        features_path = resolve_features(args.dir)
+    except FileNotFoundError as exc:
+        raise SystemExit(f"Error: {exc}; is {args.dir} a matrix directory?")
 
     # ------ Resolve the cells to keep ------
 
@@ -106,9 +123,10 @@ def main() -> None:
 
     os.makedirs(args.outdir, exist_ok=True)
 
-    for name in resolve_matrices(args.dir, args.matrices):
+    for path in resolve_matrices(args.dir, args.matrices):
+        name = os.path.basename(path)
         # CSC (Compressed Sparse Column) for efficient column/cell slicing
-        mat = sio.mmread(os.path.join(args.dir, name)).tocsc()
+        mat = sio.mmread(path).tocsc()
 
         if mat.shape[1] != len(source_barcodes):
             raise SystemExit(
@@ -116,11 +134,12 @@ def main() -> None:
                 f"{len(source_barcodes)} barcodes."
             )
 
-        sio.mmwrite(os.path.join(args.outdir, name), mat[:, keep_idx])
-        print(f"{name}: {mat.shape[0]} x {mat.shape[1]} -> {mat.shape[0]} x {len(keep_idx)}")
+        out_name = plain_name(name) + ".gz"
+        mtx_io.write_mtx(os.path.join(args.outdir, out_name), mat[:, keep_idx])
+        print(f"{name}: {mat.shape[0]} x {mat.shape[1]} -> {out_name} {mat.shape[0]} x {len(keep_idx)}")
 
-    kept_barcodes.to_csv(os.path.join(args.outdir, "barcodes.tsv"), sep="\t", header=False, index=False)
-    features.to_csv(os.path.join(args.outdir, "features.tsv"), sep="\t", header=False, index=False)
+    mtx_io.write_table(os.path.join(args.outdir, mtx_io.BARCODES_FILE), kept_barcodes)
+    mtx_io.write_table(os.path.join(args.outdir, mtx_io.FEATURES_FILE), features)
 
     print(f"Subset {len(keep_idx)} cells to: {args.outdir}")
 

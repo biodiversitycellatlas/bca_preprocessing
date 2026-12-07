@@ -7,16 +7,16 @@ process FILTER_MATRICES {
 
     // Memory tracks the raw matrix, which is loaded in full: for STARsolo only the analysed
     // matrix in raw/ is measured, not the others next to it; alevin-fry's directory holds
-    // just its one. Coefficients live in params.dynamic_memory; without an entry the request
-    // is process_single_mem2's 10 GB.
+    // just its one. Coefficients live in params.dynamic_memory; without an entry the request is
+    // 10 GB.
     cpus   1
-    time   { 30.m * task.attempt }
-    memory { BcaResources.scaledMemory(
+    time   { BcaResources.attemptTime(task, '30m') }
+    memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(
         params.dynamic_memory?.FILTER_MATRICES,
         mapper == 'alevin-fry'
             ? [matrix_dir]
-            : [BcaResources.filesIn(matrix_dir, [matrix_name, 'barcodes.tsv', 'features.tsv']), cellreads_stats],
-        task.attempt, 10) }
+            : [BcaResources.filesIn(matrix_dir, StarsoloMatrix.candidates([matrix_name, StarsoloMatrix.BARCODES, StarsoloMatrix.FEATURES])), cellreads_stats],
+        1, 10)) }
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?

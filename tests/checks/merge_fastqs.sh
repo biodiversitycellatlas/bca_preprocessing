@@ -137,8 +137,15 @@ printf 'samplesheet\n' >"$IN/input.csv"
 
 NF="$WORKDIR/nf"
 mkdir -p "$NF"
+# The directives size threads and time with lib/BcaResources.groovy (the shipped entries;
+# these inputs stay under the thresholds, so 1 CPU and 30 min)
+rm -rf "$NF/lib"
+cp -r "$PROJECT_ROOT/lib" "$NF/lib"
 cat >"$NF/main.nf" <<NF
 include { MERGE_FASTQS } from '$MODULE'
+
+params.dynamic_cpus = [MERGE_FASTQS: [above_gb: 0.5, cpus: 8]]
+params.dynamic_time = [MERGE_FASTQS: [exponent: 1.0, ref_gb: 100, time_h: 1.0, floor_h: 0.5, cap_h: 12]]
 
 def f(names) {
     return names.collect { n -> file("$IN/\${n}") }

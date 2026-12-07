@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import argparse
+import gzip
 import json
 import re
 import subprocess
@@ -139,12 +140,18 @@ def first_existing(paths: Iterable[Path]) -> Optional[Path]:
 
 
 def count_file_lines(path: Path) -> Optional[int]:
-    """Count number of lines in a text file, or None on failure."""
+    """
+    Count the lines of a text file, gzipped or plain, or None on failure. A name ending
+    in .gz that is absent is looked for without it: results published before the
+    pipeline gzipped its matrices hold barcodes.tsv.
+    """
+    if not path.exists() and path.suffix == ".gz" and path.with_suffix("").exists():
+        path = path.with_suffix("")
     if not path.exists():
         print(f"[WARNING] File not found (cannot count lines): {path}")
         return None
     try:
-        with path.open("rb") as fh:
+        with (gzip.open(path, "rb") if path.suffix == ".gz" else path.open("rb")) as fh:
             return sum(1 for _ in fh)
     except Exception as e:  # noqa: BLE001
         print(f"[WARNING] Failed to count lines in {path}: {e}")
@@ -996,9 +1003,9 @@ def process_star_samples(
         # only, so the cell set comes from the matrix that FILTER_MATRICES wrote.
         sd_stats = load_secondderiv_stats(gene_dir)
         if sd_stats:
-            filt_barcodes = gene_dir / "filtered_secondderiv" / "filtered" / "barcodes.tsv"
+            filt_barcodes = gene_dir / "filtered_secondderiv" / "filtered" / "barcodes.tsv.gz"
         else:
-            filt_barcodes = gene_dir / "filtered" / "barcodes.tsv"
+            filt_barcodes = gene_dir / "filtered" / "barcodes.tsv.gz"
 
         row["N cells"] = count_file_lines(filt_barcodes)
 

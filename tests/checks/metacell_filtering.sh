@@ -52,12 +52,12 @@ Cases:
   gene_table            mito by contig, rRNA by biotype, domains via transcript and
                         protein ids with versions stripped
   match_genes           gene id, gene name and alevin-fry's cut id all match
-  summary_qc            pooled mito %, doublet % and the lifted alpha_hat per metacell
+  summary_qc            pooled mito %, doublet % and the mean alpha_hat per metacell
   summary_cells         the per-cell arrays the cell level filters on, in obs order
   summary_tau           gene specificity over the real metacells
   summary_expression    the markers' metacell profiles, in CP10k
   summary_modes         doublet % is null, not 0, when calls are absent or removed
-  cells_h5ad            the per-cell annotations and CellSweep's layer land by barcode
+  cells_h5ad            the per-cell annotations and CellSweep's layer carried by barcode
   fingerprint           the fingerprint is stable and stored with the cells
   report_escape         every JSON block parses; no gene name can close the script
   report_template       a filled report is refused as the template, and the report is
@@ -273,6 +273,19 @@ else
     record PASS "gene_table.missing_column" "a 'table' read without the id column fails, naming it"
 fi
 
+# An annotation made for another gene set matches no id at all: that fails, naming ids of
+# both, instead of a report whose PFAM panel just says no annotation was given
+printf 'Acrmil_XM_029323402.2\t\tLipase_3/\nAcrmil_XM_029323403.2\tKLHL20\tBTB/BACK/TLD/\n' > "$WORKDIR/annot_other_geneset.tsv"
+if run_logged "$BCA_TEST_LOGDIR/metacell_filtering_gene_table_nomatch.log" "$PYTHON" "$GENE_TABLE_TOOL" \
+        --gtf "$FIX/genes.gtf" --annotation "$WORKDIR/annot_other_geneset.tsv" \
+        --output "$WORKDIR/gene_table_nomatch.tsv" --stats "$WORKDIR/gene_table_nomatch.json" \
+    || ! grep -q "None of the 2 ids of the domain annotation .*Acrmil_XM_029323402.2.* of .*genes.gtf (e.g. GENE001" \
+            "$BCA_TEST_LOGDIR/metacell_filtering_gene_table_nomatch.log"; then
+    record FAIL "gene_table.no_match" "an annotation matching no GTF id did not fail with ids of both"
+else
+    record PASS "gene_table.no_match" "an annotation matching no GTF id fails, naming ids of the annotation and the GTF"
+fi
+
 # alevin-fry's ids are the GTF id cut at its first '-'; a name-only axis matches by name
 assert "match_genes" \
     "((lambda r: (list(r[0]) == [0, 1, 4, -1] and r[1]['gene_id'] == 1 and r[1]['gene_name'] == 1
@@ -290,7 +303,7 @@ OUT="$WORKDIR/mc"
 mkdir -p "$OUT"
 for sid in S1_starsolo S1_alevinfry; do
     step "run_metacells.$sid" "run_$sid" "$PYTHON" "$RUN_TOOL" \
-        --cells_h5ad "$FIX/cells.h5ad" --ambient_h5ad "$FIX/raw.h5ad" \
+        --cells_h5ad "$FIX/cells_cs.h5ad" \
         --gene_table "$WORKDIR/gene_table.tsv" --sample_id "$sid" --mapping_method fixture \
         --prefix "$OUT/$sid" --metacell_obs_col mc_truth --compression none
 done
@@ -318,13 +331,12 @@ assert "summary_qc.doublets" \
     "doublet % per group equals the planted calls" \
     "$SUMMARY"
 
-# alpha_hat comes from the shuffled raw object: a lift by position would give the
-# empty droplets' 0.99
+# alpha_hat comes with the cell-called object, as MTX_TO_H5AD writes it
 assert "summary_qc.ambient" \
     "((lambda s: (all(close(mc(s, g)['alpha_hat_mean'], F.ALPHA[g], 1e-9) for g in F.PROFILES)
                   and s['sample']['ambient_available'],
                   {g: mc(s, g)['alpha_hat_mean'] for g in F.PROFILES}))(load(A[0])))" \
-    "alpha_hat lifted by barcode from the raw object" \
+    "alpha_hat carried from the cell-called object" \
     "$SUMMARY"
 
 assert "summary_qc.groups" \
@@ -451,7 +463,19 @@ step "report.run" report "$PYTHON" "$REPORT_TOOL" \
     --cellreads_stats "S1_starsolo=$FIX/S1_starsolo_CellReads.stats" \
     --max_mito_pct 20 --max_doublet_pct 50 --min_gene_umis 2 \
     --pfam_presets '^Ribosomal;^PF00125' --version test \
+    --gene_table_stats "$WORKDIR/gene_table_stats.json" \
     --logo "$PROJECT_ROOT/assets/bca_logo.svg" --output "$REPORT"
+
+# The gene table's statistics travel with the report, so it can say why a sample has no domains
+assert "report_annotation" \
+    "((lambda a: (a is not None and a['annotation'] == 'pfam.tsv' and a['annotation_rows'] == 4
+                  and a['annotation_rows_resolved'] == 3 and a['unresolved_examples'] == ['UNKNOWN_KEY']
+                  and a['gtf_id_examples'][0] == F.GENE_IDS[0],
+                  f'annotation {a}'))(json.loads(__import__('re').search(
+        r'<script id=\"report-data\" type=\"application/json\">(.*?)</script>',
+        open(A[0], encoding='utf-8').read(), __import__('re').S).group(1))['annotation']))" \
+    "the payload carries the annotation's file name, row counts and example ids" \
+    "$REPORT"
 
 assert "report_escape" \
     "((lambda html: (lambda blocks: (
@@ -589,6 +613,27 @@ assert "report.expected_cells" \
         str(p)))(g.parse_expected_cells(['S1_starsolo=5000', 'a=b_alevinfry=300'])))(
         __import__('generate_filtering_report')))" \
     "id=n pairs parsed (id may hold '='), unlisted sample null"
+
+# A METACELL2 input without a summary (its task failed and was ignored) is listed as
+# failed, with the reason and a pool's members, instead of missing from the report.
+# The tool logs a warning per failed id to stdout, so logging is off here.
+assert "report.failed_listed" \
+    "((lambda g: (lambda att: (lambda s: (lambda p: (
+        att == {'S1_starsolo': ('starsolo', []), 'G_starsolo': ('starsolo', ['A_starsolo', 'B_starsolo'])}
+        and [x['sample']['id'] for x in s] == ['G_starsolo', 'S1_starsolo']
+        and s[1]['sample']['status'] == 'ok'
+        and s[0]['sample']['status'] == 'failed' and s[0]['sample']['reason'] == g.FAILED_REASON
+        and [m['id'] for m in s[0]['sample']['members']] == ['A_starsolo', 'B_starsolo']
+        and [x['status'] for x in p['samples']] == ['failed', 'ok']
+        and g.add_failed([], g.parse_attempted([])) == [],
+        str([(x['id'], x['status']) for x in p['samples']])))(
+            g.build_payload(s, {}, {}, {}, {})))(
+            (__import__('logging').disable(__import__('logging').CRITICAL),
+             g.add_failed([{'schema': g.SUMMARY_SCHEMA, 'sample': {'id': 'S1_starsolo', 'status': 'ok'},
+                            'metacells': [], 'genes': None}], att))[1]))(
+            g.parse_attempted(['S1_starsolo=starsolo:', 'G_starsolo=starsolo:A_starsolo,B_starsolo'])))(
+        __import__('generate_filtering_report')))" \
+    "a failed input listed as 'failed' with its reason and members; none attempted, none added"
 
 # --------------------------------------------------------------------------
 # The selection: from the page's own script when possible
@@ -769,7 +814,7 @@ assert "apply_keep" \
         and np.array_equal(dense(m[0]), F.counts()[np.ix_(keep, gi)].T),
         f'{len(m[1])} cells x {m[0].shape[0]} genes'))(
             [j for j, g in enumerate(F.GENE_IDS) if g not in $DROPPED_EXPR]))(
-        __import__('mtx_io').read_triplet(A[0] + '/matrix.mtx', A[0] + '/barcodes.tsv', A[0] + '/features.tsv'), $KEPT_EXPR))" \
+        __import__('mtx_io').read_triplet(A[0] + '/matrix.mtx.gz', A[0] + '/barcodes.tsv.gz', A[0] + '/features.tsv.gz'), $KEPT_EXPR))" \
     "the kept metacells' cells in order, less the excluded cells, every count unchanged" \
     "$FINAL"
 
@@ -823,7 +868,7 @@ for guard in stale:S1_starsolo unknown:S1_starsolo cell:S1_starsolo schema:S1_st
     if [[ "$rc" -ne 2 ]]; then
         record FAIL "apply_guards.$kind.$sid" "exit $rc, expected 2"
         GUARDS_OK=0
-    elif [[ -e "$WORKDIR/guard_${kind}_${sid}/matrix.mtx" ]]; then
+    elif [[ -e "$WORKDIR/guard_${kind}_${sid}/matrix.mtx.gz" ]]; then
         record FAIL "apply_guards.$kind.$sid" "wrote a matrix despite refusing"
         GUARDS_OK=0
     fi
@@ -848,9 +893,12 @@ else
         fi
     done
     if [[ "$SMOKE_OK" -eq 1 ]]; then
-        # Metacells of a planted type should not straddle types: each holds one type's cells
+        # Metacells of a planted type should not straddle types: each holds one type's cells.
+        # The UMI target is the script's default, which the summary must record.
         assert "mc2_smoke" \
             "((lambda a, b, c: (a['sample']['status'] == 'ok' and a['sample']['n_metacells'] >= F.SMOKE_TYPES
+                                and a['sample']['params'].get('target_metacell_umis') == 30000
+                                and a['sample']['params'].get('gene_selection_relaxed') in (True, False)
                                 and a['sample']['fingerprint'] == b['sample']['fingerprint']
                                 and all(len(set(g)) == 1 for m, g in
                                         pd.Series(c.obs['truth'].astype(str).to_numpy()).groupby(c.obs['metacell'].astype(str).to_numpy())
@@ -858,7 +906,7 @@ else
                                 and all(x['x'] is not None for x in a['metacells'] if not x['pseudo']),
                                 f\"{a['sample']['n_metacells']} pure metacells with a UMAP, same fingerprint twice\"))(
                 load(A[0]), load(A[1]), read_h5ad(A[2])))" \
-            "Metacell2 recovers the planted types, the UMAP is computed, the same seed gives the same assignment" \
+            "Metacell2 recovers the planted types, the UMAP is computed, the same seed gives the same assignment, the UMI target is recorded" \
             "$WORKDIR/mc2_a_mc_summary.json" "$WORKDIR/mc2_b_mc_summary.json" "$WORKDIR/mc2_a_mc2_cells.h5ad"
     fi
 

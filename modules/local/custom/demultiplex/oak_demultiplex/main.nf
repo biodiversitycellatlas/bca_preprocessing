@@ -4,9 +4,9 @@ process OAK_DEMUX {
 
     // Every aliquot reads the whole run's FASTQs, so time follows them (params.dynamic_time), never below 1 h
     cpus   1
-    memory { 1.GB * task.attempt }
-    time   { BcaResources.scaledTime(
-        params.dynamic_time?.OAK_DEMUX, [fastq_cDNA, fastq_BC_UMI], task.attempt, 1) }
+    memory { BcaResources.attemptMemory(task, '1 GB') }
+    time   { BcaResources.attemptTime(task, BcaResources.scaledTime(
+        params.dynamic_time?.OAK_DEMUX, [fastq_cDNA, fastq_BC_UMI], 1, 1)) }
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
@@ -28,7 +28,7 @@ process OAK_DEMUX {
     def fastq_I2  = idx_files.find { it.name ==~ /.*_I2(_001)?\.f(ast)?q(\.gz)?/ }
     def p5 = meta.p5?.toString()?.trim()
     def p7 = meta.p7?.toString()?.trim()
-    def max_mm = params.oak_demux_max_mismatches != null ? params.oak_demux_max_mismatches : (params.seqtech_parameters[params.protocol].oak_demux_max_mismatches ?: 1)
+    def max_mm = params.oak_demux_max_mismatches != null ? params.oak_demux_max_mismatches : (params.seqtech_parameters[meta.protocol].oak_demux_max_mismatches ?: 1)
 
     if (!p5) {
         error "OAK sample '${meta.id}' has no i5 barcode. Fill in the 'p5' column of the samplesheet."

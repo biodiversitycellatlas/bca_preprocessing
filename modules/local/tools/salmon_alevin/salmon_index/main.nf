@@ -4,9 +4,9 @@ process SALMON_INDEX {
     // Memory tracks the size of the splici transcriptome being indexed. Coefficients live in
     // params.dynamic_memory; without an entry the request is process_high's 64 GB.
     cpus   8
-    time   { 2.h * task.attempt }
-    memory { BcaResources.scaledMemory(
-        params.dynamic_memory?.SALMON_INDEX, [splici_index_reference], task.attempt, 64) }
+    time   { BcaResources.attemptTime(task, '2h') }
+    memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(
+        params.dynamic_memory?.SALMON_INDEX, [splici_index_reference], 1, 64)) }
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
@@ -16,20 +16,23 @@ process SALMON_INDEX {
     input:
     path(splici_index_reference)
     val(index_suffix)
+    tuple val(kmer), val(k_suffix)  // k-mer length (odd, at most 31), resolved per protocol in mapping_alevin.nf; k_suffix
+                                    // '_k<k>' tells the indices apart when the run's protocols need several, else ''
 
     output:
-    path("salmon_index${index_suffix}/"), emit: salmon_index
+    path("salmon_index${index_suffix}${k_suffix}/"), emit: salmon_index
     path "versions.yml",   emit: versions
 
 
     script:
     """
     echo -e "\\n\\n==================  SALMON INDEX =================="
+    echo "k-mer length: ${kmer}"
     # Build reference index
     salmon index \\
         -t ${splici_index_reference}/*.fa \\
-        -i ./salmon_index${index_suffix} \\
-        -k 31 \\
+        -i ./salmon_index${index_suffix}${k_suffix} \\
+        -k ${kmer} \\
         -p ${task.cpus}
 
     cat <<-END_VERSIONS > versions.yml

@@ -40,11 +40,20 @@ def attach_annotation(ch_left, ch_annotation, Closure key_of) {
         .map { row -> row[1..-2] + [row[-1] ?: []] }
 }
 
+/*
+ * A 10x matrix directory resolved into its (mtx, barcodes, features) triplet: gzipped as the
+ * pipeline writes them, or plain in results published before that (lib/StarsoloMatrix.groovy).
+ * `matrix` names the matrix file, matrix.mtx.gz by default.
+ */
+def triplet_in(dir, String matrix = StarsoloMatrix.UNIQUE_FILE) {
+    return [ StarsoloMatrix.resolve(dir, matrix),
+             StarsoloMatrix.resolve(dir, StarsoloMatrix.BARCODES),
+             StarsoloMatrix.resolve(dir, StarsoloMatrix.FEATURES) ]
+}
+
 /* A matrix directory written by mtx_io.write_triplet, resolved back into a triplet. */
 def resolve_triplet(ch_dirs) {
-    return ch_dirs.map { meta, dir ->
-        [ meta, file("${dir}/matrix.mtx"), file("${dir}/barcodes.tsv"), file("${dir}/features.tsv") ]
-    }
+    return ch_dirs.map { meta, dir -> [ meta ] + triplet_in(dir) }
 }
 
 
@@ -53,11 +62,12 @@ def resolve_triplet(ch_dirs) {
     WORKFLOW TO RUN FILTERING
         The matrices travel as an (mtx, barcodes, features) triplet all the way through:
         doublet detection, optional doublet filtering and ambient-RNA denoising each read
-        and write that triplet, and MTX_TO_H5AD runs last, packing one .h5ad per matrix
-        that carries every annotation the stages before it produced.
+        and write that triplet, and MTX_TO_H5AD runs last, packing the cell-called matrix
+        of each sample and mapper into one .h5ad that carries every annotation the stages
+        before it produced: the doublet calls and CellSweep's denoised counts together.
 
         Each stage is optional and passes its input straight through when switched off, so
-        with everything off this is the plain triplet -> h5ad conversion it has always been.
+        with everything off this is the plain triplet -> h5ad conversion of the cell call.
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
@@ -83,16 +93,15 @@ workflow filtering_workflow {
 
         // Resolve each mapper's output directory into an (mtx, barcodes, features) triplet. In
         // STARsolo's raw/ the analysed matrix follows star_soloMultiMappers (lib/StarsoloMatrix.groovy);
-        // the filtered directories the pipeline writes always hold it as matrix.mtx.
-        def star_raw_matrix = StarsoloMatrix.rawFileName(params)
+        // the filtered directories the pipeline writes always hold it as matrix.mtx.gz.
+        // The raw matrix follows the sample's protocol.
         def ch_starsolo_raw = ch_starsolo_genefull50_raw.map { meta, dir ->
-            [ meta + [mapping_method: 'starsolo', datatype: 'raw'],
-              file("${dir}/${star_raw_matrix}"), file("${dir}/barcodes.tsv"), file("${dir}/features.tsv") ]
+            [ meta + [mapping_method: 'starsolo', datatype: 'raw'] ] +
+                triplet_in(dir, StarsoloMatrix.rawFileName(params, meta.protocol))
         }
 
         def ch_starsolo_filtered = ch_starsolo_genefull50_filtered.map { meta, dir ->
-            [ meta + [mapping_method: 'starsolo', datatype: 'filtered'],
-              file("${dir}/matrix.mtx"), file("${dir}/barcodes.tsv"), file("${dir}/features.tsv") ]
+            [ meta + [mapping_method: 'starsolo', datatype: 'filtered'] ] + triplet_in(dir)
         }
 
         // Alevin-fry's matrices are summed to one column per gene
@@ -278,6 +287,12 @@ workflow filtering_workflow {
          * from and no calls at all. CellSweep's own guidance is to remove doublets first;
          * annotating them is the conservative default here, and removal stays opt-in.
          *
+         * Its cells are the pipeline's cell call, as it stands after the optional doublet
+         * filter, and every other barcode is an empty droplet: so every cell-called barcode
+         * gets denoised counts. Where the unfiltered matrix is the cell call already
+         * (alevin-fry's full matrix without re-calling) there is no 'filtered' entry, the
+         * slot stays empty and CellSweep's own knee plot decides.
+         *
          * The reference GTF locates the mitochondrial genes (those on params.mt_contig) for
          * the MT filter applied before clustering.
          */
@@ -285,10 +300,16 @@ workflow filtering_workflow {
 
         if (params.perform_cellsweep) {
 
+            def ch_called_barcodes = ch_filtered_matrices.map { meta, _mtx, barcodes, _features ->
+                [sample_key.call(meta), barcodes]
+            }
+
+            def ch_cellsweep_input = params.perform_doublet_filtering
+                ? ch_ambient_matrices.map { row -> (row as List) + [[]] }
+                : ch_ambient_with_calls
+
             CELLSWEEP(
-                params.perform_doublet_filtering
-                    ? ch_ambient_matrices.map { row -> (row as List) + [[]] }
-                    : ch_ambient_with_calls,
+                attach_annotation(ch_cellsweep_input, ch_called_barcodes, sample_key),
                 ref_gtf
             )
 
@@ -300,17 +321,23 @@ workflow filtering_workflow {
         }
 
         /*
-         * Published AnnData objects, one per matrix, assembled last so that
-         * each carries whatever the stages above produced for it. Only the ambient matrices
-         * have denoised counts to merge; the cell-called ones get the doublet calls alone.
+         * The published AnnData object: one per sample and mapper, of the cell-called matrix,
+         * assembled last so that it carries the doublet calls and CellSweep's denoised counts
+         * together. The unfiltered matrices are not converted: their counts are published by
+         * the mapper, and nothing downstream reads them as h5ad.
          */
-        def ch_h5ad_ambient = params.perform_cellsweep
-            ? attach_annotation(ch_ambient_with_calls, ch_cellsweep_by_sample, sample_key)
-            : ch_ambient_with_calls.map { row -> (row as List) + [[]] }
+        def ch_h5ad_input = ch_filtered_with_calls
+        if (alevin_full_is_cell_called) {
+            ch_h5ad_input = ch_h5ad_input.mix(
+                ch_ambient_with_calls.filter { row -> row[0].datatype == 'full' }
+            )
+        }
 
-        def ch_h5ad_filtered = ch_filtered_with_calls.map { row -> (row as List) + [[]] }
+        def ch_h5ad = params.perform_cellsweep
+            ? attach_annotation(ch_h5ad_input, ch_cellsweep_by_sample, sample_key)
+            : ch_h5ad_input.map { row -> (row as List) + [[]] }
 
-        MTX_TO_H5AD(ch_h5ad_ambient.mix(ch_h5ad_filtered))
+        MTX_TO_H5AD(ch_h5ad)
         ch_versions = ch_versions.mix(MTX_TO_H5AD.out.versions)
 
     emit:

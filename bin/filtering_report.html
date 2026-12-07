@@ -2609,7 +2609,8 @@
             calledCellsRow(s),
             ["UMIs per cell", dv ? fmt(dv.medUmis, 0) : "–", "median"],
             ["Genes per cell", dv ? fmt(dv.medGenes, 0) : "–", "median"],
-            ["Metacells", fmt(s.n_metacells, 0), `target size ${p.target_metacell_size || "?"} cells`],
+            ["Metacells", fmt(s.n_metacells, 0), `target size ${p.target_metacell_size || "?"} cells` +
+                (p.target_metacell_umis ? `, ${fmt(p.target_metacell_umis, 0)} UMIs` : "")],
             ["Cells per metacell", s.n_metacells ? fmt(grouped / s.n_metacells, 0) : "–", "mean"],
             ["Outlier cells", fmt(groupCells(OUTLIERS), 0), "grouped with no metacell"],
             ["Ungrouped cells", fmt(groupCells(EXCLUDED), 0), "outside Metacell2's UMI range"],
@@ -4303,6 +4304,29 @@
         return _domain ? _domain.d : null;
     }
 
+    /*
+     * Why this sample's genes carry no domain: no pfam_annotation was given, its ids matched
+     * no gene of the GTF, or they matched but none of the sample's expressed genes is
+     * among the annotated ones. D.annotation is null without an annotation (or for a
+     * report built without the gene table's statistics).
+     */
+    function pfamMissingMessage() {
+        const A = D.annotation;
+        if (!A) return "No domain annotation was given (pfam_annotation), so genes cannot be filtered by domain.";
+        const file = `<code>${esc(A.annotation)}</code>`;
+        const list = (xs) => (xs || []).map(x => `<code>${esc(x)}</code>`).join(", ");
+        if (!A.annotation_rows_resolved) {
+            return `The domain annotation ${file} was given, but none of its ${count(A.annotation_rows || 0, "row")} ` +
+                   `matched a gene, transcript or protein id of the GTF` +
+                   (A.unresolved_examples?.length ? ` (annotation: ${list(A.unresolved_examples)}` +
+                        (A.gtf_id_examples?.length ? `; GTF: ${list(A.gtf_id_examples)}` : "") + ")" : "") +
+                   `, so genes cannot be filtered by domain. It was probably made for another gene set than the GTF.`;
+        }
+        return `The domain annotation ${file} gave domains to ${count(A.n_genes_with_domains || 0, "gene")} of the GTF ` +
+               `(${fmt(A.annotation_rows_resolved, 0)} of its ${count(A.annotation_rows || 0, "row")} matched), ` +
+               `but none of them is among this sample's expressed genes, so genes cannot be filtered by domain.`;
+    }
+
     function renderDomains(s) {
         const U = D.universes[s.universe];
         const gs = gstate();
@@ -4310,7 +4334,10 @@
         document.getElementById("pfam-views").classList.toggle("hidden", !hasDomains);
         document.getElementById("pfam-missing").classList.toggle("hidden", hasDomains);
         document.getElementById("genes-row").classList.toggle("single", !hasDomains);
-        if (!hasDomains) return;
+        if (!hasDomains) {
+            document.getElementById("pfam-missing").innerHTML = pfamMissingMessage();
+            return;
+        }
 
         const { stats, total } = cachedDomainStats(s);
         const matcher = domainMatcher(document.getElementById("pfam-search").value);

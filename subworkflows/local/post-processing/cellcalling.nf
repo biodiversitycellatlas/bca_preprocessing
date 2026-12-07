@@ -34,7 +34,7 @@ include { SUBSET_STARSOLO_CELLS          } from '../../../modules/local/custom/m
         every matrix published for a sample describes the same cells.
 
         With a multi-gene STARsolo matrix (star_soloMultiMappers "EM" etc., see
-        lib/StarsoloMatrix.groovy) the cutoff filters raw/UniqueAndMult-<type>.mtx and the
+        lib/StarsoloMatrix.groovy) the cutoff filters raw/UniqueAndMult-<type>.mtx.gz and the
         curve is derived from that matrix, like alevin-fry's, since STAR's own curve counts
         unique-gene UMIs only. STAR's own cell call keeps its cells (it was made on unique
         counts), but its filtered/ directory holds the unique matrix only, so the raw
@@ -60,13 +60,12 @@ workflow cellcalling_workflow {
         def ch_matrix_stats       = channel.empty()
         def ch_versions           = channel.empty()
 
-        // The matrix analysed in STARsolo's raw/ ('' for alevin-fry, whose directory holds one)
-        def matrix_name      = mapper == 'starsolo' ? StarsoloMatrix.rawFileName(params) : ''
+        // The matrix analysed in STARsolo's raw/ follows each sample's protocol (matrixName below)
 
         if (params.cellfilter_method in ["second_derivative", "manual_cutoff"]) {
             // The caller reads the raw count directory: the curve is derived from its matrix,
             // and the ambient test that chooses the boundary needs the counts themselves
-            def ch_curve_input = matrix.map { meta, raw_dir -> [meta, mapper, raw_dir, matrix_name] }
+            def ch_curve_input = matrix.map { meta, raw_dir -> [meta, mapper, raw_dir, matrixName(mapper, meta)] }
             SECONDDERIV_CELLCALLING(ch_curve_input)
 
             // Join on meta so every sample is filtered on its own cutoff. alevin-fry has no
@@ -76,7 +75,7 @@ workflow cellcalling_workflow {
                 ? ch_with_cutoff.join(cellreads_stats)
                 : ch_with_cutoff.map { meta, mtx_dir, cutoff -> [meta, mtx_dir, cutoff, []] }
 
-            FILTER_MATRICES(ch_filter_input.map { meta, mtx_dir, cutoff, cellreads -> [meta, mapper, mtx_dir, cutoff, cellreads, matrix_name] })
+            FILTER_MATRICES(ch_filter_input.map { meta, mtx_dir, cutoff, cellreads -> [meta, mapper, mtx_dir, cutoff, cellreads, matrixName(mapper, meta)] })
 
             ch_filtered_mtx       = FILTER_MATRICES.out.filtered_matrix
             ch_secondderiv_stats  = FILTER_MATRICES.out.filter_stats
@@ -85,18 +84,21 @@ workflow cellcalling_workflow {
             ch_secondderiv_cutoff = SECONDDERIV_CELLCALLING.out.cutoff
             ch_versions           = ch_versions.mix(SECONDDERIV_CELLCALLING.out.versions, FILTER_MATRICES.out.versions)
 
-        } else if (matrix_name && matrix_name != StarsoloMatrix.UNIQUE_FILE) {
-            // STAR's own cell call, applied to the multi-gene matrix
+        } else {
+            // The mapper's own cell call: as it is for a unique-gene matrix (and alevin-fry),
+            // applied to the multi-gene matrix for the samples analysed on one
+            def ch_own_call = mapper_filtered.branch { meta, _filtered_dir ->
+                multi:  matrixName(mapper, meta) && matrixName(mapper, meta) != StarsoloMatrix.UNIQUE_FILE
+                unique: true
+            }
             def ch_subset_input = matrix
-                .join(mapper_filtered)
-                .map { meta, raw_dir, filtered_dir -> [meta, raw_dir, file("${filtered_dir}/barcodes.tsv"), matrix_name] }
+                .join(ch_own_call.multi)
+                .map { meta, raw_dir, filtered_dir -> [meta, raw_dir, StarsoloMatrix.resolve(filtered_dir, StarsoloMatrix.BARCODES), matrixName(mapper, meta)] }
 
             SUBSET_STARSOLO_CELLS(ch_subset_input)
-            ch_filtered_mtx = SUBSET_STARSOLO_CELLS.out.filtered_matrix
+            ch_filtered_mtx = SUBSET_STARSOLO_CELLS.out.filtered_matrix.mix(ch_own_call.unique)
             ch_matrix_stats = SUBSET_STARSOLO_CELLS.out.matrix_stats
             ch_versions     = ch_versions.mix(SUBSET_STARSOLO_CELLS.out.versions)
-        } else {
-            ch_filtered_mtx = mapper_filtered
         }
 
         // The velocity matrices take their cell set from whichever GeneFull_Ex50pAS cell call is
@@ -104,7 +106,7 @@ workflow cellcalling_workflow {
         // describes the same cells. This runs under every cellfilter_method.
         def ch_velocyto_input = velocyto_raw
             .join(ch_filtered_mtx)
-            .map { meta, raw_dir, filtered_dir -> [meta, raw_dir, file("${filtered_dir}/barcodes.tsv")] }
+            .map { meta, raw_dir, filtered_dir -> [meta, raw_dir, StarsoloMatrix.resolve(filtered_dir, StarsoloMatrix.BARCODES)] }
 
         SUBSET_VELOCYTO_MATRICES(ch_velocyto_input)
         ch_versions = ch_versions.mix(SUBSET_VELOCYTO_MATRICES.out.versions)
@@ -118,6 +120,18 @@ workflow cellcalling_workflow {
         secondderiv_cutoff = ch_secondderiv_cutoff
         matrix_stats       = ch_matrix_stats
         versions           = ch_versions
+}
+
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    FUNCTIONS
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+// The matrix analysed in STARsolo's raw/ for the sample's protocol; '' for alevin-fry,
+// whose directory holds one
+def matrixName(String mapper, Map meta) {
+    return mapper == 'starsolo' ? StarsoloMatrix.rawFileName(params, meta.protocol) : ''
 }
 
 /*

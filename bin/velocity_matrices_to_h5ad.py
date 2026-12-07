@@ -6,9 +6,10 @@ RNA velocity tools (scVelo, velocyto, CellRank) expect one object carrying
 ``layers["spliced"]`` and ``layers["unspliced"]``, not three loose matrices. Both
 mappers in this pipeline can produce the underlying counts, in different shapes:
 
-  --starsolo-dir  a STARsolo ``Velocyto`` directory, holding ``spliced.mtx``,
-                  ``unspliced.mtx`` and ``ambiguous.mtx`` over a shared
-                  ``barcodes.tsv`` / ``features.tsv``.
+  --starsolo-dir  a STARsolo ``Velocyto`` directory, holding ``spliced.mtx.gz``,
+                  ``unspliced.mtx.gz`` and ``ambiguous.mtx.gz`` over a shared
+                  ``barcodes.tsv.gz`` / ``features.tsv.gz`` (or the plain names, in
+                  results published before the pipeline gzipped its matrices).
   --alevin-dir    an alevin-fry USA-mode quant directory, where the spliced (S),
                   unspliced (U) and ambiguous (A) counts are three column blocks
                   of one ``quants_mat.mtx`` (see ``alevin_usa.py``).
@@ -43,6 +44,7 @@ import pandas as pd
 import scipy.io as sio
 import scipy.sparse as sp
 
+import mtx_io
 from alevin_usa import sum_blocks, usa_genes
 
 # The three layers, in the order they are reported. Keys are the AnnData layer names.
@@ -69,7 +71,7 @@ def parse_args() -> argparse.Namespace:
         description="Build a velocity-ready AnnData object with spliced/unspliced/ambiguous layers."
     )
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--starsolo-dir", help="STARsolo Velocyto directory (spliced.mtx, unspliced.mtx, ambiguous.mtx)")
+    source.add_argument("--starsolo-dir", help="STARsolo Velocyto directory (spliced, unspliced and ambiguous .mtx.gz, or plain)")
     source.add_argument("--alevin-dir", help="alevin-fry USA-mode quant directory (quants_mat.mtx)")
     parser.add_argument("-o", "--out", required=True, help="Output .h5ad file")
     parser.add_argument("--sample-id", default=None, help="Value for adata.obs['sample_id']")
@@ -89,23 +91,25 @@ def load_starsolo(dirpath: str) -> Tuple[Dict[str, sp.csr_matrix], List[str], Li
     orientation is decided from the axis lengths rather than assumed, so a matrix
     that has already been transposed upstream is handled too.
     """
-    barcodes_path = os.path.join(dirpath, "barcodes.tsv")
-    features_path = os.path.join(dirpath, "features.tsv")
-    if not os.path.exists(features_path):
-        features_path = os.path.join(dirpath, "genes.tsv")
+    # Each file gzipped, or plain in results published before the pipeline gzipped its matrices
+    def find(name: str) -> str:
+        try:
+            return mtx_io.resolve(dirpath, name)
+        except FileNotFoundError as exc:
+            raise SystemExit(f"Error: {exc}; is {dirpath} a STARsolo Velocyto directory?")
 
-    for path in (barcodes_path, features_path):
-        if not os.path.exists(path):
-            raise SystemExit(f"Error: {path} not found; is {dirpath} a STARsolo Velocyto directory?")
+    barcodes_path = find(mtx_io.BARCODES_FILE)
+    try:
+        features_path = mtx_io.resolve(dirpath, mtx_io.FEATURES_FILE)
+    except FileNotFoundError:
+        features_path = find("genes.tsv")
 
     barcodes = pd.read_csv(barcodes_path, header=None, sep="\t").iloc[:, 0].astype(str).tolist()
     features = pd.read_csv(features_path, header=None, sep="\t").iloc[:, 0].astype(str).tolist()
 
     layers: Dict[str, sp.csr_matrix] = {}
     for layer in _LAYERS:
-        matrix_path = os.path.join(dirpath, f"{layer}.mtx")
-        if not os.path.exists(matrix_path):
-            raise SystemExit(f"Error: {matrix_path} not found; is {dirpath} a STARsolo Velocyto directory?")
+        matrix_path = find(f"{layer}.mtx.gz")
 
         mat = sio.mmread(matrix_path).tocsr()
 

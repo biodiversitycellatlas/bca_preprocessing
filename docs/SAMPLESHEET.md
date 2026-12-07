@@ -10,7 +10,8 @@ The samplesheet lists the samples of a run, where their reads are, and how they 
 4. [CRAM input](#cram-input)
 5. [Several rows for one sample](#several-rows-for-one-sample)
 6. [Combining samples](#combining-samples)
-7. [Examples](#examples)
+7. [Several protocols in one run](#several-protocols-in-one-run)
+8. [Examples](#examples)
 
 ---
 
@@ -35,15 +36,16 @@ More samplesheets are in [`examples/`](../examples/README.md) and under [Example
 | Column | Required | Content |
 |--------|----------|---------|
 | `sample` | Yes | Sample name, without spaces. Rows with the same name are merged before mapping, see [Several rows for one sample](#several-rows-for-one-sample). |
+| `protocol` | No | The sample's protocol, one of those of the [`protocol` parameter](PROTOCOLS_AND_WHITELISTS.md#overview). Gives every sample its own, in place of the `protocol` parameter. With the column, every row needs one. See [Several protocols in one run](#several-protocols-in-one-run). |
 | `fastq_cDNA` | Yes, unless `cram` | The FASTQ holding the cDNA, ending in `.fastq.gz`, `.fq.gz`, `.fastq` or `.fq`. Which read this is depends on the protocol, see [Columns per protocol](#columns-per-protocol). |
 | `fastq_BC_UMI` | Yes, unless `cram` | The FASTQ holding the cell barcode and UMI. |
 | `fastq_indices` | OAK, ScaleBio | The index read FASTQs. A glob such as `Undetermined_S0_I*` gives both. |
 | `cram` | No | Unaligned CRAM or BAM files, in place of the three FASTQ columns. See [CRAM input](#cram-input). |
-| `expected_cells` | Yes | A positive whole number: the cells you expect. STARsolo's cell filter and CellSweep use it, and the second-derivative cell calling uses it only to break ties. Both reports show it next to the cells called. See [Cell calling](CONFIGURATION_PARAMETERS.md#cell-calling). |
+| `expected_cells` | Yes | A positive whole number: the cells you expect. STARsolo's cell filter uses it, and the second-derivative cell calling only to break ties (CellSweep only for alevin-fry under `"star_solocellfilter"`, where it draws its own cell/empty line). Both reports show it next to the cells called. See [Cell calling](CONFIGURATION_PARAMETERS.md#cell-calling). |
 | `manual_cutoff` | With `cellfilter_method = "manual_cutoff"` | The UMI threshold of the sample's cells. With that method every sample needs one, or the run stops. With any other method the column is ignored, with a warning. |
 | `p5` | OAK, sci-RNA-seq3, ScaleBio | Depends on the protocol, see [Columns per protocol](#columns-per-protocol). |
 | `p7` | OAK, sci-RNA-seq3 | Depends on the protocol, see [Columns per protocol](#columns-per-protocol). |
-| `rt` | Parse, sci-RNA-seq3, ScaleBio | The sample's reverse-transcription wells or barcodes, in the protocol's notation. |
+| `rt` | Parse, sci-RNA-seq3, ScaleBio; optional for SPLiT-seq | The sample's reverse-transcription wells or barcodes, in the protocol's notation. |
 | `qc_report` | No | A group name, without spaces. Samples with the same group are shown together in `dashboard.html`. See [Combining samples](#combining-samples). |
 | `filtering_report` | No | A group name, without spaces. Samples with the same group are pooled into one Metacell2 run and one entry of `filtering_report.html`. See [Combining samples](#combining-samples). |
 
@@ -52,9 +54,10 @@ More samplesheets are in [`examples/`](../examples/README.md) and under [Example
 
 | `protocol` | `fastq_cDNA` | `fastq_BC_UMI` | `fastq_indices` | `p5` | `p7` | `rt` |
 |------------|--------------|----------------|-----------------|------|------|------|
-| `10xv1` - `10xv4` | R2 | R1 | - | - | - | - |
+| `10xv2` - `10xv4` | R2 | R1 | - | - | - | - |
 | `oak_v1` | R2 | R1 | I1 and I2 | i5 sequence | i7 sequence (optional) | - |
 | `parse_biosciences_*` | R1 | R2 | - | - | - | RT wells |
+| `splitseq_v1` | R1 | R2 | - | - | - | RT wells (optional) |
 | `bd_rhapsody_*` | R2 | R1 | - | - | - | - |
 | `sciRNAseq3` | R2 | R1 | - | p5 name | p7 name | RT names |
 | `marsseq_v1`, `marsseq_v2` | R1 | R2 | - | - | - | - |
@@ -89,6 +92,23 @@ One row per aliquot, each with its own `sample` name. All rows of a channel poin
 - selections are joined by commas without spaces. The commas would split the CSV field, so put the value in double quotes: `"A1-A6,B1:D3,C4"`.
 
 Every sublibrary reuses the same barcode combinations for other cells. Give a sample one row per sublibrary, each with its own `sample` name and the same `rt` wells, and combine them with [`qc_report` and `filtering_report`](#combining-samples).
+
+
+### SPLiT-seq
+
+Read 2 must be at least 94 nt, see [SPLiT-seq](PROTOCOLS_AND_WHITELISTS.md#split-seq). Give each sublibrary (i7 index) its own row and its own `sample` name; the same barcodes in two sublibraries are two different cells.
+
+`rt` is optional. Left empty, the row takes every read of its sublibrary. To split a sublibrary into the samples loaded into different RT wells, give one row per sample, all pointing to the sublibrary's FASTQs, with the sample's wells in `rt`, in the [Parse notation](#parse-biosciences) on the 48 RT wells `A1`-`D12`:
+
+```csv
+sample,fastq_cDNA,fastq_BC_UMI,rt
+sub1_larva,sub1_R1.fastq.gz,sub1_R2.fastq.gz,A1-B12
+sub1_adult,sub1_R1.fastq.gz,sub1_R2.fastq.gz,C1-D12
+sub2_larva,sub2_R1.fastq.gz,sub2_R2.fastq.gz,A1-B12
+sub2_adult,sub2_R1.fastq.gz,sub2_R2.fastq.gz,C1-D12
+```
+
+Combine the sublibraries of a sample with [`qc_report` and `filtering_report`](#combining-samples).
 
 
 ### sci-RNA-seq3
@@ -155,7 +175,7 @@ Samplesheet rows can be combined at three points. Which one is right depends on 
 
 Rows that hold different cells must not share a `sample` name. Their barcodes overlap, so merging their reads before mapping turns two cells with the same barcode into one, and mixes their empty droplets. This happens with:
 - one sample loaded on several 10x or BD channels;
-- the sublibraries of a Parse, ScaleBio or sci-RNA-seq3 experiment, which reuse the same barcode combinations;
+- the sublibraries of a Parse, SPLiT-seq, ScaleBio or sci-RNA-seq3 experiment, which reuse the same barcode combinations;
 - the plates of a ScaleBio Extended Throughput run;
 - the aliquots of an overloaded 10x channel (OAK).
 
@@ -180,7 +200,7 @@ The `filtering_report` groups need `perform_metacells = true`; without it they a
 | Situation | `qc_report` | `filtering_report` |
 |-----------|-------------|--------------------|
 | One sample on several 10x or BD channels | the sample | the sample, or its condition |
-| Sublibraries of one Parse, ScaleBio or sci-RNA-seq3 experiment, one row per sublibrary | the sample | the sample |
+| Sublibraries of one Parse, SPLiT-seq, ScaleBio or sci-RNA-seq3 experiment, one row per sublibrary | the sample | the sample |
 | ScaleBio Extended Throughput plates (`sampleX_AP1`, `sampleX_AP2`) | `sampleX` | `sampleX` |
 | Aliquots of one overloaded 10x channel (OAK) | the channel | the sample or condition |
 | The wells of a sample split into rows, to see the quality of each well | the well or replicate | the condition |
@@ -215,6 +235,44 @@ The groups are read from the samplesheet when the run starts, and are not part o
 A [`post_mapping`](usage.md#re-running-after-mapping-post_mapping) run reads the groups from the current samplesheet as well.
 
 A metacell selection made before the groups changed no longer applies to the changed groups. Export a new one from the new report, see [Filtering UMI matrices](usage.md#filtering-umi-matrices-two-passes).
+
+
+## Several protocols in one run
+
+Samples made with different protocols can share a run when they share a reference. Give each row its protocol in a `protocol` column:
+
+```csv
+sample,protocol,fastq_cDNA,fastq_BC_UMI,expected_cells
+liver_10x,10xv3,liver_R2.fastq.gz,liver_R1.fastq.gz,5000
+brain_10x,10xv2,brain_R2.fastq.gz,brain_R1.fastq.gz,3000
+```
+
+and each protocol its whitelist in `bc_whitelist`, as a map from protocol to whitelist(s):
+
+```groovy
+params {
+    bc_whitelist = [
+        '10xv3': "https://teichlab.github.io/scg_lib_structs/data/10X-Genomics/3M-february-2018.txt.gz",
+        '10xv2': "/path/to/737K-august-2016.txt"
+    ]
+}
+```
+
+or in a `-params-file`:
+
+```yaml
+bc_whitelist:
+  10xv3: https://teichlab.github.io/scg_lib_structs/data/10X-Genomics/3M-february-2018.txt.gz
+  10xv2: /path/to/737K-august-2016.txt
+```
+
+- With the column, every row needs its protocol, and the `protocol` parameter is ignored (with a warning). Without the column, `protocol` is used for every sample, as before.
+- `bc_whitelist` as a string (whitespace-separated URLs or paths, also on the command line) is only for a run of one protocol; a run of several stops when it is given. The map works for any run. Each entry takes what the string takes: whitespace-separated URLs or paths, or a list of them (`'splitseq_v1': ['bc1.txt', 'bc2.txt', 'bc3.txt']`).
+- The map's keys are protocols. Quote them in a configuration file (`'10xv3'`), as a key starting with a digit is not a name. An unknown key stops the run; the entry of a protocol no sample has is ignored with a warning, and a protocol without an entry runs without a whitelist (`seqspec` takes its seqspec file's onlists).
+- Every sample is pre-processed and mapped with its own protocol's settings from [`conf/seqtech_parameters.config`](../conf/seqtech_parameters.config). Settings that describe one protocol's read layout (`star_soloTypestring`, `star_soloCBmatchWLtype`, `alevin_bc_geometry`, `alevin_umi_geometry`, `alevin_read_geometry`, `marsseq_read1_design`, `marsseq_read2_design`) would be applied to every protocol, so a run of several stops when one is set. Other custom settings (e.g. `star_extraargs`, `perform_trimming`, `star_soloMultiMappers`) apply to every sample.
+- The variants of 10x Genomics (`10xv2`-`10xv4`), BD Rhapsody and MARS-seq can be mixed. The other platforms take run-wide inputs (ScaleBio's barcode lists, Parse's well list, the one `seqspec_file`), so a run holds at most one Parse, one ScaleBio and one seqspec protocol, which can be combined with any of the others.
+- One STAR index is built for all samples. sci-RNA-seq3 asks for other index settings than the other protocols, so a run that mixes it with them needs `star_genomeSAindexNbases` and `star_genomeSAsparseD` set. alevin-fry builds one salmon index per k-mer length the protocols need (ScaleBio uses 23), published as `salmon_index_k<k>`.
+- The run's protocols must all fit one `cram_type` when samples are read from CRAMs.
 
 
 ## Examples

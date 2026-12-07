@@ -372,33 +372,22 @@ fi
 # --------------------------------------------------------------------------
 
 ONE="$WORKDIR/combine_scd_AnySinglet/c_w_combined_assignments.tsv"
-TRIPLET="$WORKDIR/triplet"
 if [[ ! -f "$ONE" ]]; then
     record SKIP "filter_single" "no one-tool table"
 elif ! "$PYTHON" -c "import matplotlib" >/dev/null 2>&1; then
     record SKIP "filter_single" "matplotlib missing"
 else
-    "$PYTHON" -W ignore - "$MIXED" "$TRIPLET" <<'EOF'
-import gzip, os, sys
-import scipy.io
-src, out = sys.argv[1:]
-os.makedirs(out, exist_ok=True)
-with gzip.open(src + "/matrix.mtx.gz") as f:
-    scipy.io.mmwrite(out + "/matrix.mtx", scipy.io.mmread(f))
-for name in ("barcodes", "features"):
-    with gzip.open(f"{src}/{name}.tsv.gz", "rt") as f, open(f"{out}/{name}.tsv", "w") as g:
-        g.write(f.read())
-EOF
+    # The gzipped 10x triplet as the pipeline writes it; the filtered one is written gzipped too
     if run_logged "$BCA_TEST_LOGDIR/doublet_detection_filter_single.log" \
             env PYTHONPATH="$BIN" MPLBACKEND=Agg "$PYTHON" "$BIN/filter_doublets.py" \
-            --mtx "$TRIPLET/matrix.mtx" --barcodes "$TRIPLET/barcodes.tsv" --features "$TRIPLET/features.tsv" \
+            --mtx "$MIXED/matrix.mtx.gz" --barcodes "$MIXED/barcodes.tsv.gz" --features "$MIXED/features.tsv.gz" \
             --combined_results "$ONE" --method AnySinglet --outdir "$WORKDIR/filtered" \
             --summary_txt "$WORKDIR/filter_summary.txt" --image_prefix "$WORKDIR/single_"; then
         assert "filter_single" \
             "(lambda kept, d: (len(kept) == 660 - len(d) and not (set(kept) & d),
                                f'{len(d)} scDblFinder doublets removed, {len(kept)} kept, plot written'))
-             ([l.strip() for l in open(A[0]) if l.strip()], calls(A[1], 'AnySinglet_DropletType'))" \
-            "" "$WORKDIR/filtered/barcodes.tsv" "$ONE"
+             ([l.strip() for l in __import__('gzip').open(A[0], 'rt') if l.strip()], calls(A[1], 'AnySinglet_DropletType'))" \
+            "" "$WORKDIR/filtered/barcodes.tsv.gz" "$ONE"
         [[ -f "$WORKDIR/single_doublet_filtering_summary.png" ]] \
             || record FAIL "filter_single.plot" "no summary plot"
     else

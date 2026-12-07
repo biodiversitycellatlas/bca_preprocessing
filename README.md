@@ -32,6 +32,7 @@ This nextflow pipeline is designed to pre-process single-cell and single-nucleus
 
 - 10x Genomics
 - Parse Biosciences
+- SPLiT-seq
 - BD Rhapsody
 - OAK
 - sci-RNA-seq3
@@ -156,14 +157,13 @@ output_directory/
 ├── pipeline_info/                  # Run configuration, samplesheet, parameters
 |
 ├── genome/                         # Generated reference indices
-├── demultiplex/                    # Demultiplexed FASTQ files (Protocol-dependent)
+├── demultiplex/                    # Demultiplexed FASTQ files, MARS-seq's rebuilt reads (Protocol-dependent)
 ├── fastp/                          # Trimmed FASTQ files (Protocol-dependent)
-├── marsseq_reformat/               # Reconstructed reads (MARS-seq only)
 ├── fastqc/                         # Quality control reports for raw FASTQ files
 ├── mapping_STARsolo/               # STARsolo alignments, matrices and statistics
 ├── mapping_alevin/                 # (Optional) alevin-fry matrices and AlevinQC
-├── anndata/                        # Count matrices converted to .h5ad
-│   └── <analytical_run>/velocity/  # (Optional) Spliced/unspliced layers for RNA velocity
+├── anndata/                        # The cell-called matrix as .h5ad, with doublet and ambient RNA calls
+│   └── <analytical_run>/           # <id>.h5ad, and (optional) <id>_velocity.h5ad for RNA velocity
 ├── rRNA_mtDNA/                     # rRNA, mtDNA and antisense reads (runs with a BAM)
 ├── cellsweep/                      # (Optional) CellSweep ambient RNA removal
 ├── doublet_filtering/              # (Optional) Scrublet, scDblFinder and consensus calls

@@ -27,6 +27,8 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
+import mtx_io
+
 
 def parse_args():
     """
@@ -63,7 +65,7 @@ def parse_args():
     parser.add_argument(
         "-c", "--cell-barcodes", required=False,
         help=(
-            "Path to the barcodes.tsv of the filtered count matrix. When given, "
+            "Path to the barcodes.tsv.gz (or plain) of the filtered count matrix. When given, "
             "cells are split on membership of that set instead of on --min-reads, "
             "which makes the plots agree with the matrix that was actually "
             "filtered"
@@ -73,7 +75,7 @@ def parse_args():
 
 
 def load_cell_barcodes(path):
-    """Read the called-cell barcodes from a filtered matrix's ``barcodes.tsv``.
+    """Read the called-cell barcodes from a filtered matrix's ``barcodes.tsv.gz`` (or plain).
 
     Returns a set of barcodes, or ``None`` when no usable file was given, in
     which case the caller falls back to the read threshold.
@@ -135,9 +137,11 @@ def load_velocyto_unspliced(solo_dir):
     equal. Returns a Series indexed by barcode, or ``None`` when Velocyto was not run.
     """
     vdir = os.path.join(solo_dir, "Velocyto", "raw")
-    paths = {kind: os.path.join(vdir, f"{kind}.mtx") for kind in ("spliced", "unspliced", "ambiguous")}
-    bc_path = os.path.join(vdir, "barcodes.tsv")
-    if not all(os.path.exists(p) for p in [*paths.values(), bc_path]):
+    # Gzipped, or plain in results published before the pipeline gzipped its matrices
+    try:
+        paths = {kind: mtx_io.resolve(vdir, f"{kind}.mtx.gz") for kind in ("spliced", "unspliced", "ambiguous")}
+        bc_path = mtx_io.resolve(vdir, mtx_io.BARCODES_FILE)
+    except FileNotFoundError:
         return None
 
     totals = {kind: np.asarray(scipy.io.mmread(p).tocsc().sum(axis=0)).ravel()
@@ -288,7 +292,7 @@ def main():
 
     # Every barcode STARsolo saw, in the raw matrix's order
     barcodes = [str(bc) for bc in read_barcodes(
-        os.path.join(solo_out, "GeneFull_Ex50pAS/raw/barcodes.tsv")
+        mtx_io.resolve(os.path.join(solo_out, "GeneFull_Ex50pAS", "raw"), mtx_io.BARCODES_FILE)
     )]
 
     # Read counts per barcode, from CALC_READ_METRICS' pass over the BAM

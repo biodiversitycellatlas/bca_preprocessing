@@ -9,15 +9,25 @@ process STARSOLO_ALIGN {
     tag "${meta.id}"
 
     // Memory and time track the size of the FASTQs being read, never below what the genome index needs.
-    // CPUs step up above a size in params.dynamic_cpus, and by default 8 while unset. A retry
-    // keeps the same count: retries follow memory kills, and memory and time already double.
+    // A bam_only pass (GeneExt input: no solo features, tags or unmapped reads) has its own,
+    // smaller memory entry. A GeneExt re-mapping takes its time from the earlier pass over the
+    // same reads (prior_minutes, by base sample id) when that is known.
+    // CPUs step up above a size in params.dynamic_cpus, and by default 8 while unset, and stay
+    // the same on a retry. A retry doubles only what the failure called for: time after a
+    // wall-time kill (140), memory after an out-of-memory kill (137), both otherwise.
     cpus   { BcaResources.tieredCpus(
         params.dynamic_cpus?.STARSOLO_ALIGN, [fastq_cDNA, fastq_BC_UMI], 1, 8) }
-    time   { BcaResources.scaledTime(
-        params.dynamic_time?.STARSOLO_ALIGN, [fastq_cDNA, fastq_BC_UMI], task.attempt, 7) }
-    memory { BcaResources.scaledMemory(
-        params.dynamic_memory?.STARSOLO_ALIGN,
-        [fastq_cDNA, fastq_BC_UMI], task.attempt, 32, genome_index_files) }
+    time   { BcaResources.attemptTime(task,
+        BcaResources.priorTime(params.dynamic_time?.STARSOLO_ALIGN, prior_minutes?.get(meta.base_id),
+            BcaResources.scaledTime(params.dynamic_time?.STARSOLO_ALIGN, [fastq_cDNA, fastq_BC_UMI], 1, 7))) }
+    memory { BcaResources.attemptMemory(task,
+        BcaResources.scaledMemory(
+            bam_only ? params.dynamic_memory?.STARSOLO_ALIGN_BAM_ONLY : params.dynamic_memory?.STARSOLO_ALIGN,
+            [fastq_cDNA, fastq_BC_UMI], 1, 32, genome_index_files)) }
+
+    // A third attempt: a sample that maps several times slower per GB than the time model
+    // assumes needs more than one doubling
+    maxRetries 2
 
     // Exit 42 from bin/mapping_rate_guard.sh (mapping rate below params.min_mapping_rate)
     // aborts the pipeline or drops the sample; other exit codes follow conf/base.config.
@@ -35,6 +45,7 @@ process STARSOLO_ALIGN {
     path genome_index_files
     path(seqspec_layout, stageAs: 'seqspec_layout/*')
     val mapping_flag_dir
+    val prior_minutes   // [base_id: minutes] of an earlier STAR pass over the same reads; [:] for none
 
     output:
     tuple val(meta), path("*_Log.final.out"),                   emit: log_final_file
@@ -51,7 +62,7 @@ process STARSOLO_ALIGN {
 
     script:
     // Retrieve settings from custom parameters if set, otherwise from conf/seqtech_parameters.config.
-    def seqtech = params.seqtech_parameters[params.protocol]
+    def seqtech = params.seqtech_parameters[meta.protocol]
 
     def star_soloTypestring    = setting(seqtech, 'star_soloTypestring')
     def star_soloCBmatchWLtype = setting(seqtech, 'star_soloCBmatchWLtype')
@@ -69,12 +80,18 @@ process STARSOLO_ALIGN {
     // star_soloTypestring is set. A split-barcode layout (CB_UMI_Complex) cannot use the
     // 1MM_multi* whitelist matching of CB_UMI_Simple, so it switches to the layout's
     // matching, unless star_soloCBmatchWLtype is set.
-    def use_seqspec_layout     = seqspec_layout && !star_soloTypestring
+    def use_seqspec_layout     = meta.protocol == 'seqspec' && seqspec_layout && !star_soloTypestring
     def keep_cbmatch           = params.star_soloCBmatchWLtype != null || !"${star_soloCBmatchWLtype}".startsWith('1MM_multi')
 
     // The protocol's extra arguments, then the custom ones: a custom option replaces the
     // protocol's option of the same name, the others are kept (lib/StarSettings.groovy)
     def star_extraargs         = StarSettings.mergeArgs(seqtech.star_extraargs, params.star_extraargs)
+
+    // Options of the extra arguments replace the read layout's own of the same name (e.g.
+    // --soloBarcodeReadLength of a seqspec layout), as STAR refuses an option given twice.
+    // The options the pipeline writes into the command line itself cannot be repeated there:
+    // PIPELINE_INITIALISATION stops such a run (StarSettings.templateConflicts).
+    def extra_options          = StarSettings.options(star_extraargs).join(' ')
 
     // star_soloStrand, or by default Reverse for a sample read from an Ultima CRAM and Forward otherwise
     def star_soloStrand        = StarSettings.strand(params.star_soloStrand, params.cram_type, meta.input_format)
@@ -82,10 +99,19 @@ process STARSOLO_ALIGN {
     // Minimal STARsolo run with only one feature enabled for 'geneext_only' mode.
     def solo_features = bam_only ? ['Gene'] : star_soloFeatures.tokenize(' ').findAll { it }
 
+    // Convert empty bc_whitelist to None
+    def whitelists = (bc_whitelist instanceof List ? bc_whitelist : [bc_whitelist]).findAll { wl -> wl }
+    def safe_bc_whitelist = whitelists ? whitelists.join(' ') : 'None'
+
     // params.perform_velocity adds the spliced/unspliced/ambiguous matrices used for RNA
     // velocity. STAR computes Velocyto from the Gene feature and exits without it, so Gene is
-    // added back for a custom star_soloFeatures that left it out.
-    if (params.perform_velocity && !bam_only) {
+    // added back for a custom star_soloFeatures that left it out. STAR 2.7.11b segfaults in
+    // Velocyto counting without a whitelist (MARS-seq has none), so such a sample gets none:
+    // its Velocyto/raw output is optional and the velocity steps skip the sample.
+    def velocity_skipped = params.perform_velocity && !bam_only && !whitelists
+    if (velocity_skipped) {
+        solo_features = solo_features.findAll { feature -> feature != 'Velocyto' }
+    } else if (params.perform_velocity && !bam_only) {
         if (!solo_features.contains('Gene')) { solo_features = ['Gene'] + solo_features }
         if (!solo_features.contains('Velocyto')) { solo_features << 'Velocyto' }
     }
@@ -96,10 +122,6 @@ process STARSOLO_ALIGN {
 
     // Disable unmapped reads for 'geneext_only' mode.
     def star_outSAMunmapped_effective  = bam_only ? 'None' : star_outSAMunmapped
-
-    // Convert empty bc_whitelist to None
-    def whitelists = (bc_whitelist instanceof List ? bc_whitelist : [bc_whitelist]).findAll { wl -> wl }
-    def safe_bc_whitelist = whitelists ? whitelists.join(' ') : 'None'
 
     // Reads always arrive as gzipped FASTQs: CRAM input is converted (CRAM_TO_FASTQ) or
     // demultiplexed (SCALEBIO_DEMUX, Ultima) before mapping
@@ -155,6 +177,7 @@ process STARSOLO_ALIGN {
     echo "bam_only (GeneExt): ${bam_only}"
     echo "star_solocellfilter (effective): ${star_solocellfilter_effective}"
     echo "star_soloFeatures (effective): ${star_soloFeatures_effective}"
+    ${velocity_skipped ? 'echo "perform_velocity: no Velocyto for this sample, STAR crashes in Velocyto counting without a barcode whitelist"' : ''}
     echo "star_soloCellReadStats (effective): ${star_soloCellReadStats}"
     echo "star_outSAMunmapped (effective): ${star_outSAMunmapped_effective}"
     echo "star_outSAMattributes (effective): ${star_outSAMattributes_effective}"
@@ -172,6 +195,8 @@ process STARSOLO_ALIGN {
             SOLO_CB_MATCH="\${SEQSPEC_STAR_CBMATCH}"
         fi
     fi
+    # The layout without the options star_extraargs sets again (bin/drop_star_options.sh)
+    SOLO_TYPE_STRING="\$(drop_star_options.sh "\${SOLO_TYPE_STRING}" ${extra_options})"
     echo "SOLO_TYPE_STRING: \${SOLO_TYPE_STRING}"
     echo "soloCBmatchWLtype (effective): \${SOLO_CB_MATCH}"
 
@@ -232,6 +257,12 @@ process STARSOLO_ALIGN {
         echo "bam_only: removing the unread Gene raw matrix, keeping Summary.csv and Barcodes.stats"
         rm -rf ${meta.id}_Solo.out/Gene/raw
     fi
+
+    # The matrices and their barcode and feature lists, gzipped as Cell Ranger v3 writes them
+    # (lib/StarsoloMatrix.groovy). The stats files (CellReads.stats, UMIperCellSorted.txt,
+    # Summary.csv, ...) stay plain.
+    find ${meta.id}_Solo.out -type f \\( -name '*.mtx' -o -name '*.tsv' \\) -print0 \\
+        | xargs -0 -r pigz -p ${task.cpus}
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

@@ -15,6 +15,10 @@ called cells, and the default thresholds the report's sliders start at. The page
 filtering itself and exports the selection ``apply_metacell_filter.py`` applies, so
 nothing here decides what is kept.
 
+``--attempted`` names every METACELL2 input. One without a summary had its task fail
+(the pipeline ignores that failure so the run goes on) and is listed with status
+'failed', so the report says which sample is missing and why instead of leaving it out.
+
 A pooled 'filtering_report' group appears as one sample. Its summary lists its members,
 whose own read metrics and CellReads.stats are read for it: each cell's reads come from
 its member's file (the cell is named '<sample>:<barcode>'), and the read metrics are the
@@ -314,6 +318,40 @@ def load_summaries(paths):
     return summaries
 
 
+FAILED_REASON = "Metacell2 did not finish (see the METACELL2 warning in the run log)"
+
+
+def parse_attempted(pairs):
+    """``{sample_id: (mapping_method, [member ids])}`` from ``id=mapping_method:m1,m2`` pairs,
+    one per METACELL2 input; a plain sample has no members."""
+    out = {}
+    for sample_id, value in parse_pairs(pairs, "--attempted").items():
+        method, _sep, members = value.partition(":")
+        out[sample_id] = (method, [m for m in members.split(",") if m])
+    return out
+
+
+def add_failed(summaries, attempted):
+    """
+    ``summaries`` plus a 'failed' entry for every METACELL2 input without a summary. A
+    failed METACELL2 task is ignored so the run goes on, and leaves no summary behind:
+    without this the sample would be missing from the report, or the report empty.
+    """
+    have = {s["sample"]["id"] for s in summaries}
+    failed = []
+    for sample_id, (method, members) in sorted(attempted.items()):
+        if sample_id in have:
+            continue
+        logger.warning(f"No summary for {sample_id} ({method}): its METACELL2 task failed; listed as failed")
+        sample = {"id": sample_id, "mapping_method": method, "status": "failed",
+                  "reason": FAILED_REASON, "n_cells": None, "params": {}}
+        if members:
+            sample["members"] = [{"sample": m, "id": m, "n_cells": None} for m in members]
+        failed.append({"schema": SUMMARY_SCHEMA, "sample": sample, "metacells": [],
+                       "cells": None, "genes": None, "expression": None})
+    return sorted(summaries + failed, key=lambda s: s["sample"]["id"])
+
+
 # --------------------------------------------------------------------------
 # Payload
 # --------------------------------------------------------------------------
@@ -418,8 +456,28 @@ def expression_block(expression, keep):
             "max": [r[1] for r in rows], "q": [r[2] for r in rows]}
 
 
+ANNOTATION_STAT_KEYS = ["annotation", "annotation_format", "annotation_rows", "annotation_rows_resolved",
+                        "unresolved_examples", "gtf_id_examples", "n_genes_with_domains", "n_domains"]
+
+
+def load_annotation_stats(path):
+    """
+    How pfam_annotation matched the GTF, from build_gene_table.py's stats; None when no
+    stats are given or no annotation was. The report uses it to tell a missing
+    annotation apart from one whose ids matched no gene.
+    """
+    if not path:
+        return None
+    with open(path, encoding="utf-8") as fh:
+        stats = json.load(fh)
+    if not stats.get("annotation"):
+        return None
+    stats["annotation"] = os.path.basename(stats["annotation"])
+    return {k: stats.get(k) for k in ANNOTATION_STAT_KEYS}
+
+
 def build_payload(summaries, mt_files, antisense_files, defaults, run_info, expected_cells=None,
-                  cellreads_files=None):
+                  cellreads_files=None, annotation=None):
     universes, domains, per_sample = build_universes(summaries)
     expected_cells = expected_cells or {}
     cellreads_files = cellreads_files or {}
@@ -457,6 +515,7 @@ def build_payload(summaries, mt_files, antisense_files, defaults, run_info, expe
         "run": run_info,
         "defaults": defaults,
         "domains": domains,
+        "annotation": annotation,
         "universes": universes,
         "samples": samples,
     }
@@ -514,6 +573,11 @@ def main():
                         help="The samplesheet's expected cells as id=n pairs, for the samples that give one")
     parser.add_argument("--cellreads_stats", nargs="*", default=[],
                         help="STARsolo CellReads.stats files as id=path pairs, for per-cell reads and saturation")
+    parser.add_argument("--attempted", nargs="*", default=[],
+                        help="Every METACELL2 input as id=mapping_method:member1,member2 (members for a "
+                             "pooled group only); one without a summary is listed as failed")
+    parser.add_argument("--gene_table_stats", default=None,
+                        help="build_gene_table.py's gene_table_stats.json: how pfam_annotation matched the GTF")
     parser.add_argument("--max_mito_pct", type=float, default=None, help="Initial mito %% threshold")
     parser.add_argument("--max_doublet_pct", type=float, default=None, help="Initial doublet %% threshold")
     parser.add_argument("--max_alpha_hat", type=float, default=None, help="Initial ambient-fraction threshold")
@@ -526,7 +590,7 @@ def main():
     parser.add_argument("--output", default="filtering_report.html")
     args = parser.parse_args()
 
-    summaries = load_summaries(args.summaries)
+    summaries = add_failed(load_summaries(args.summaries), parse_attempted(args.attempted))
     if not summaries:
         logger.warning("No metacell summaries given; the report will say so")
 
@@ -549,6 +613,7 @@ def main():
         defaults, run_info,
         parse_expected_cells(args.expected_cells),
         parse_pairs(args.cellreads_stats, "--cellreads_stats"),
+        load_annotation_stats(args.gene_table_stats),
     )
 
     with open(args.template, encoding="utf-8") as fh:
@@ -564,10 +629,11 @@ def main():
         fh.write(html)
 
     n_ok = sum(1 for s in payload["samples"] if s.get("status") == "ok")
+    n_failed = sum(1 for s in payload["samples"] if s.get("status") == "failed")
     n_cells = sum(1 for s in payload["samples"] if s.get("cells"))
     n_reads = sum(1 for s in payload["samples"] if s.get("cells") and s["cells"]["reads"])
     logger.info(
-        f"Wrote {args.output}: {len(payload['samples'])} samples ({n_ok} with metacells, {n_cells} with "
+        f"Wrote {args.output}: {len(payload['samples'])} samples ({n_ok} with metacells, {n_failed} failed, {n_cells} with "
         f"per-cell data, {n_reads} with per-cell reads), {len(payload['universes'])} gene universe(s), "
         f"{len(payload['domains'])} domains; {len(data) / 1e6:.1f} MB of data"
     )

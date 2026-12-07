@@ -25,26 +25,28 @@ workflow bd_rhapsody_workflow {
     main:
         def ch_versions = channel.empty()
 
-        // Enhanced Beads reads start with 0-3 variable bases, the V1 beads have a fixed layout
-        if (params.protocol == 'bd_rhapsody_enhancedbeads') {
-            // Remove variable bases (0-3) from the fastq files using cutadapt
-            RM_VARBASES(ch_samplesheet)
-            preprocs_samplesheet = RM_VARBASES.out.trimmed_files
-            ch_versions = ch_versions.mix(RM_VARBASES.out.versions)
-
-        } else {
-            log.info "Skipping variable base removal: '${params.protocol}' reads do not carry variable bases."
-            preprocs_samplesheet = ch_samplesheet
+        // Enhanced Beads reads start with 0-3 variable bases, the V1 beads have a fixed layout.
+        // Decided per sample: a run may hold both bead versions.
+        def ch_beads = ch_samplesheet.branch { row ->
+            enhanced: row[0].protocol == 'bd_rhapsody_enhancedbeads'
+            v1:       true
         }
+        // Remove variable bases (0-3) from the fastq files using cutadapt
+        RM_VARBASES(ch_beads.enhanced)
+        ch_versions = ch_versions.mix(RM_VARBASES.out.versions)
+        preprocs_samplesheet = RM_VARBASES.out.trimmed_files.mix(ch_beads.v1)
 
-        // Only run BD Rhapsody pipeline if the path is defined and exists
-        if (params.rhapsody_installation && file(params.rhapsody_installation).exists()) {
+        // Only run BD Rhapsody pipeline if the path is defined; VendorPipelines.check stopped
+        // the run at startup if it does not exist
+        if (params.rhapsody_installation) {
             // One reference for all samples, its sjdbOverhang set from the longest cDNA read
             // Assigned without 'def': Nextflow 24.04 fails to compile it here otherwise
             all_cdna_ch = ch_samplesheet
                 .map { meta, fastq_cDNA, fastq_BC_UMI, fastq_indices, input_file -> fastq_cDNA }
                 .collect()
-            BDRHAP_STAR_INDEX(all_cdna_ch, file(params.ref_gtf), file(params.ref_fasta), '_bdrhapsody')
+            // Both bead versions take the same index settings
+            BDRHAP_STAR_INDEX(all_cdna_ch, file(params.ref_gtf), file(params.ref_fasta), '_bdrhapsody',
+                              Protocols.starIndexSettings(params, Protocols.FAMILIES.bd_rhapsody).with { s -> [s.genomeSAindexNbases, s.genomeSAsparseD] })
 
             // Packs the index and GTF into the archive the BD Rhapsody pipeline reads
             BDRHAP_PIPELINE_MKREF(BDRHAP_STAR_INDEX.out.index, file(params.ref_gtf))
@@ -64,7 +66,7 @@ workflow bd_rhapsody_workflow {
             )
 
         } else {
-            log.warn "BD Rhapsody pipeline directory not provided or doesn't exist: '${params.rhapsody_installation}'"
+            log.info "BD Rhapsody pipeline not run: 'rhapsody_installation' is not set."
         }
 
     emit:

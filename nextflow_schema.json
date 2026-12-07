@@ -10,7 +10,7 @@
             "type": "object",
             "fa_icon": "fas fa-terminal",
             "description": "Define where the pipeline should find input data and save output data. Relative paths are read from the launch directory; relative FASTQ paths in the samplesheet are read from the samplesheet's folder.",
-            "required": ["input", "outdir", "protocol", "ref_fasta", "ref_gtf"],
+            "required": ["input", "outdir", "ref_fasta", "ref_gtf"],
             "properties": {
                 "input": {
                     "type": "string",
@@ -32,15 +32,15 @@
                 },
                 "protocol": {
                     "type": "string",
-                    "description": "Sequencing technology, which selects the pre-processing and the read layout in conf/seqtech_parameters.config. 'seqspec' reads the layout from 'seqspec_file'.",
+                    "description": "Sequencing technology of all samples, which selects the pre-processing and the read layout in conf/seqtech_parameters.config. 'seqspec' reads the layout from 'seqspec_file'. Required unless the samplesheet has a 'protocol' column, which gives each sample its own and replaces this.",
                     "enum": [
-                        "10xv1",
                         "10xv2",
                         "10xv3",
                         "10xv4",
                         "oak_v1",
                         "parse_biosciences_WT_mini",
                         "parse_biosciences_WT",
+                        "splitseq_v1",
                         "bd_rhapsody_v1",
                         "bd_rhapsody_enhancedbeads",
                         "sciRNAseq3",
@@ -81,8 +81,12 @@
                     "description": "rRNA loci (GTF rows of any feature type) on contigs of 'ref_fasta' or 'ref_fasta_addfeature', counted in the read-level rRNA metrics. Not added to the mapping annotation, so the count matrices are unaffected."
                 },
                 "bc_whitelist": {
-                    "type": "string",
-                    "description": "Barcode whitelist(s): one or more URLs or paths separated by whitespace, one per barcode segment in segment order. URLs are downloaded. With protocol 'seqspec', unset takes the seqspec file's onlists."
+                    "type": ["string", "object"],
+                    "description": "Barcode whitelist(s): one or more URLs or paths separated by whitespace, one per barcode segment in segment order, or, in a configuration or params file, a map from protocol to whitelist(s), e.g. ['10xv3': 'a.txt', 'splitseq_v1': 'bc1.txt bc2.txt bc3.txt']. A samplesheet with several protocols needs the map. URLs are downloaded. With protocol 'seqspec', unset takes the seqspec file's onlists.",
+                    "additionalProperties": {
+                        "type": ["string", "array"],
+                        "items": { "type": "string" }
+                    }
                 },
                 "bc_whitelist_parse_splitwells": {
                     "type": "string",
@@ -94,6 +98,17 @@
                     "type": "boolean",
                     "default": true,
                     "description": "Parse Biosciences: rewrite each read's round-1 barcode to its well's oligo-dT barcode before mapping, so a cell's oligo-dT, random-hexamer and targeted reads form one cell. Needs 'bc_whitelist_parse_splitwells'."
+                },
+                "splitseq_wells": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "SPLiT-seq: round-1 well CSV (bci,sequence,uid,well,stype) for the well demultiplexing and the round-1 merge. Unset, it is derived from the 96 barcodes of the first 'bc_whitelist' file: barcodes i (oligo-dT) and i+48 (random hexamer) share well i, A1-D12 in plate order."
+                },
+                "splitseq_collapse_bc1": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "SPLiT-seq: rewrite each read's round-1 barcode to its well's oligo-dT barcode before mapping, so a cell's oligo-dT and random-hexamer reads form one cell."
                 },
                 "scalebio_max_mismatches": {
                     "type": "integer",
@@ -356,6 +371,12 @@
                 "alevin_read_geometry": {
                     "description": "alevin-fry position of the biological sequence, '2[1-end]' for every built-in protocol. Unset: the protocol's default in conf/seqtech_parameters.config; with protocol 'seqspec', derived from where the cDNA starts in the cDNA read.",
                     "type": "string"
+                },
+                "salmon_index_k": {
+                    "description": "k-mer length of the salmon index alevin-fry maps against (salmon index -k): odd, 15 to 31. salmon cannot map a read shorter than k. Unset: the protocol's value in conf/seqtech_parameters.config (23 for ScaleBio, whose trimming leaves many short reads), else 31.",
+                    "type": "integer",
+                    "minimum": 15,
+                    "maximum": 31
                 }
             }
         },
@@ -366,7 +387,7 @@
             "default": "",
             "properties": {
                 "perform_demultiplexing": {
-                    "description": "Demultiplex the FASTQ files of protocols that need it (MARS-seq, OAK, Parse Biosciences, sci-RNA-seq3).",
+                    "description": "Demultiplex the FASTQ files of protocols that need it (MARS-seq, OAK, Parse Biosciences, sci-RNA-seq3, and SPLiT-seq samples with 'rt' wells).",
                     "type": "boolean",
                     "default": true
                 },
@@ -376,12 +397,18 @@
                     "description": "OAK: Hamming distance allowed between a read's index and the aliquot's i7/i5 barcodes."
                 },
                 "marsseq_read1_design": {
-                    "description": "MARS-seq layout of read 1 for demultiplexing, e.g. '5I4B45M5I'. Unset: the protocol's default in conf/seqtech_parameters.config.",
+                    "description": "MARS-seq layout of read 1 for demultiplexing, e.g. '5I4BM' (a last segment without a length takes the rest of the read). Unset: the protocol's default in conf/seqtech_parameters.config.",
                     "type": "string"
                 },
                 "marsseq_read2_design": {
-                    "description": "MARS-seq layout of read 2 for demultiplexing, e.g. '6W4R5I'. Unset: the protocol's default in conf/seqtech_parameters.config.",
+                    "description": "MARS-seq layout of read 2 for demultiplexing, e.g. '7W8R' (bases after the last segment are ignored). Unset: the protocol's default in conf/seqtech_parameters.config.",
                     "type": "string"
+                },
+                "marsseq_min_cdna_length": {
+                    "type": "integer",
+                    "default": 25,
+                    "minimum": 1,
+                    "description": "MARS-seq: shortest mapping region kept when the read 1 design ends in an open-ended 'M' (e.g. '5I4BM'); shorter pairs are dropped."
                 },
                 "perform_10x_saturate": {
                     "type": "boolean",
@@ -437,7 +464,7 @@
                 "perform_velocity": {
                     "description": "Also count for RNA velocity: STARsolo's Velocyto feature (spliced, unspliced, ambiguous) and alevin-fry's unspliced counts, with a velocity-ready .h5ad per mapper.",
                     "type": "boolean",
-                    "default": false
+                    "default": true
                 }
             }
         },
@@ -524,8 +551,15 @@
                 "mc2_target_metacell_size": {
                     "description": "Metacell2's target number of cells per metacell.",
                     "type": "integer",
-                    "default": 96,
+                    "default": 48,
                     "minimum": 2
+                },
+                "mc2_target_metacell_umis": {
+                    "description": "Metacell2's target number of UMIs per metacell. Metacell2 aims at both this and the target size, so on shallow cells the UMI target sets the metacell size.",
+                    "help_text": "Metacell2's own default is 160,000, which on cells with ~100 UMIs gives metacells of hundreds of cells. For unusually shallow or deep data, about target size x median UMIs per cell is a reasonable value.",
+                    "type": "integer",
+                    "default": 30000,
+                    "minimum": 1
                 },
                 "mc2_random_seed": {
                     "description": "Seed for Metacell2's random steps, fixed so that a rerun reproduces the assignment a selection was made on.",
@@ -667,6 +701,13 @@
                     "format": "directory-path",
                     "exists": true,
                     "description": "Existing Kraken2 database; the PlusPF 16 GB database is downloaded when unset."
+                },
+                "kraken_confidence": {
+                    "description": "Kraken2 confidence threshold: the share of a read's k-mers that must support its classification (0 to 1).",
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "default": 0.15
                 }
             }
         },
@@ -801,11 +842,6 @@
                 "hook_url": {
                     "description": "Incoming hook URL of a messaging service (Slack or Microsoft Teams) to post the run summary to.",
                     "type": "string"
-                },
-                "gpu_cluster_options": {
-                    "type": "string",
-                    "description": "Cluster options added with -profile gpu.",
-                    "hidden": true
                 }
             }
         },

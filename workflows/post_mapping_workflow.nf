@@ -185,6 +185,12 @@ workflow post_mapping_workflow {
             }
         }
 
+        // The knee plot's curve: derived from a multi-gene matrix, STAR's own otherwise; per
+        // sample, as the analysed matrix follows the sample's protocol (lib/StarsoloMatrix.groovy)
+        def ch_star_umipercell = cellcalling_starsolo_workflow.out.umi_per_cell
+            .filter { meta, _curve -> StarsoloMatrix.curveFromMatrix(params, meta.protocol) }
+            .mix(restage_mapping_workflow.out.star_umipercell.filter { meta, _curve -> !StarsoloMatrix.curveFromMatrix(params, meta.protocol) })
+
     emit:
         fastqc_results               = channel.empty()
         barcode_check                = channel.empty()   // checked before mapping, which is not repeated
@@ -203,9 +209,7 @@ workflow post_mapping_workflow {
         saturation_imgs              = ch_sat_imgs
         saturation_residual_imgs     = ch_sat_res_imgs
         saturation_logs              = ch_sat_logs
-        star_umipercell              = StarsoloMatrix.curveFromMatrix(params)
-                                           ? cellcalling_starsolo_workflow.out.umi_per_cell
-                                           : restage_mapping_workflow.out.star_umipercell
+        star_umipercell              = ch_star_umipercell
         star_log                     = restage_mapping_workflow.out.star_log
         star_final_log               = restage_mapping_workflow.out.star_final_log
         star_summaries               = restage_mapping_workflow.out.star_summaries

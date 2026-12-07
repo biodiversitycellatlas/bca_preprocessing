@@ -3,10 +3,10 @@ process CALC_READ_METRICS {
     tag "${meta.id}"
 
     // Time follows the BAM size
-    cpus   { 1 * task.attempt }
-    memory { 2.GB * task.attempt }
-    time   { BcaResources.scaledTime(
-        params.dynamic_time?.CALC_READ_METRICS, [bam_file], task.attempt, 2) }
+    cpus   1
+    memory { BcaResources.attemptMemory(task, '2 GB') }
+    time   { BcaResources.attemptTime(task, BcaResources.scaledTime(
+        params.dynamic_time?.CALC_READ_METRICS, [bam_file], 1, 2)) }
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
@@ -31,7 +31,8 @@ process CALC_READ_METRICS {
 
     // The filtered matrix's barcodes add the called-cell rows; runs without one
     // (bam_only, or no cell calling) report those rows as N/A
-    def cells_arg     = filtered_matrix_dir ? "--cell-barcodes ${filtered_matrix_dir}/barcodes.tsv" : ""
+    // (barcodes.tsv.gz, or barcodes.tsv in results published before gzipping: resolved below)
+    def filtered_dir  = filtered_matrix_dir ?: ''
 
     // Antisense comes from STARsolo's own read flags; without CellReads.stats it is skipped
     def cellreads_arg = cellreads_stats ? "--cellreads ${cellreads_stats}" : ""
@@ -39,12 +40,21 @@ process CALC_READ_METRICS {
     // The strand STARsolo counted for this sample (lib/StarSettings.groovy)
     def star_soloStrand = StarSettings.strand(params.star_soloStrand, params.cram_type, meta.input_format)
     """
+    cell_barcodes=""
+    if [ -n "${filtered_dir}" ]; then
+        for name in barcodes.tsv.gz barcodes.tsv; do
+            if [ -e "${filtered_dir}/\$name" ]; then cell_barcodes="${filtered_dir}/\$name"; break; fi
+        done
+    fi
+    cells_arg=""
+    if [ -n "\$cell_barcodes" ]; then cells_arg="--cell-barcodes \$cell_barcodes"; fi
+
     echo -e "\\n\\n==================  READ METRICS: rRNA, mtDNA & ANTISENSE =================="
     echo "Sample ID: ${meta.id}"
     echo "BAM file: ${bam_file}"
     echo "GTF: ${ref_gtf}"
     echo "Added rRNA regions: ${rrna_regions ?: 'none'}"
-    echo "Called-cell barcodes: ${filtered_matrix_dir ? "${filtered_matrix_dir}/barcodes.tsv" : 'none'}"
+    echo "Called-cell barcodes: \${cell_barcodes:-none}"
     echo "CellReads.stats: ${cellreads_stats ?: 'none'}"
     echo "STARsolo strand: ${star_soloStrand}"
 
@@ -54,7 +64,7 @@ process CALC_READ_METRICS {
         --mt-contig "${params.mt_contig}" \\
         --strand ${star_soloStrand} \\
         ${rrna_arg} \\
-        ${cells_arg} \\
+        \${cells_arg} \\
         ${cellreads_arg} \\
         --out-mt-rrna ${meta.id}_mt_rrna_metrics.txt \\
         --out-antisense ${meta.id}_antisense_metrics.txt \\

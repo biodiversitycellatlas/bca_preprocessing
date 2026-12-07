@@ -6,8 +6,8 @@ tests/checks/metacell_filtering.sh.
 Metacell2 itself is not needed: the cells h5ad carries the planted assignment in
 ``obs['mc_truth']``, which ``run_metacells.py --metacell_obs_col mc_truth`` takes
 instead of grouping. Everything downstream of the grouping -- the per-metacell QC,
-the gene matching, the CellSweep lift, the report and the apply step -- then runs
-on numbers known by construction.
+the gene matching, the CellSweep annotations, the report and the apply step -- then
+runs on numbers known by construction.
 
     group      cells   per-cell counts                    doublets    alpha_hat
     M0.1       30      PROFILES['M0.1'] x (1 + c % 3)     cells 0-2   0.01
@@ -32,9 +32,10 @@ The gene axis carries the awkward cases the matching has to handle:
     GENE010                 named '</script><script>alert(1)'
     GENE011                 one UMI, named like the report's placeholder
 
-The ambient (raw) h5ad holds the called cells shuffled among empty droplets, so a
-lift by position instead of by barcode gives wrong values. S1_starsolo_CellReads.stats
-gives every called cell its reads (cell_reads), for the per-cell saturation.
+cells.h5ad is the cell-called object without CellSweep's results, cells_cs.h5ad the
+same with them (alpha_hat, is_empty, celltype, ambient_hat, layers['cellsweep']), as
+MTX_TO_H5AD writes it. S1_starsolo_CellReads.stats gives every called cell its reads
+(cell_reads), for the per-cell saturation.
 
 Usage: make_metacell_fixture.py OUTDIR
 """
@@ -398,8 +399,8 @@ def write_mc2_smoke(outdir):
     import anndata as ad
 
     rng = np.random.default_rng(11)
-    # ~5,000 UMIs per cell: Metacell2 also sizes metacells by UMIs, so shallower cells
-    # give too few metacells to lay out
+    # ~5,000 UMIs per cell: Metacell2 also sizes metacells by UMIs (run_metacells.py's
+    # default target is 30,000), so much shallower cells give too few metacells to lay out
     base = 8 * rng.gamma(0.6, 1.0, SMOKE_GENES)
     rows, labels = [], []
     for t in range(SMOKE_TYPES):
@@ -455,26 +456,16 @@ def main(outdir):
     ad.AnnData(X=sp.csr_matrix(X), obs=obs.drop(columns=no_calls), var=var.copy()).write_h5ad(
         os.path.join(outdir, "cells_nodoublets.h5ad"))
 
-    # The raw object: called cells shuffled among empty droplets, CellSweep's results on it
-    rng = np.random.default_rng(7)
-    empty = [f"EMPTY{i:03d}" for i in range(N_EMPTY)]
-    raw_bcs = bcs + empty
-    raw_X = np.vstack([X, np.zeros((N_EMPTY, X.shape[1]))])
-    raw_X[len(bcs):, 0] = 1
-    order = rng.permutation(len(raw_bcs))
-    raw_bcs = [raw_bcs[i] for i in order]
-    raw_X = raw_X[order]
-
-    raw_obs = pd.DataFrame(index=pd.Index(raw_bcs))
-    lookup = dict(zip(bcs, alpha_hat()))
-    raw_obs["alpha_hat"] = [lookup.get(bc, 0.99) for bc in raw_bcs]
-    raw_obs["is_empty"] = [bc.startswith("EMPTY") for bc in raw_bcs]
-    raw_obs["celltype"] = "fixture"
-    raw_var = var.copy()
-    raw_var["ambient_hat"] = [ambient_hat(j) for j in range(len(GENE_IDS))]
-    raw = ad.AnnData(X=sp.csr_matrix(raw_X), obs=raw_obs, var=raw_var)
-    raw.layers["cellsweep"] = sp.csr_matrix(denoised(raw_X))
-    raw.write_h5ad(os.path.join(outdir, "raw.h5ad"))
+    # The same with CellSweep's results, as MTX_TO_H5AD writes them now that CellSweep
+    # runs on the cell call: every called cell a cell (is_empty False) with its own
+    # alpha_hat and denoised row, ambient_hat per gene
+    cs = ad.read_h5ad(os.path.join(outdir, "cells.h5ad"))
+    cs.obs["is_empty"] = False
+    cs.obs["celltype"] = "fixture"
+    cs.obs["alpha_hat"] = alpha_hat()
+    cs.var["ambient_hat"] = [ambient_hat(j) for j in range(len(GENE_IDS))]
+    cs.layers["cellsweep"] = sp.csr_matrix(denoised(X))
+    cs.write_h5ad(os.path.join(outdir, "cells_cs.h5ad"))
 
     write_mc2_smoke(outdir)
 

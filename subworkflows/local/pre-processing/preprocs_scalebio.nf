@@ -27,9 +27,10 @@ workflow scalebio_workflow {
         ch_samplesheet      // [meta, [cDNA FASTQs], [barcode FASTQs], [index FASTQs], samplesheet], not merged;
                             // Ultima CRAMs: [meta, [CRAMs], [], [], samplesheet]
         ch_whitelist        // value channel: the barcode lists, one per segment in segment order
+        protocol            // the run's ScaleBio protocol
 
     main:
-        def layout = params.seqtech_parameters[params.protocol].scalebio_layout
+        def layout = Protocols.settings(params, protocol).scalebio_layout
         def ch_versions = channel.empty()
 
         SCALEBIO_PREPARE_BARCODES(ch_whitelist, layout)
@@ -66,7 +67,7 @@ workflow scalebio_workflow {
         // The canonical barcodes of every segment, in segment order: the mappers' whitelist.
         // Without one (QuantumScale: too many combinations for STARsolo), the corrected
         // barcodes are taken as they are ('--soloCBwhitelist None').
-        def ch_bc_whitelist = params.seqtech_parameters[params.protocol].scalebio_mapping_whitelist
+        def ch_bc_whitelist = Protocols.settings(params, protocol).scalebio_mapping_whitelist
             ? SCALEBIO_PREPARE_BARCODES.out.whitelists.map { files -> [files].flatten().sort { f -> f.name } }
             : channel.value([])
 
@@ -125,7 +126,8 @@ def scalebioChunks(List rows, String layout) {
     libraries.values().eachWithIndex { lib_rows, n ->
         def crams = lib_rows[0][1].findAll { f -> scalebioIsCram(f) }
         def library = [
-            id     : "lib${n + 1}",
+            id      : "lib${n + 1}",
+            protocol: lib_rows[0][0].protocol,
             ultima : !crams.isEmpty(),
             samples: lib_rows.collect { row -> [id: row[0].id, rt: row[0].rt ?: '', pcr: row[0].p5 ?: ''] },
         ]

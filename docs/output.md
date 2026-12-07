@@ -10,12 +10,12 @@ them. Which directories appear depends on the options you enabled — see
 2. [Directory structure](#directory-structure)
 3. [Run information](#run-information) — `pipeline_info/`
 4. [Reference files](#reference-files) — `genome/`
-5. [Read preparation](#read-preparation) — `demultiplex/`, `marsseq_reformat/`, `fastp/`
+5. [Read preparation](#read-preparation) — `demultiplex/`, `fastp/`
 6. [Quality control](#quality-control) — `fastqc/`
 7. [Mapping: STARsolo](#mapping-starsolo) — `mapping_STARsolo/`
 8. [Mapping: alevin-fry](#mapping-alevin-fry) — `mapping_alevin/`
 9. [Cell calling](#cell-calling) — `filtered_secondderiv/`
-10. [Intronic counts and RNA velocity](#intronic-counts-and-rna-velocity) — `Velocyto/`, `anndata/<id>/velocity/`
+10. [Intronic counts and RNA velocity](#intronic-counts-and-rna-velocity) — `Velocyto/`, `anndata/<id>/<id>_velocity.h5ad`
 11. [AnnData conversion](#anndata-conversion) — `anndata/`
 12. [Ambient RNA removal](#ambient-rna-removal) — `cellsweep/`
 13. [Doublet detection](#doublet-detection) — `doublet_filtering/`
@@ -72,17 +72,16 @@ output_directory/
 ├── pipeline_info/                  # Run configuration, samplesheet, parameters
 ├── genome/                         # Generated reference indices
 │
-├── demultiplex/                    # (Protocol-dependent) demultiplexed FASTQ files
-├── marsseq_reformat/               # (MARS-seq only) reconstructed reads
+├── demultiplex/                    # (Protocol-dependent) demultiplexed FASTQ files, MARS-seq's rebuilt reads
 ├── fastp/                          # (Protocol-dependent) trimmed FASTQ files
 ├── fastqc/                         # Quality control reports for raw FASTQ files
 │
 ├── mapping_STARsolo/               # STARsolo alignments, matrices and statistics
 ├── mapping_alevin/                 # (Optional) alevin-fry matrices and AlevinQC
-├── anndata/                        # Count matrices converted to .h5ad
-│   └── <analytical_run>/velocity/  # (Optional) Spliced/unspliced layers for RNA velocity
+├── anndata/                        # The cell-called matrix as .h5ad, with doublet and ambient RNA calls — start here
+│   └── <analytical_run>/           # <id>.h5ad, and (optional) <id>_velocity.h5ad for RNA velocity
 │
-├── cellsweep/                      # (Optional) CellSweep ambient RNA removal
+├── cellsweep/                      # (Optional) CellSweep ambient RNA removal: plots and top genes
 ├── doublet_filtering/              # (Optional) Scrublet, scDblFinder and consensus calls
 ├── metacells/                      # (Optional) Metacell2 metacells and their QC summaries, per sample or group
 ├── metacell_filtering/             # (Optional) Filtered UMI matrices from the report's selection
@@ -174,7 +173,7 @@ Which of these appear depends entirely on the protocol. See
 triggers.
 
 <details markdown="1">
-<summary><code>demultiplex/</code>, <code>marsseq_reformat/</code>, <code>fastp/</code></summary>
+<summary><code>demultiplex/</code>, <code>fastp/</code></summary>
 
 **`demultiplex/demux_custom/<sample>/`** — Parse Biosciences. Reads assigned to samples by
 matching the first barcode against the split-well definition within an edit distance of 2.
@@ -198,7 +197,7 @@ on its i7 (optional) and i5 index, as `<sample>_S1_L001_{R1,R2,I1,I2}_001.fastq.
 | `<sample>_R1.fastq.gz` | The synthetic 48 nt barcode read (p7, p5, ligation, RT barcodes + UMI). |
 | `<sample>_R2.fastq.gz` | cDNA. |
 | `<sample>_R1_discarded*`, `<sample>_R2_discarded*` | Reads that could not be assigned. |
-| `<sample>_whitelist_p5*`, `_p7*`, `_ligation*`, `_rt*` | Per-run barcode whitelists, generated from the observed data and passed straight to the mapper. |
+| `<sample>_whitelist_p5*`, `_p7*`, `_ligation*`, `_rt*` | The sample's barcode whitelists: its own p5, p7 and RT barcodes from the samplesheet, and every ligation barcode. The mappers and the barcode check use these for that sample. |
 
 **`demultiplex/scalebio/`** — ScaleBio:
 
@@ -212,9 +211,11 @@ on its i7 (optional) and i5 index, as `<sample>_S1_L001_{R1,R2,I1,I2}_001.fastq.
 | `<sample>/<sample>_scalebio_BC_UMI.fastq.gz` | The synthetic barcode read: the cell barcode, then the UMI. v1.1 (37 nt): the corrected barcodes in list order. QuantumScale (24 nt): the cell's combination of list entries in 16 nt, decoded by `scalebio_demux.py decode`. |
 | `<sample>/<sample>.scalebio_demux.json` | The sample's read count, and the metrics of its libraries summed over their lanes. |
 
-**`marsseq_reformat/<sample>/`** — MARS-seq. Both reads rebuilt so that the batch barcode is
+**`demultiplex/<sample>/`** — MARS-seq. Both reads rebuilt so that the batch barcode is
 prepended to the cell barcode. The resulting barcode read is 14 nt for v1 (CB 1–10, UMI 11–14)
-and 19 nt for v2 (CB 1–11, UMI 12–19).
+and 19 nt for v2 (CB 1–11, UMI 12–19). `<sample>_marsseq_barcodes.txt` lists every cell barcode
+in it (STARsolo's whitelist), and `<sample>_marsseq_reformat.log` the read lengths, the pairs
+dropped, the commonest batch barcodes and any warnings.
 
 **`fastp/`** — Trimmed FASTQ files (`trimmed_<original_name>`), plus fastp's own HTML and JSON
 reports.
@@ -255,17 +256,24 @@ by default (`--soloFeatures "Gene GeneFull_Ex50pAS"`):
 | `GeneFull_Ex50pAS/` | Exonic **and** intronic reads. This is the feature the pipeline uses downstream, and the one comparable to alevin-fry's collapsed USA matrix. |
 | `Velocyto/` | Spliced, unspliced and ambiguous counts — the intronic matrix, for RNA velocity. **Only present when `perform_velocity = true`.** See [Intronic counts and RNA velocity](#intronic-counts-and-rna-velocity). |
 
+Every count matrix and its barcode and feature lists are gzipped (`matrix.mtx.gz`,
+`barcodes.tsv.gz`, `features.tsv.gz`), as Cell Ranger v3 writes them, here and in every matrix
+directory the pipeline writes itself. `scanpy.read_10x_mtx` and Seurat's `Read10X` read such a
+directory as it is. The statistics files (`Summary.csv`, `CellReads.stats`,
+`UMIperCellSorted.txt`, `Features.stats`, `Barcodes.stats`) stay plain text. alevin-fry's
+matrices are not gzipped.
+
 `Gene/` and `GeneFull_Ex50pAS/` each contain:
 
 | Path | Description |
 | ---- | ----------- |
-| `raw/` | Unfiltered matrix over all barcodes: `matrix.mtx` (unique-gene counts), `features.tsv`, `barcodes.tsv`, and with a multi-gene `star_soloMultiMappers` (default `"EM"`) `UniqueAndMult-EM.mtx`: the unique plus the multi-gene counts, fractional. That one is the matrix analysed downstream. The file names here and below carry the type: ScaleBio defaults to `"PropUnique"`, so it writes `UniqueAndMult-PropUnique.mtx`, `filtered_UniqueAndMult-PropUnique/` and `<id>_PropUnique_UMIperCellSorted.txt`. See [STARsolo multi-gene reads](CONFIGURATION_PARAMETERS.md#starsolo-multi-gene-reads). |
+| `raw/` | Unfiltered matrix over all barcodes: `matrix.mtx.gz` (unique-gene counts), `features.tsv.gz`, `barcodes.tsv.gz`, and with a multi-gene `star_soloMultiMappers` (default `"EM"`) `UniqueAndMult-EM.mtx.gz`: the unique plus the multi-gene counts, fractional. That one is the matrix analysed downstream. The file names here and below carry the type: ScaleBio defaults to `"PropUnique"`, so it writes `UniqueAndMult-PropUnique.mtx.gz`, `filtered_UniqueAndMult-PropUnique/` and `<id>_PropUnique_UMIperCellSorted.txt`. See [STARsolo multi-gene reads](CONFIGURATION_PARAMETERS.md#starsolo-multi-gene-reads). |
 | `filtered/` | STARsolo's own cell-called matrix, unique-gene counts only: the cell set `Summary.csv` describes. Written under every `cellfilter_method`, but used downstream only with `"star_solocellfilter"`. Under `"second_derivative"` and `"manual_cutoff"` it is kept for comparison; the cells the pipeline called are in `filtered_secondderiv/filtered/`. |
-| `filtered_UniqueAndMult-EM/` | `GeneFull_Ex50pAS/` only, with `star_solocellfilter` and a multi-gene `star_soloMultiMappers`: the analysed matrix subset to STARsolo's own cells, as `matrix.mtx`. |
+| `filtered_UniqueAndMult-EM/` | `GeneFull_Ex50pAS/` only, with `star_solocellfilter` and a multi-gene `star_soloMultiMappers`: the analysed matrix subset to STARsolo's own cells, as `matrix.mtx.gz`. |
 | `<id>_UniqueAndMult-EM_statistics.json` | Next to `filtered_UniqueAndMult-EM/`: number of cells, mean and median UMIs per cell, median genes per cell and total genes detected, computed on that matrix. The dashboard reports these three medians/totals instead of `Summary.csv`'s, which count unique-gene UMIs only. |
 | `Summary.csv` | Per-sample summary: reads, saturation, cells, median UMIs and genes per cell. Always written from STARsolo's own filter and its unique-gene counts, even when a different cell-calling method or a multi-gene matrix is used. |
 | `CellReads.stats` | Per-barcode read statistics. |
-| `UMIperCellSorted.txt` | Unique-gene UMI count per barcode, sorted descending. This is STAR's barcode-rank curve, and the input to second-derivative cell calling when the analysed matrix is `matrix.mtx`; with a multi-gene matrix the curve is derived from that matrix instead (`filtered_secondderiv/<id>_EM_UMIperCellSorted.txt`). |
+| `UMIperCellSorted.txt` | Unique-gene UMI count per barcode, sorted descending. This is STAR's barcode-rank curve, and the input to second-derivative cell calling when the analysed matrix is `matrix.mtx.gz`; with a multi-gene matrix the curve is derived from that matrix instead (`filtered_secondderiv/<id>_EM_UMIperCellSorted.txt`). |
 | `Features.stats` | Feature-level assignment statistics. |
 
 Only `GeneFull_Ex50pAS/` gets a `filtered_secondderiv/` directory — it is the feature the
@@ -282,11 +290,12 @@ pipeline calls cells on. See [Cell calling](#cell-calling).
 | ---- | ----------- |
 | `<id>_run/` | `salmon alevin` mapping output. |
 | `<id>_run/aux_info/meta_info.json` | Mapping-rate statistics. |
-| `<id>_out_permit/` | alevin-fry permit list: every whitelisted barcode with a read (`--unfiltered-pl`), or alevin-fry's knee where that does not apply. See [alevin-fry settings](CONFIGURATION_PARAMETERS.md#alevin-fry-variables). |
+| `<id>_out_permit/` | alevin-fry permit list: every whitelisted barcode with a read (`--unfiltered-pl`), for sciRNAseq3 and QuantumScale every barcode in the reads, or alevin-fry's knee where that does not apply. See [alevin-fry settings](CONFIGURATION_PARAMETERS.md#alevin-fry-variables). |
 | `<id>_counts/` | alevin-fry quantification output. |
 | `<id>_counts/alevin/` | The count matrix in USA mode: `quants_mat.mtx` (cells × columns), `quants_mat_rows.txt` (barcodes) and `quants_mat_cols.txt` (the gene IDs, then the same IDs with `-U`, then with `-A`). |
 | `<id>_counts/quant.json` | Quantification summary. |
 | `<id>_counts/cell_meta.tsv` | Per-cell summary statistics. |
+| `<id>_counts/cell_barcode_codes.tsv` | sci-RNA-seq3 and ScaleBio v1.1 only: each 16 nt code alevin-fry mapped, with its cell barcode (`p7_p5_lig_rt`, or `lig_rt_pcr` for v1.1). `quants_mat_rows.txt` holds the barcodes; `featureDump.txt`, `<id>_out_permit/` and the AlevinQC report keep the codes. See [sci-RNA-seq3](PROTOCOLS_AND_WHITELISTS.md#sci-rna-seq3) and [ScaleBio](PROTOCOLS_AND_WHITELISTS.md#scalebio). |
 | `<id>_counts/alevin/filtered_secondderiv/` | The pipeline's cell-called matrix. See [Cell calling](#cell-calling). |
 | `<id>_alevinFry_QC.html` | AlevinQC report. |
 | `gene_level_matrix/<datatype>/gene_level/` | The USA matrix collapsed to one count per gene — see below. |
@@ -327,7 +336,7 @@ The location differs per mapper:
 
 | File | Description |
 | ---- | ----------- |
-| `filtered/` | The cell-called count matrix: `matrix.mtx`, `features.tsv`, `barcodes.tsv`. **This is the matrix most analyses should start from.** For STARsolo it is taken from the analysed raw matrix, so with the default `star_soloMultiMappers` (`"EM"`, or `"PropUnique"` for ScaleBio) it holds the multi-gene (fractional) counts. |
+| `filtered/` | The cell-called count matrix: `matrix.mtx.gz`, `features.tsv.gz`, `barcodes.tsv.gz`. **This is the matrix most analyses should start from.** For STARsolo it is taken from the analysed raw matrix, so with the default `star_soloMultiMappers` (`"EM"`, or `"PropUnique"` for ScaleBio) it holds the multi-gene (fractional) counts. |
 | `<id>_EM_UMIperCellSorted.txt` | The barcode-rank curve derived from the analysed matrix, which the cutoff is read off and the dashboard plots (`<id>_PropUnique_UMIperCellSorted.txt` for ScaleBio, `<id>_Unique_UMIperCellSorted.txt` with `star_soloMultiMappers = "Unique"`). alevin-fry writes the same file as `<id>_alevin_UMIperCellSorted.txt`. |
 | `<id>_cutoff.txt` | The UMI threshold that was applied. |
 | `<id>_knee_data.json` | The barcode-rank curve and its second derivative, as plotted in the dashboard's Cell Calling tab, plus how the boundary was chosen: the candidate bends and their significance (`candidates`), the ambient test at each tested bend (`ambient_tests`: non-ambient shares above and below, contrast, z), the rule that decided (`selection_rule`, `selection_tier`) and the ambient model (`ambient_model`). |
@@ -351,7 +360,7 @@ count is **not** pulled towards it. For the details, see
 ## Intronic counts and RNA velocity
 
 <details markdown="1">
-<summary><code>Velocyto/</code>, <code>gene_level_matrix/*_unspliced/</code>, <code>anndata/&lt;analytical_run&gt;/velocity/</code></summary>
+<summary><code>Velocyto/</code>, <code>gene_level_matrix/*_unspliced/</code>, <code>anndata/&lt;analytical_run&gt;/&lt;id&gt;_velocity.h5ad</code></summary>
 
 Produced only when `perform_velocity = true`. Both mappers can split their counts by splicing
 status, which is what RNA velocity needs — the unspliced matrix is the intronic count matrix.
@@ -360,26 +369,28 @@ status, which is what RNA velocity needs — the unspliced matrix is the introni
 
 | Path | Description |
 | ---- | ----------- |
-| `raw/spliced.mtx` | Counts from UMIs compatible only with the mature mRNA. |
-| `raw/unspliced.mtx` | Counts from UMIs overlapping an intron or an exon–intron boundary — **the intronic matrix**. |
-| `raw/ambiguous.mtx` | Counts from UMIs that do not discriminate between the two. |
-| `raw/barcodes.tsv`, `raw/features.tsv` | The single barcode and feature axis all three matrices share. |
-| `filtered_secondderiv/filtered/` | The same three matrices subset to the called cells. Written under **every** `cellfilter_method`, not only the second-derivative ones. |
+| `raw/spliced.mtx.gz` | Counts from UMIs compatible only with the mature mRNA. |
+| `raw/unspliced.mtx.gz` | Counts from UMIs overlapping an intron or an exon–intron boundary — **the intronic matrix**. |
+| `raw/ambiguous.mtx.gz` | Counts from UMIs that do not discriminate between the two. |
+| `raw/barcodes.tsv.gz`, `raw/features.tsv.gz` | The single barcode and feature axis all three matrices share. |
+| `filtered/` | STARsolo's own: the same three matrices subset to STAR's cell call on the `Gene` feature (exonic counts, the cells of `Gene/filtered/`), not on `GeneFull_Ex50pAS`. Published as STAR writes it and not used downstream. |
+| `filtered_secondderiv/filtered/` | The same three matrices subset to the called cells. Written under **every** `cellfilter_method`, not only the second-derivative ones. **Use this one.** |
 
 The three matrices are mutually exclusive and additive, so no count is double-reported.
 
-There is no `Velocyto/filtered/` directory. STARsolo does write one, but it stops after the
-first count column, so it holds `spliced.mtx` alone with no unspliced or ambiguous
-counterpart — it is removed, and `filtered_secondderiv/filtered/` is derived from `raw/`
-instead, whichever cell-calling method is in force.
+STARsolo derives the Velocyto counts from the `Gene` feature, so its own `Velocyto/filtered/`
+holds the cells it called on exonic counts. Those can differ from the cells called on
+`GeneFull_Ex50pAS`, which the rest of the pipeline uses (on the 10x example: 12 cells against
+16). `filtered_secondderiv/filtered/` is therefore derived from `raw/`, subset to the
+`GeneFull_Ex50pAS` cell call in force, whichever cell-calling method that is.
 
 **alevin-fry** — `mapping_alevin/<id>/gene_level_matrix/<datatype>_unspliced/`
 
 alevin-fry already quantifies against a splici reference in USA mode, so its unspliced block
 is extracted with the same collapse step that produces the main matrix, run with `--counts U`.
-This is the counterpart of STARsolo's `unspliced.mtx`.
+This is the counterpart of STARsolo's `unspliced.mtx.gz`.
 
-**Both mappers** — `anndata/<analytical_run>/velocity/<id>_<datatype>_velocity.h5ad`
+**Both mappers** — `anndata/<id>/<id>_velocity.h5ad`
 
 A velocity-ready AnnData object of the called cells (`filtered`; alevin-fry's `full` under
 `cellfilter_method = "star_solocellfilter"`, where that is its cell call), which is what
@@ -398,8 +409,8 @@ defined differently.
 
 > [!IMPORTANT]
 > The velocity matrices take their cell set from the `GeneFull_Ex50pAS` cell call rather than a
-> cutoff of their own, so `Velocyto/filtered_secondderiv/filtered/barcodes.tsv` is identical to
-> `GeneFull_Ex50pAS/filtered_secondderiv/filtered/barcodes.tsv`. All published matrices for a
+> cutoff of their own, so `Velocyto/filtered_secondderiv/filtered/barcodes.tsv.gz` is identical to
+> `GeneFull_Ex50pAS/filtered_secondderiv/filtered/barcodes.tsv.gz`. All published matrices for a
 > sample therefore describe the same cells.
 
 > [!NOTE]
@@ -419,51 +430,66 @@ defined differently.
 ## AnnData conversion
 
 <details markdown="1">
-<summary><code>anndata/&lt;analytical_run&gt;/&lt;datatype&gt;/</code></summary>
+<summary><code>anndata/&lt;analytical_run&gt;/&lt;id&gt;.h5ad</code></summary>
 
-Count matrices converted to `.h5ad` for downstream analysis in scanpy. `<datatype>` is one of:
+One `.h5ad` per analytical run: the **cell-called** matrix (the same cells as
+`filtered_secondderiv/filtered/`), with the doublet and ambient RNA calls made for it. This
+is the starting point for downstream analysis in scanpy, whether or not you use the
+filtering report.
 
-| `datatype` | Matrix |
-| ---------- | ------ |
-| `raw` | STARsolo unfiltered matrix (all barcodes). |
-| `filtered` | Cell-called matrix. |
-| `full` | alevin-fry full matrix (the alevin-fry counterpart of `raw`): every barcode on alevin-fry's permit list. |
-
-These are the **last** step of the filtering workflow, not the first: ambient RNA removal
-(which uses `raw`/`full`, since it models the empty droplets that cell calling removes) and
+It is the **last** step of the filtering workflow, not the first: ambient RNA removal (which
+uses the unfiltered matrix, since it models the empty droplets that cell calling removes) and
 doublet detection (which uses the cell-called matrix) both work on the `mtx`/`barcodes`/`features`
-triplet straight out of the mapper, and their results are merged in here. So each object
+triplet straight out of the mapper, and their results are merged in here. So the object
 carries not only the counts but everything that was called on them:
 
 | Field | Written when |
 |-------|--------------|
-| `X` | always — the counts, with the consensus doublets already removed under `perform_doublet_filtering` |
+| `X` | always — the raw counts, with the consensus doublets already removed under `perform_doublet_filtering` |
 | `obs["sample_id"]` | always |
 | `var["gene_name"]`, `var["feature_type"]` | always — the gene symbol and feature type from STARsolo's `features.tsv`; `var_names` are the gene IDs. alevin-fry's feature file has IDs only, so there `gene_name` is blank and `feature_type` absent |
-| `obs["doublet_status"]` | `perform_doublet_detection` — `singlet` / `doublet`. The empty droplets of a `raw`/`full` matrix were never evaluated and read `singlet` |
-| `obs["scrublet_call"]`, `obs["scdblfinder_call"]`, `obs["scrublet_score"]`, `obs["scdblfinder_score"]`, `uns["doublet_method"]`, `uns["doublet_callers"]` | as above — each tool's own call and score, the `doublet_consensus_method` that combined them into `doublet_status`, and the tools whose calls it holds. Barcodes no tool evaluated read `NaN`. When one caller could not run, its columns are absent and `uns["doublet_callers"]` lists the other alone |
-| `layers["cellsweep"]` | `perform_cellsweep`, `raw`/`full` only — the denoised counts, aligned to `X` |
-| `obs["is_empty"]`, `obs["celltype"]`, `obs["alpha_hat"]` | as above — empty-droplet call, Leiden grouping, per-cell ambient fraction. Barcodes called empty read `is_empty = True` and `celltype = "empty"`; CellSweep estimates no ambient fraction for them, so their `alpha_hat` is `NaN` and their `layers["cellsweep"]` row is zero |
+| `obs["doublet_status"]` | `perform_doublet_detection` — `singlet` / `doublet` |
+| `obs["scrublet_call"]`, `obs["scdblfinder_call"]`, `obs["scrublet_score"]`, `obs["scdblfinder_score"]`, `uns["doublet_method"]`, `uns["doublet_callers"]` | as above — each tool's own call and score, the `doublet_consensus_method` that combined them into `doublet_status`, and the tools whose calls it holds. When one caller could not run, its columns are absent and `uns["doublet_callers"]` lists the other alone |
+| `uns["doublets_removed"]`, `uns["n_doublets_removed"]` | `perform_doublet_filtering` — the doublets were taken out of `X` before it was packed, so every cell left reads `singlet`; this records that, and how many went |
+| `layers["cellsweep"]` | `perform_cellsweep` — CellSweep's denoised counts, aligned to `X`. Every cell has its own row |
+| `obs["alpha_hat"]`, `obs["celltype"]`, `obs["is_empty"]` | as above — per-cell ambient fraction, CellSweep's Leiden grouping, and its empty-droplet call, which is `False` for every cell (CellSweep takes the pipeline's cell call as its cells; see [Ambient RNA removal](#ambient-rna-removal)) |
 | `var["ambient_hat"]` | as above — per-gene ambient profile |
 
-The velocity objects in `anndata/<analytical_run>/velocity/` are a separate, terminal output —
-they are deliberately not fed to ambient RNA removal or doublet detection, since neither is
-meaningful on unspliced counts. See
-[Intronic counts and RNA velocity](#intronic-counts-and-rna-velocity).
+Keep `X` as the counts you test on (differential expression, pseudobulk), and use
+`layers["cellsweep"]` where ambient RNA blurs the picture: clustering, UMAP and marker genes.
+Look at where the `doublet_status == "doublet"` cells fall before removing them.
+
+The unfiltered matrices are not converted: their counts are in `mapping_STARsolo/…/raw/` and
+`mapping_alevin/`, for tools that need every barcode (SoupX, CellBender, DecontX).
+
+The velocity object `anndata/<id>/<id>_velocity.h5ad` is a separate, terminal output — it is
+deliberately not fed to ambient RNA removal or doublet detection, since neither is meaningful
+on unspliced counts. See [Intronic counts and RNA velocity](#intronic-counts-and-rna-velocity).
+
+> [!NOTE]
+> One exception: alevin-fry with a `cellfilter_method` that does not re-call cells
+> (`"star_solocellfilter"`). Its full matrix is then already the cell call, with no empty
+> droplets around it, so CellSweep draws its own line on it (a knee plot on
+> `expected_cells`). Cells it calls empty read `is_empty = True` and `celltype = "empty"`,
+> with `alpha_hat` `NaN` and an all-zero `layers["cellsweep"]` row — drop them before using the
+> layer.
 
 </details>
 
 ## Ambient RNA removal
 
 Controlled by `perform_cellsweep` (`true` by default).
-It operates on the **unfiltered** matrix.
+It operates on the **unfiltered** matrix. Its cells are the pipeline's cell call (the barcodes
+of `filtered_secondderiv/filtered/`, after doublet removal when that is on); every other
+barcode is an empty droplet, from which the ambient profile is estimated. So every called cell
+is denoised. The denoised counts and annotations are published in `anndata/<id>/<id>.h5ad`
+(see [AnnData conversion](#anndata-conversion)); this directory holds the diagnostics.
 
 <details markdown="1">
 <summary><code>cellsweep/&lt;analytical_run&gt;/</code></summary>
 
 | File | Description |
 | ---- | ----------- |
-| `<id>_cs_full.h5ad` | CellSweep's own object: the denoised counts and annotations of the barcodes it did not call empty. The same results are in `anndata/<id>/raw/`, on every barcode and next to the raw counts. |
 | `<id>_ambient_hat_histogram.png` | Distribution of estimated ambient contribution per cell. |
 | `<id>_contamination_by_cluster.png` | Per-cell ambient fraction (`alpha_hat`) per Leiden cluster. |
 | `<id>_top_ambient_genes.csv` | Genes contributing most to the ambient profile — worth inspecting, since a dominant ambient gene often points at a specific problem. |
@@ -489,14 +515,14 @@ matrix.
 | `scdblfinder/<id>_scDblFinder_summary.tsv` | Summary counts. |
 | `combined/<id>_combined_doublets_w_combined_assignments.tsv` | The consensus call per barcode, combining both methods under `doublet_consensus_method`. When one caller could not run, it holds the other caller's columns and calls alone. |
 | `combined/<id>_combined_doublets_summary.tsv` | Consensus summary counts. |
-| `<datatype>/<id>_<datatype>_doublet_filtered/` | Count matrix with doublets **removed**, as an `mtx`/`barcodes`/`features` triplet — only when `perform_doublet_filtering = true`. This is what ambient RNA removal then denoises and what `anndata/` publishes. |
-| `<datatype>/<id>_<datatype>_doublet_filter_summary.txt` | What was removed. |
+| `<datatype>/<id>_<datatype>_doublet_filter_summary.txt` | What was removed — only when `perform_doublet_filtering = true`. |
 | `<datatype>/<id>_<datatype>_doublet_filtering_summary.png` | Visual summary of the filtering. |
 
 > [!NOTE]
 > By default doublets are **annotated, not removed** — set `perform_doublet_filtering = true`
-> to remove them. Without it, no `*_doublet_filtered/` matrix is written, `obs["doublet_status"]`
-> in `anndata/` flags them, and the calls in `combined/` are yours to apply.
+> to remove them. Without it, `obs["doublet_status"]` in `anndata/<id>/<id>.h5ad` flags them,
+> and the calls in `combined/` are yours to apply. With it, the doublet-free matrix is the `X`
+> of that object (and what ambient RNA removal denoises); it is not published separately.
 >
 > Detection is independent of `perform_cellsweep`: the calls reach `anndata/` whether or not
 > CellSweep runs.
@@ -524,23 +550,26 @@ selection. See
 | ---- | ----------- |
 | `gene_table/gene_table.tsv` | One row per GTF gene: `gene_id`, `gene_name`, `chrom`, `biotype`, `is_mito` (on `mt_contig`), `is_rrna` (biotype matches `grep_rrna`) `pfam` (domains from `pfam_annotation`) and `annot_name` (the name `pfam_annotation` gives, if any). |
 | `gene_table/gene_table_stats.json` | How many genes are mitochondrial or rRNA, and the annotation's detected format, and how many of its rows resolved to a gene. |
-| `<id>/<id>_mc2_cells.h5ad` | Every called cell. `X` holds the raw counts, `obs["metacell"]` its group, plus per-cell `total_umis`, `pct_mito`, `pct_rrna`, the doublet call, CellSweep's `alpha_hat` and `layers["cellsweep"]` when available. `var["is_mito"]`, `var["is_rrna"]`, `var["pfam"]` and `var["annot_name"]` come from the gene table; `var["gene_name"]` keeps the matrix's own symbol and takes the gene table's only where the matrix has none (all of alevin-fry's). A gene the two name differently is logged. `uns["mc_fingerprint"]` identifies the assignment. |
+| `<id>/<id>_mc2_cells.h5ad` | Every called cell: `anndata/<id>/<id>.h5ad` with the metacell step's additions. `X` holds the raw counts, `obs["metacell"]` its group, plus per-cell `total_umis`, `pct_mito`, `pct_rrna`, the doublet call, CellSweep's `alpha_hat` and `layers["cellsweep"]` when available. `var["is_mito"]`, `var["is_rrna"]`, `var["pfam"]` and `var["annot_name"]` come from the gene table; `var["gene_name"]` keeps the matrix's own symbol and takes the gene table's only where the matrix has none (all of alevin-fry's). A gene the two name differently is logged. `uns["mc_fingerprint"]` identifies the assignment. |
 | `<id>/<id>_mc2_metacells.h5ad` | One row per group, with summed raw UMIs over every gene and the group's QC in `obs`: cells, UMIs, mito %, doublet %, mean `alpha_hat`, UMAP coordinates, top markers, and `max_lfc` and `n_genes_lfc1`: the highest log2 fold change of any gene over the median metacell, and the number of genes above log2 FC 1 (non-mitochondrial genes with at least 5 UMIs in the metacell; empty for the pseudo-groups). |
-| `<id>/<id>_mc_summary.json` | The report's input for this sample: per metacell (with the two fold-change numbers above), per cell (barcode, group, UMIs, genes, mito and rRNA UMIs, doublet call, `alpha_hat`) and per gene (totals, cells, specificity τ), plus the metacell profiles of every marker, the 500 most expressed genes and the 1,000 that vary most across metacells (among those with at least one UMI per metacell on average), which the report correlates. About 3–5 MB per 100,000 cells. For a sample with too few cells it holds `status: skipped` and the reason, and the two h5ad files are absent. |
+| `<id>/<id>_mc_summary.json` | The report's input for this sample: per metacell (with the two fold-change numbers above), per cell (barcode, group, UMIs, genes, mito and rRNA UMIs, doublet call, `alpha_hat`) and per gene (totals, cells, specificity τ), plus the metacell profiles of every marker, the 500 most expressed genes and the 1,000 that vary most across metacells (among those with at least one UMI per metacell on average), which the report correlates. About 3–5 MB per 100,000 cells. For a sample with too few cells it holds `status: skipped` and the reason, and the two h5ad files are absent. A sample whose Metacell2 run failed (the run log warns about it) has no folder; `filtering_report.html` still lists it as having no metacells, with that reason. |
 
 Besides the metacells (named as Metacell2 names them, e.g. `M12.34`), `obs["metacell"]` uses two
 pseudo-groups: `__outliers__` for cells Metacell2 left out of every metacell, and `__excluded__`
 for cells it never grouped (outside `mc2_min_cell_umis`/`mc2_max_cell_umis`).
 
 A `filtering_report` group (see [Combining samples](SAMPLESHEET.md#combining-samples)) has its
-directory `<group><suffix>/`, with the three files above and two more:
+directory `<group><suffix>/`, with the three files above and one more:
 
 | Path | Description |
 | ---- | ----------- |
-| `<id>/<id>_group_cells.h5ad` | The samples' cell-called objects, pooled: the input of the group's Metacell2 run. Cells are named `<sample>:<barcode>`; `obs["sample"]` gives each cell's sample and `obs["sample_id"]` its analytical run. Each sample's CellSweep values are lifted from its own raw object. `var["ambient_hat"]` is the samples' mean weighted by their cells, and `var["ambient_hat:<sample>"]` keeps each sample's own. `uns["group_members"]` lists the samples. |
 | `<id>/<id>_group_members.tsv` | The samples pooled, with their analytical run and their cells. |
 
-The group's `_mc2_cells.h5ad` keeps `obs["sample"]`. Its `_mc_summary.json` adds the samples
+The group's `_mc2_cells.h5ad` holds the samples' cell-called objects, pooled. Cells are named
+`<sample>:<barcode>`; `obs["sample"]` gives each cell's sample and `obs["sample_id"]` its
+analytical run. Each sample keeps its own CellSweep values. `var["ambient_hat"]` is the
+samples' mean weighted by their cells, and `var["ambient_hat:<sample>"]` keeps each sample's
+own. `uns["group_members"]` lists the samples. Its `_mc_summary.json` adds the samples
 (`sample.members`), each cell's sample (`cells.member`) and each metacell's cells per sample
 (`member_counts`).
 
@@ -592,11 +621,11 @@ Written by the `-resume --metacell_selection metacell_selection.json` rerun.
 
 | Path | Description |
 | ---- | ----------- |
-| `matrix.mtx`, `barcodes.tsv`, `features.tsv` | The kept cells × kept genes, raw UMIs, in the 10x orientation. |
+| `matrix.mtx.gz`, `barcodes.tsv.gz`, `features.tsv.gz` | The kept cells × kept genes, raw UMIs, in the 10x orientation. |
 | `<id>_final.h5ad` | The same cells, with `obs["metacell"]`, the per-cell QC and annotations, and `layers["cellsweep"]` when present. Under `metacell_gene_mode = "flag"` every gene is kept, with `var["pass_filter"]` and `var["exclusion_reasons"]`. |
 | `<id>_final_metacells.h5ad` | The kept metacells × genes, summed raw UMIs. |
 | `<id>_filter_summary.json` | What was kept and from what (cells, metacells, genes, UMIs), the cells the cell level excluded, and the cell, metacell and gene rules the selection recorded. For a group, also the cells kept per sample (`members_cells_kept`). |
-| `members/<sample>/` | Only for a `filtering_report` group: each sample's kept cells on their own, as `matrix.mtx`, `barcodes.tsv`, `features.tsv` and `<sample>_final.h5ad`. The barcodes are the sample's own again, without the `<sample>:` prefix. |
+| `members/<sample>/` | Only for a `filtering_report` group: each sample's kept cells on their own, as `matrix.mtx.gz`, `barcodes.tsv.gz`, `features.tsv.gz` and `<sample>_final.h5ad`. The barcodes are the sample's own again, without the `<sample>:` prefix. |
 
 </details>
 
@@ -864,27 +893,36 @@ See [Installing external pipelines](INSTALLATION_EXTERNAL_PIPELINES.md).
 
 The pipeline deliberately produces several matrices. For a standard analysis:
 
-1. **Start from** `mapping_STARsolo/<sample>_starsolo/<sample>_starsolo_Solo.out/GeneFull_Ex50pAS/filtered_secondderiv/filtered/`
-   — the cell-called, exonic+intronic matrix.
-   For alevin-fry, the equivalent is
-   `mapping_alevin/<sample>_alevinfry/<sample>_alevinfry_counts/alevin/filtered_secondderiv/filtered/`.
-2. **If you enabled ambient RNA removal**, the denoised counts are in
-   `anndata/<sample>_starsolo/raw/`, as `layers["cellsweep"]` next to the raw counts, with
-   CellSweep's per-cell ambient fraction in `obs["alpha_hat"]` and every other annotation
-   (see [AnnData conversion](#anndata-conversion)). CellSweep filters no cells: subset that
-   object to your cell-called barcodes, and cut on `alpha_hat` if your analysis calls for it.
-3. **Doublet calls are already in** `anndata/.../obs["doublet_status"]`. The per-barcode tables
-   behind them are in `doublet_filtering/<sample>_starsolo/combined/`, and with
-   `perform_doublet_filtering = true` the doublets are gone from every published matrix.
-4. **If you ran GeneExt**, take the `_geneext_starsolo` analytical run (or `_geneext_alevinfry`
+1. **Start from** `anndata/<sample>_starsolo/<sample>_starsolo.h5ad` (or `_alevinfry` for
+   alevin-fry): the cell-called, exonic+intronic matrix, with everything called on it (see
+   [AnnData conversion](#anndata-conversion)). The same counts as a plain triplet are in
+   `mapping_STARsolo/<sample>_starsolo/<sample>_starsolo_Solo.out/GeneFull_Ex50pAS/filtered_secondderiv/filtered/`
+   (alevin-fry: `mapping_alevin/<sample>_alevinfry/<sample>_alevinfry_counts/alevin/filtered_secondderiv/filtered/`).
+2. **Ambient RNA**: with `perform_cellsweep` (the default), every cell has its denoised counts
+   in `layers["cellsweep"]` and its ambient fraction in `obs["alpha_hat"]`. `X` keeps the raw
+   counts. Use the layer for clustering, UMAP and markers, `X` for differential expression,
+   and cut on `alpha_hat` if your analysis calls for it.
+3. **Doublets**: the consensus call is in `obs["doublet_status"]`, each caller's in its own
+   column. The per-barcode tables behind them are in `doublet_filtering/<sample>_starsolo/combined/`.
+   Check where the doublets fall after a first clustering, then remove them before the final
+   one. With `perform_doublet_filtering = true` they are already gone from `X`
+   (`uns["doublets_removed"]`).
+4. **Cell QC is yours**: cell calling removes empty droplets, not low-quality cells. Cut on
+   UMIs, genes and mitochondrial % (for example with MAD-based thresholds per sample), or use
+   the filtering report (point 7).
+5. **If you ran GeneExt**, take the `_geneext_starsolo` analytical run (or `_geneext_alevinfry`
    for alevin-fry) instead. By default these are the only runs; with
    `geneext_downstream = "both"` the dashboard's Mapping tab shows them next to the standard
    runs, so you can check that the extension improved gene detection.
-5. **For RNA velocity**, start from `anndata/<sample>_starsolo/velocity/` instead — it carries
-   the same cells with the splicing breakdown as layers. Requires `perform_velocity = true`.
-6. **If you filtered metacells** with `filtering_report.html`, use
-   `metacell_filtering/<sample>_starsolo/<sample>_starsolo_final/`. It holds the cells and genes
-   the selection kept, with each cell's metacell attached.
+6. **For RNA velocity**, start from `anndata/<sample>_starsolo/<sample>_starsolo_velocity.h5ad`
+   instead — it carries the same cells with the splicing breakdown as layers. Requires
+   `perform_velocity = true`.
+7. **If you filtered metacells** with `filtering_report.html`, use
+   `metacell_filtering/<sample>_starsolo/<sample>_starsolo_final/<sample>_starsolo_final.h5ad`.
+   It holds the cells and genes the selection kept, with each cell's metacell, its doublet call
+   and CellSweep's layer attached. The `matrix.mtx.gz` beside it holds the same cells with raw
+   counts only: doublets stay in unless you excluded them in the report, and ambient RNA is
+   not corrected.
 
 Use the exonic-only `Gene/` matrix rather than `GeneFull_Ex50pAS/` only if you specifically want
 to exclude intronic reads. For single-nucleus data, `GeneFull_Ex50pAS` is usually the

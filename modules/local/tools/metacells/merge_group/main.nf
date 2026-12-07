@@ -1,25 +1,26 @@
 process MERGE_GROUP_H5AD {
-    publishDir path: { "${params.outdir}/metacells/${meta.id}" }, mode: 'copy', saveAs: { filename -> filename == 'versions.yml' ? null : filename }
+    // The pooled object is not published: the group's <id>_mc2_cells.h5ad holds the same
+    // cells, with the metacell assignment. The member table is.
+    publishDir path: { "${params.outdir}/metacells/${meta.id}" }, mode: 'copy',
+               saveAs: { filename -> filename == 'versions.yml' || filename.endsWith('_group_cells.h5ad') ? null : filename }
     tag "${meta.id} | ${meta.mapping_method} | ${meta.members.size()} samples"
 
     // Memory tracks the members' cell-called objects, which are all held to concatenate
-    // them. Of each raw (or full) h5ad only obs, var and the called rows of CellSweep's
-    // layer are read, so they raise the floor (resident_factor in the entry) rather than
-    // adding to the input, as in METACELL2.
+    // them; each carries its own CellSweep layer already.
     cpus   1
-    time   { 2.h * task.attempt }
-    memory { BcaResources.scaledMemory(
-        params.dynamic_memory?.MERGE_GROUP_H5AD, [cells_h5ad], task.attempt, 16, ambient_h5ad) }
+    time   { BcaResources.attemptTime(task, '2h') }
+    memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(
+        params.dynamic_memory?.MERGE_GROUP_H5AD, [cells_h5ad], 1, 16)) }
 
-    // The image METACELL2 runs in: the merge imports run_metacells.py's CellSweep lift
+    // The image METACELL2 runs in: the merge imports run_metacells.py
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
         'oras://community.wave.seqera.io/library/python_h5py_metacells_anndata_pruned:101f1effbc94defd' :
         'community.wave.seqera.io/library/python_h5py_metacells_anndata_pruned:fe586013035ea72f' }"
 
     input:
-    // members: one [analytical id, sample, cells file name, ambient file name or ''] per member
-    tuple val(meta), val(members), path(cells_h5ad), path(ambient_h5ad)
+    // members: one [analytical id, sample, cells file name] per member
+    tuple val(meta), val(members), path(cells_h5ad)
 
     output:
     tuple val(meta), path("${meta.id}_group_cells.h5ad"), emit: h5ad
@@ -28,7 +29,7 @@ process MERGE_GROUP_H5AD {
 
     script:
     def member_args = members.collect { m ->
-        "--member '${m[0]}' '${m[1]}' '${m[2]}'" + (m[3] ? " '${m[3]}'" : "")
+        "--member '${m[0]}' '${m[1]}' '${m[2]}'"
     }.join(' \\\n        ')
     """
     merge_group_h5ad.py \\

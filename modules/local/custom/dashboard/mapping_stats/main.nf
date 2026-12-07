@@ -4,17 +4,17 @@ process MAPPING_STATS {
     // plot_umidist_cellgenecount.R reads every STARsolo run's raw matrix in turn and keeps
     // only its counted barcodes, so memory tracks the largest one: the analysed matrix of
     // each raw/ is measured, not the others next to it nor the rest of the staged files.
-    // Coefficients live in params.dynamic_memory; without an entry the request is
-    // process_single_mem2's 10 GB.
+    // Coefficients live in params.dynamic_memory; without an entry the request is 10 GB.
     cpus   1
-    time   { 30.m * task.attempt }
-    memory { BcaResources.scaledMemory(
+    time   { BcaResources.attemptTime(task, '30m') }
+    memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(
         params.dynamic_memory?.MAPPING_STATS,
         [dests, files instanceof List ? files : [files]].transpose()
             .findAll { dest, _f -> dest.toString().endsWith('/raw') }
-            .collect { _dest, f -> BcaResources.filesIn(f, [star_raw_matrix, 'barcodes.tsv', 'features.tsv']) }
+            .collect { _dest, f -> BcaResources.filesIn(f, StarsoloMatrix.candidates(
+                star_raw_matrix.toString().tokenize() + [StarsoloMatrix.BARCODES, StarsoloMatrix.FEATURES])) }
             .max { run -> BcaResources.totalBytes(run) } ?: [],
-        task.attempt, 10) }
+        1, 10)) }
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
@@ -24,7 +24,7 @@ process MAPPING_STATS {
     input:
     // Each staged file with the path it has under the outdir, in the same order
     tuple val(dests), path(files, stageAs: "staged_inputs/?/*")
-    val star_raw_matrix   // the analysed matrix in STARsolo's raw/ (StarsoloMatrix.rawFileName)
+    val star_raw_matrix   // the analysed matrices in STARsolo's raw/, space-separated, one per protocol (StarsoloMatrix.rawFileNames)
 
     output:
     path("mapping_stats.tsv"),  emit: stats

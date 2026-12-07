@@ -20,6 +20,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/common.sh"
 
 JAVA_BIN="${BCA_JAVA:-}"
 JAR="${BCA_NEXTFLOW_JAR:-}"
+KEEP_FIXTURES=false
 
 usage() {
     cat <<EOF
@@ -34,6 +35,9 @@ Options:
   --jar PATH      Nextflow fat jar providing Groovy and the config parser
                   (default: \$BCA_NEXTFLOW_JAR, else the newest under
                   \$NXF_HOME/framework/*/nextflow-*-one.jar).
+  --keep-fixtures Keep the ~2.3 GB of input files the cases measure, in
+                  tests/.logs/<timestamp>/dynamic_resources/. By default they
+                  are deleted when the check ends, pass or fail.
   -h, --help      Show this message.
 
 Cases:
@@ -48,6 +52,8 @@ Cases:
   nested_inputs     a list of multi-file inputs is measured in full, not read as 0
   files_ending_with only a directory's matching files are measured (Kraken2 *.k2d)
   files_in          only the named files of a staged directory are measured (STARsolo raw/)
+  gzip_weight       a gzipped matrix or barcode/feature list counts at its plain size, a
+                    plain one (published before gzipping) is found and counts as it is
   time_no_spec      an unmeasured process gets exactly its time limit
   time_malformed    partial, empty and undefined time entries fall back, never throw
   time_scaling      the time limit tracks the input size between floor and cap
@@ -58,13 +64,23 @@ Cases:
   time_staged_input a staged TaskPath input is measured for time too
   cpus_off          tieredCpus gives the base count while its threshold is unset
   cpus_tiered       tieredCpus steps up above the threshold, times task.attempt
+  plain_inputs      plainInputs keeps the FASTQs that are not gzipped, by content, in nested
+                    lists and staged paths; an unreadable one counts as plain
+  plain_sizing      MERGE_FASTQS's form: gzipped-only input keeps 1 CPU and the 30 min floor,
+                    a plain FASTQ steps up the CPUs and the time limit
   bamsort_derived   STAR's BAM sort budget is the allocation minus index and slack
   bamsort_pinned    params.star_limitBAMsortRAM is used verbatim
   bamsort_no_memory no allocation to derive from leaves STAR its own default
   bamsort_unmeasured  an unmeasurable index falls back to a fraction, not a guess
   bamsort_floor     an index larger than the allocation floors at 1 GB
+  retry_by_exit     a retry doubles time after exit 140, memory after 137, both otherwise
+  retry_via_task    attemptMemory/attemptTime, the modules' form, read attempt and trace from the task
+  as_strings        "8 GB" and "131m" read back as bytes and milliseconds
+  prior_time        a GeneExt re-mapping's limit is the earlier pass's time x prior_factor
+  star_elapsed      STAR's run time is read from Log.final.out, also across New Year
   config_shape      the dynamic_memory, dynamic_time and dynamic_cpus maps in
                     nextflow.config parse and are complete
+  star_memory_keys  STARSOLO_ALIGN and STARSOLO_ALIGN_BAM_ONLY are both shipped
 EOF
 }
 
@@ -72,6 +88,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --java) JAVA_BIN="${2:?--java needs a value}"; shift 2 ;;
         --jar)  JAR="${2:?--jar needs a value}"; shift 2 ;;
+        --keep-fixtures) KEEP_FIXTURES=true; shift ;;
         -h|--help) usage; exit 0 ;;
         *) log_error "unknown argument: $1"; usage >&2; exit 2 ;;
     esac
@@ -96,6 +113,15 @@ if [[ -z "$JAR" || ! -f "$JAR" ]]; then
 fi
 
 WORKDIR="$BCA_TEST_LOGDIR/dynamic_resources"
+# The inputs below take ~2.3 GB, and every run gets its own log directory, so left
+# behind they fill the disk within a few runs. They are deleted on any exit (pass,
+# fail or interrupt); Spec.groovy, results.tsv and stderr.log stay for inspection.
+FIXTURES=(small_input big_reference kraken_db solo_out solo_gz fastqs star_logs)
+remove_fixtures() {
+    local d
+    for d in "${FIXTURES[@]}"; do rm -rf "${WORKDIR:?}/$d"; done
+}
+[[ "$KEEP_FIXTURES" == true ]] || trap remove_fixtures EXIT
 mkdir -p "$WORKDIR/small_input" "$WORKDIR/big_reference" "$WORKDIR/kraken_db/library"
 # 256 MB of input, 2 GB of resident reference.
 head -c 268435456 /dev/zero >"$WORKDIR/small_input/data.mtx" 2>/dev/null || true
@@ -110,6 +136,34 @@ mkdir -p "$WORKDIR/solo_out/Gene/raw"
 head -c 2097152 /dev/zero >"$WORKDIR/solo_out/Gene/raw/matrix.mtx"
 head -c 1048576 /dev/zero >"$WORKDIR/solo_out/Gene/raw/barcodes.tsv"
 head -c 4194304 /dev/zero >"$WORKDIR/solo_out/Gene/raw/UniqueAndMult-EM.mtx"
+# A gzipped one: 1 MB each of matrix.mtx.gz, barcodes.tsv.gz and a read-metrics table that keeps
+# its own calibration, and a plain multi-gene matrix as results from before gzipping hold it.
+mkdir -p "$WORKDIR/solo_gz/raw"
+for f in matrix.mtx.gz barcodes.tsv.gz S1_barcode_reads.tsv.gz UniqueAndMult-EM.mtx; do
+    head -c 1048576 /dev/zero >"$WORKDIR/solo_gz/raw/$f"
+done
+# FASTQs for plainInputs: plain, gzipped, and plain under a .gz name (2 MB of plain each).
+mkdir -p "$WORKDIR/fastqs"
+head -c 2097152 /dev/zero | tr '\0' 'A' >"$WORKDIR/fastqs/plain.fastq"
+gzip -c "$WORKDIR/fastqs/plain.fastq" >"$WORKDIR/fastqs/packed.fastq.gz"
+cp "$WORKDIR/fastqs/plain.fastq" "$WORKDIR/fastqs/mislabelled.fastq.gz"
+# STAR Log.final.out heads: a 3h14m run (hoihon01_H1H13_1, genoa64), one across New Year,
+# and one cut off before "Finished on".
+mkdir -p "$WORKDIR/star_logs"
+printf '%s\n' \
+    $'                                 Started job on |\tNov 23 12:08:36' \
+    $'                             Started mapping on |\tNov 23 12:09:02' \
+    $'                                    Finished on |\tNov 23 15:22:41' \
+    $'       Mapping speed, Million of reads per hour |\t43.21' \
+    $'                          Number of input reads |\t139000000' \
+    >"$WORKDIR/star_logs/H1H13_Log.final.out"
+printf '%s\n' \
+    $'                                 Started job on |\tDec 31 23:30:00' \
+    $'                                    Finished on |\tJan 01 00:45:30' \
+    >"$WORKDIR/star_logs/newyear_Log.final.out"
+printf '%s\n' \
+    $'                                 Started job on |\tNov 23 12:08:36' \
+    >"$WORKDIR/star_logs/cut_Log.final.out"
 
 cat >"$WORKDIR/Spec.groovy" <<'GROOVY'
 import java.nio.file.Paths
@@ -216,6 +270,25 @@ check("files_in", named.size() == 2 && namedBytes == 3145728L && noSolo.isEmpty(
       named.size() + " files, " + namedBytes + " bytes (want 2 files, 3145728 bytes; the 4 MB " +
       "UniqueAndMult-EM.mtx left out); missing dir gives " + noSolo.size())
 
+// The matrices and their lists are gzipped, but every matrix-scaled spec is calibrated on
+// plain bytes, so a gzipped one counts at its plain size, file by file and inside a staged
+// directory alike. Other .tsv.gz files keep their own calibration. The names are looked up
+// gzipped and plain, so a raw/ published before gzipping is measured too.
+def gzDir    = new TaskPath(new FileHolder(work.resolve("solo_gz")))
+def mb       = 1048576L
+def gzFiles  = BcaResources.filesIn(gzDir, StarsoloMatrix.candidates(
+        ["raw/UniqueAndMult-EM.mtx.gz", "raw/barcodes.tsv.gz", "raw/features.tsv.gz"]))
+def eachFile = BcaResources.totalBytes(gzFiles)
+def plainMtx = BcaResources.totalBytes(work.resolve("solo_gz/raw/matrix.mtx.gz"))
+def whole    = BcaResources.totalBytes(gzDir)
+def wantDir  = (long) (mb * BcaResources.MTX_GZ_TO_MTX) + (long) (mb * BcaResources.TSV_GZ_TO_TSV) + 2L * mb
+check("gzip_weight", gzFiles*.fileName*.toString().sort() == ["UniqueAndMult-EM.mtx", "barcodes.tsv.gz"]
+        && eachFile == (long) (mb * BcaResources.TSV_GZ_TO_TSV) + mb
+        && plainMtx == (long) (mb * BcaResources.MTX_GZ_TO_MTX) && whole == wantDir
+        && BcaResources.sizeWeight("S1_barcode_reads.tsv.gz") == 1.0d,
+      gzFiles*.fileName.toString() + ": " + eachFile + " bytes (want " + ((long) (mb * BcaResources.TSV_GZ_TO_TSV) + mb) +
+      "); matrix.mtx.gz " + plainMtx + "; whole dir " + whole + " (want " + wantDir + ")")
+
 // Time: an unmeasured process keeps exactly its limit, in a form Nextflow parses.
 check("time_no_spec", BcaResources.scaledTime(null, input, 1, 0.75) == "45m" &&
       BcaResources.scaledTime(null, input, 1, 7) == "420m",
@@ -288,6 +361,39 @@ check("cpus_tiered", cpuBelow == 8 && cpuAbove == 16 && cpuRetry == 32,
       "0.25 GB under 1 GB=" + cpuBelow + " (want 8), over 0.1 GB=" + cpuAbove + " (want 16), attempt 2=" +
       cpuRetry + " (want 32)")
 
+// plainInputs: MERGE_FASTQS compresses only the plain FASTQs, so those alone size it.
+// Judged by content like the module's is_gzipped, through nested lists (a path input
+// that received several files) and staged TaskPaths. An unreadable file counts as plain.
+def fq         = work.resolve("fastqs")
+def plainFq    = fq.resolve("plain.fastq")
+def packedFq   = fq.resolve("packed.fastq.gz")
+def mislabelFq = fq.resolve("mislabelled.fastq.gz")
+def missingFq  = fq.resolve("missing.fastq")
+def stagedFq   = new TaskPath(new FileHolder(plainFq).withName("SRR_3.fastq"))
+def stagedGz   = new TaskPath(new FileHolder(packedFq).withName("SRR_2.fastq.gz"))
+def plainOut   = BcaResources.plainInputs([[packedFq, plainFq], [mislabelFq], [], missingFq, null, fq])
+def stagedOut  = BcaResources.plainInputs([[stagedGz], [stagedFq], []])
+check("plain_inputs",
+      plainOut == [plainFq, mislabelFq, missingFq] && stagedOut == [stagedFq] &&
+      BcaResources.plainInputs([packedFq, [packedFq]]).isEmpty(),
+      "got " + plainOut*.fileName.join(", ") + " (want plain.fastq, mislabelled.fastq.gz, missing.fastq); staged " +
+      stagedOut*.toString().join(", ") + " (want SRR_3.fastq)")
+
+// MERGE_FASTQS's directives: gzipped-only input stays at 1 CPU and the 30 min floor,
+// 2 MB of plain FASTQ crosses a 1 MB threshold and lengthens the limit past the floor.
+def mergeCpus = [above_gb: 1.0d / 1024, cpus: 8]
+def mergeTime = [exponent: 1.0d, ref_gb: 1.0d / 1024, time_h: 1.0d, floor_h: 0.5d, cap_h: 12]
+def gzOnly    = BcaResources.plainInputs([[stagedGz], [stagedGz], []])
+def withPlain = BcaResources.plainInputs([[stagedFq], [stagedGz], []])
+def sized = [
+    BcaResources.tieredCpus(mergeCpus, gzOnly, 1, 1),
+    BcaResources.scaledTime(mergeTime, gzOnly, 1, 0.5),
+    BcaResources.tieredCpus(mergeCpus, withPlain, 1, 1),
+    BcaResources.scaledTime(mergeTime, withPlain, 1, 0.5),
+]
+check("plain_sizing", sized == [1, "30m", 8, "120m"],
+      sized.join(", ") + " (want 1, 30m, 8, 120m)")
+
 // --limitBAMsortRAM: the allocation, less the genome index STAR keeps resident and
 // its own working memory. A value too large here is not caught by the scheduler --
 // STAR simply allocates past the cgroup limit and the task is killed.
@@ -316,6 +422,77 @@ check("bamsort_unmeasured", unknown.bytes == (32L * GB * 60L).intdiv(100L),
 def squeezed = BcaResources.bamSortRam(0, new MemoryUnit("2 GB"), bigRef)
 check("bamsort_floor", squeezed.bytes == GB, squeezed.bytes + " (want " + GB + "); note: " + squeezed.note)
 
+// Retries grow only what the failure called for, from the previous attempt's request.
+// The previous attempt arrives as task.previousTrace (a TraceRecord: exit Integer,
+// memory bytes, time milliseconds); a Map stands in for it here.
+def GiB = 1024L * 1024 * 1024
+def prevTrace = { int exit, long memGb, long minutes -> [exit: exit, memory: memGb * GiB, time: minutes * 60000L] }
+def memAfter = { prev, int attempt -> new MemoryUnit(BcaResources.retryMemory(prev, attempt, "11 GB")).toGiga() }
+def timeAfter = { prev, int attempt -> new nextflow.util.Duration(BcaResources.retryTime(prev, attempt, "131m")).toMinutes() }
+def retries = [
+    first:    [memAfter(null, 1), timeAfter(null, 1)],
+    timeout:  [memAfter(prevTrace(140, 11, 131), 2), timeAfter(prevTrace(140, 11, 131), 2)],
+    oom:      [memAfter(prevTrace(137, 11, 131), 2), timeAfter(prevTrace(137, 11, 131), 2)],
+    other:    [memAfter(prevTrace(143, 11, 131), 2), timeAfter(prevTrace(143, 11, 131), 2)],
+    // attempt 3 after an OOM (22 GB, 131m) then a timeout: memory stays doubled
+    chained:  [memAfter(prevTrace(140, 22, 131), 3), timeAfter(prevTrace(140, 22, 131), 3)],
+    // a previous trace without requests falls back to the plain ladder
+    noTrace:  [memAfter([exit: 140], 2), timeAfter([exit: 140], 2)],
+]
+def wantRetries = [first: [11L, 131L], timeout: [11L, 262L], oom: [22L, 131L], other: [22L, 262L],
+                   chained: [22L, 262L], noTrace: [22L, 262L]]
+check("retry_by_exit", retries == wantRetries,
+      retries.collect { k, v -> k + "=" + v[0] + "GB/" + v[1] + "m" }.join(", ") +
+      " (want " + wantRetries.collect { k, v -> k + "=" + v[0] + "GB/" + v[1] + "m" }.join(", ") + ")")
+
+// The module-facing form takes the task itself (a Map standing in for TaskConfig).
+def viaTask = [
+    BcaResources.attemptMemory([attempt: 1], "2 GB"),
+    BcaResources.attemptMemory([attempt: 2, previousTrace: prevTrace(140, 2, 30)], "2 GB"),
+    BcaResources.attemptMemory([attempt: 2, previousTrace: prevTrace(137, 2, 30)], "2 GB"),
+    BcaResources.attemptTime([attempt: 1], "4h"),
+    BcaResources.attemptTime([attempt: 2, previousTrace: prevTrace(140, 2, 240)], "4h"),
+    BcaResources.attemptTime([attempt: 2, previousTrace: prevTrace(137, 2, 240)], "4h"),
+]
+def wantViaTask = ["2048 MB", "2048 MB", "4096 MB", "240m", "480m", "240m"]
+check("retry_via_task", viaTask == wantViaTask, viaTask.join(", ") + " (want " + wantViaTask.join(", ") + ")")
+
+// The strings this class writes read back as the values it meant.
+def asStrings = [BcaResources.asBytes("8 GB"), BcaResources.asBytes("512 MB"), BcaResources.asBytes("1024"),
+                 BcaResources.asBytes("auto"), BcaResources.asMillis("131m"), BcaResources.asMillis("4h"),
+                 BcaResources.asMillis(new nextflow.util.Duration("2h")), BcaResources.asMillis("soon")]
+def wantStrings = [8L * GiB, 512L * 1024 * 1024, 1024L, 0L, 131L * 60000, 4L * 3600000, 2L * 3600000, 0L]
+check("as_strings", asStrings == wantStrings, asStrings.join(", ") + " (want " + wantStrings.join(", ") + ")")
+
+// A GeneExt re-mapping's time from the earlier pass: minutes x prior_factor, within floor and cap.
+def pspec = [exponent: 0.9d, ref_gb: 34.4, time_h: 4, floor_h: 1, cap_h: 24, prior_factor: 1.75d]
+def parsedPrior = ConfigParserFactory.create()
+        .parse("params { dynamic_time = [ NOPRIOR: [ exponent: 0.9, ref_gb: 34.4, time_h: 4 ] ] }").params.dynamic_time
+def priors = [
+    BcaResources.priorTime(pspec, 194, "131m"),                     // 194 x 1.75 = 339.5 -> 340m
+    BcaResources.priorTime(pspec, 12, "60m"),                       // 21 min, floored at 1 h
+    BcaResources.priorTime(pspec, 1000, "131m"),                    // 29 h, capped at 24 h
+    BcaResources.priorTime(pspec, null, "131m"),                    // no earlier pass
+    BcaResources.priorTime(pspec, 0, "131m"),
+    BcaResources.priorTime(pspec - [prior_factor: 1.75d], 194, "131m"),
+    BcaResources.priorTime(parsedPrior?.NOPRIOR, 194, "131m"),
+    BcaResources.priorTime(null, 194, "131m"),
+]
+def wantPriors = ["340m", "60m", "1440m", "131m", "131m", "131m", "131m", "131m"]
+check("prior_time", priors == wantPriors, priors.join(", ") + " (want " + wantPriors.join(", ") + ")")
+
+// STAR's run time read from Log.final.out
+def logs = Paths.get(System.getProperty("bca.work")).resolve("star_logs")
+def elapsed = [
+    BcaResources.starElapsedMinutes(logs.resolve("H1H13_Log.final.out")),               // 3h14m05s -> 195
+    BcaResources.starElapsedMinutes(new TaskPath(new FileHolder(logs.resolve("H1H13_Log.final.out")))),
+    BcaResources.starElapsedMinutes(logs.resolve("newyear_Log.final.out")),             // 1h15m30s -> 76
+    BcaResources.starElapsedMinutes(logs.resolve("cut_Log.final.out")),
+    BcaResources.starElapsedMinutes(logs.resolve("does-not-exist")),
+]
+check("star_elapsed", elapsed == [195, 195, 76, null, null],
+      elapsed.join(", ") + " (want 195, 195, 76, null, null)")
+
 // Every entry shipped in nextflow.config must be complete, or it silently does
 // nothing at all.
 def text = new File(root, "nextflow.config").text
@@ -343,6 +520,14 @@ check("config_shape", shipped.size() > 0 && incomplete.isEmpty() && shippedTime.
       (incomplete ? "; INCOMPLETE memory: " + incomplete.join(", ") : "") +
       (incompleteTime ? "; INCOMPLETE time: " + incompleteTime.join(", ") : "") +
       (badCpus ? "; INCOMPLETE cpus: " + badCpus.join(", ") : ""))
+
+// The module picks STARSOLO_ALIGN_BAM_ONLY for a bam_only pass; a missing entry would
+// silently fall back to the 32 GB label. The full pass must not ask for less.
+def starFull = shipped.STARSOLO_ALIGN, starBam = shipped.STARSOLO_ALIGN_BAM_ONLY
+check("star_memory_keys", starFull?.mem_gb && starBam?.mem_gb && starFull.floor_gb >= starBam.floor_gb &&
+      starFull.mem_gb >= starBam.mem_gb && shippedTime.STARSOLO_ALIGN?.prior_factor instanceof Number,
+      "STARSOLO_ALIGN " + starFull + ", STARSOLO_ALIGN_BAM_ONLY " + starBam +
+      ", prior_factor " + shippedTime.STARSOLO_ALIGN?.prior_factor)
 GROOVY
 
 # The JVM needs native paths and the platform's classpath separator, which under

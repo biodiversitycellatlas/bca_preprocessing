@@ -23,16 +23,17 @@ Three subcommands, the first two mirroring ``secondderiv_alevin.py``:
     to a multi-gene matrix (SUBSET_STARSOLO_CELLS): STAR's ``Summary.csv``
     describes the unique-gene counts of those cells, not the matrix analysed.
 
-``--matrix`` names the matrix inside the raw directory (``matrix.mtx`` or
-``UniqueAndMult-<type>.mtx``). A multi-gene matrix holds fractional counts.
+``--matrix`` names the matrix inside the raw directory (``matrix.mtx.gz`` or
+``UniqueAndMult-<type>.mtx.gz``). Each file is read gzipped or plain, whichever the
+directory holds (``mtx_io.resolve``). A multi-gene matrix holds fractional counts.
 Totals are truncated to whole UMIs for the curve; the filter compares the exact
 totals with the integer cutoff, which keeps the same cells (floor(x) >= c exactly
 when x >= c). A gene counts as detected in a cell from one UMI on, so the small
 fractions EM spreads over a gene's paralogues do not inflate the gene counts; for
 integer matrices this is the same as any non-zero count.
 
-The filtered matrix is always written as ``matrix.mtx``, whichever raw matrix it
-was taken from.
+The filtered matrix is always written as ``matrix.mtx.gz``, with ``barcodes.tsv.gz`` and
+``features.tsv.gz``, whichever raw matrix it was taken from.
 """
 
 import argparse
@@ -44,6 +45,8 @@ from typing import Dict, Optional, Set
 import numpy as np
 import pandas as pd
 import scipy.io as sio
+
+import mtx_io
 
 
 # Column of CellReads.stats holding the number of unique-gene reads per barcode, in preference order.
@@ -62,8 +65,9 @@ def parse_args() -> argparse.Namespace:
     sub = parser.add_subparsers(dest="command", required=True)
 
     def add_matrix(p: argparse.ArgumentParser) -> None:
-        p.add_argument("-d", "--dir", required=True, help="Path to raw STARsolo directory (containing the matrix, barcodes.tsv, features.tsv)")
-        p.add_argument("-m", "--matrix", default="matrix.mtx", help="Matrix file inside --dir (default: matrix.mtx)")
+        p.add_argument("-d", "--dir", required=True, help="Path to raw STARsolo directory (containing the matrix, barcodes.tsv.gz, features.tsv.gz, or plain)")
+        p.add_argument("-m", "--matrix", default=mtx_io.MATRIX_FILE,
+                       help=f"Matrix file inside --dir, gzipped or plain (default: {mtx_io.MATRIX_FILE})")
 
     umis = sub.add_parser("umis", help="Write per-cell UMI totals, sorted descending, one per line.")
     add_matrix(umis)
@@ -85,18 +89,20 @@ def parse_args() -> argparse.Namespace:
 
 def load_matrix(dirpath: str, matrix_name: str):
     """Load a raw STARsolo matrix as CSC (genes x cells), plus its barcodes and features."""
-    matrix_path = os.path.join(dirpath, matrix_name)
-    if not os.path.exists(matrix_path):
+    try:
+        matrix_path = mtx_io.resolve(dirpath, matrix_name)
+    except FileNotFoundError as exc:
         raise SystemExit(
-            f"Error: {matrix_path} not found. A multi-gene matrix (UniqueAndMult-<type>.mtx) is only "
+            f"Error: {exc}. A multi-gene matrix (UniqueAndMult-<type>.mtx.gz) is only "
             "written when star_soloMultiMappers lists that type."
         )
-    barcodes_path = os.path.join(dirpath, "barcodes.tsv")
+    barcodes_path = mtx_io.resolve(dirpath, mtx_io.BARCODES_FILE)
 
     # Handle variations in STARsolo feature file naming
-    features_path = os.path.join(dirpath, "features.tsv")
-    if not os.path.exists(features_path):
-        features_path = os.path.join(dirpath, "genes.tsv")
+    try:
+        features_path = mtx_io.resolve(dirpath, mtx_io.FEATURES_FILE)
+    except FileNotFoundError:
+        features_path = mtx_io.resolve(dirpath, "genes.tsv")
 
     # CSC (Compressed Sparse Column) for efficient column/cell slicing
     mat = sio.mmread(matrix_path).tocsc()
@@ -209,12 +215,10 @@ def cmd_filter(args: argparse.Namespace) -> None:
 
     os.makedirs(args.outdir, exist_ok=True)
 
-    # Write matrix
-    sio.mmwrite(os.path.join(args.outdir, "matrix.mtx"), filtered_mat)
-
-    # Write barcodes and features
-    filtered_barcodes.to_csv(os.path.join(args.outdir, "barcodes.tsv"), sep="\t", header=False, index=False)
-    features.to_csv(os.path.join(args.outdir, "features.tsv"), sep="\t", header=False, index=False)
+    # Matrix, barcodes and features, gzipped
+    mtx_io.write_mtx(os.path.join(args.outdir, mtx_io.MATRIX_FILE), filtered_mat)
+    mtx_io.write_table(os.path.join(args.outdir, mtx_io.BARCODES_FILE), filtered_barcodes)
+    mtx_io.write_table(os.path.join(args.outdir, mtx_io.FEATURES_FILE), features)
 
     # Report statistics saved as json
     cell_stats = matrix_stats(filtered_mat)

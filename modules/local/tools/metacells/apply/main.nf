@@ -3,11 +3,11 @@ process APPLY_METACELL_FILTER {
     tag "${meta.id} | ${meta.mapping_method}"
 
     // Memory tracks the cell-called h5ad, which is loaded in full. Coefficients live in
-    // params.dynamic_memory; without an entry the request is process_single_mem2's 10 GB.
+    // params.dynamic_memory; without an entry the request is 10 GB.
     cpus   1
-    time   { 30.m * task.attempt }
-    memory { BcaResources.scaledMemory(
-        params.dynamic_memory?.APPLY_METACELL_FILTER, [cells_h5ad], task.attempt, 10) }
+    time   { BcaResources.attemptTime(task, '30m') }
+    memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(
+        params.dynamic_memory?.APPLY_METACELL_FILTER, [cells_h5ad], 1, 10)) }
 
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
         'oras://community.wave.seqera.io/library/scanpy:1.12--45f1dccaf83880df' :
@@ -40,7 +40,7 @@ process APPLY_METACELL_FILTER {
     stub:
     """
     mkdir -p ${meta.id}_final
-    touch ${meta.id}_final/matrix.mtx ${meta.id}_final/barcodes.tsv ${meta.id}_final/features.tsv
+    touch ${meta.id}_final/matrix.mtx.gz ${meta.id}_final/barcodes.tsv.gz ${meta.id}_final/features.tsv.gz
     touch ${meta.id}_final/${meta.id}_final.h5ad ${meta.id}_final/${meta.id}_final_metacells.h5ad
     echo '{}' > ${meta.id}_final/${meta.id}_filter_summary.json
     touch versions.yml

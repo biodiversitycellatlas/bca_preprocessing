@@ -21,8 +21,8 @@ from the cells h5ad here before anything is written.
 
 Outputs, under ``--outdir``:
 
-    matrix.mtx / barcodes.tsv / features.tsv   kept cells x genes, raw UMIs, in the
-                                               10x orientation (genes x cells)
+    matrix.mtx.gz, barcodes.tsv.gz,            kept cells x genes, raw UMIs, in the
+    features.tsv.gz                            10x orientation (genes x cells)
     <sample>_final.h5ad                        the same cells, with obs['metacell'],
                                                the per-cell QC and annotations,
                                                layers['cellsweep'] when present
@@ -33,7 +33,7 @@ For a pooled 'filtering_report' group (cells named '<sample>:<barcode>', the mem
 obs['sample']) the outputs above cover the whole group, and each member's kept cells
 are also written on their own, under their original barcodes:
 
-    members/<sample>/matrix.mtx, barcodes.tsv, features.tsv
+    members/<sample>/matrix.mtx.gz, barcodes.tsv.gz, features.tsv.gz
     members/<sample>/<sample>_final.h5ad
 
 ``--gene_mode drop`` (default) removes the excluded genes from every output;

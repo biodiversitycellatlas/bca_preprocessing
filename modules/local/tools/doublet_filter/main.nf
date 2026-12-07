@@ -1,5 +1,8 @@
 process DOUBLET_FILTER {
-    publishDir path: { "${params.outdir}/doublet_filtering/${meta.id}/${meta.datatype}" }, mode: 'copy', saveAs: { filename -> filename == 'versions.yml' ? null : filename }
+    // The filtered triplet is not published: the cell-called one reaches anndata/<id>/<id>.h5ad,
+    // and the unfiltered one is only CellSweep's input. The summary and its plot are.
+    publishDir path: { "${params.outdir}/doublet_filtering/${meta.id}/${meta.datatype}" }, mode: 'copy',
+               saveAs: { filename -> filename == 'versions.yml' || filename.endsWith('_doublet_filtered') ? null : filename }
     tag "${meta.id} | ${meta.mapping_method} | ${meta.datatype}"
 
     // Memory tracks the size of the matrix being sliced. Coefficients live in
@@ -7,9 +10,9 @@ process DOUBLET_FILTER {
     // Deliberately no resource label, since a withLabel setting would take precedence over
     // these: time is process_low's. The script runs on one thread.
     cpus   1
-    time   { 4.h * task.attempt }
-    memory { BcaResources.scaledMemory(
-        params.dynamic_memory?.DOUBLET_FILTER, [mtx, barcodes, features], task.attempt, 12) }
+    time   { BcaResources.attemptTime(task, '4h') }
+    memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(
+        params.dynamic_memory?.DOUBLET_FILTER, [mtx, barcodes, features], 1, 12)) }
 
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
