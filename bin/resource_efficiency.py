@@ -210,7 +210,7 @@ _DURATION_TOKEN_RE = re.compile(r"([0-9]*\.?[0-9]+)\s*(ms|s|m|h|d)", re.IGNORECA
 _PROCESS_DECL_RE = re.compile(r"^\s*process\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{")
 _LABEL_RE = re.compile(r"""^\s*label\s*:?\s*['"]([A-Za-z0-9_]+)['"]""")
 _SECTION_RE = re.compile(r"^\s*(input|output|script|shell|exec|when|stub)\s*:")
-_DYNAMIC_MEMORY_RE = re.compile(r"BcaResources\.scaledMemory\s*\(")
+_DYNAMIC_MEMORY_RE = re.compile(r"BcaResources\.(?:scaledMemory|starMemory)\s*\(")
 _DYNAMIC_TIME_RE = re.compile(r"BcaResources\.scaledTime\s*\(")
 _DYNAMIC_CPUS_RE = re.compile(r"BcaResources\.tieredCpus\s*\(")
 

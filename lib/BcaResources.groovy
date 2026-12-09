@@ -521,8 +521,17 @@ class BcaResources {
      * Whether a retry after `previous` should grow `resource` ('memory' or 'time').
      * A wall-time kill grows only time, an out-of-memory kill only memory, and any
      * other failure both, as a plain `x task.attempt` ladder would.
+     *
+     * The last attempt after an earlier retry (`finalRetry`, see isFinalRetry()) grows
+     * both, whatever the failure: a task that has already failed twice may need the
+     * other resource as well, and there is no attempt left to find out. A mapping that
+     * timed out twice at 13 GB was given 7 h but still 13 GB, and its third attempt
+     * was OOM-killed while sorting the BAM.
      */
-    static boolean retryGrows(Object previous, String resource) {
+    static boolean retryGrows(Object previous, String resource, boolean finalRetry = false) {
+        if (finalRetry) {
+            return true
+        }
         Object exit = traceField(previous, 'exit')
         int code = exit instanceof Number ? (exit as int) : -1
         if (code in TIME_EXIT_CODES) {
@@ -535,6 +544,28 @@ class BcaResources {
     }
 
     /**
+     * Whether `task` is on its last attempt after at least one earlier retry: attempt 3
+     * or later, and the attempt after which `maxRetries` allows no more. A process
+     * with a single retry never qualifies, so its one retry stays selective. Reads
+     * `task.attempt` and `task.maxRetries` (Nextflow resolves the latter in directive
+     * closures, 1 by default); false when either is missing.
+     */
+    static boolean isFinalRetry(Object task) {
+        try {
+            Object attempt = task?.attempt
+            Object max = task?.maxRetries
+            if (!(attempt instanceof Number) || !(max instanceof Number)) {
+                return false
+            }
+            int a = attempt as int
+            return a >= 3 && a >= (max as int) + 1
+        }
+        catch (Exception ignored) {
+            return false
+        }
+    }
+
+    /**
      * Memory for an attempt, from the previous attempt's request and how it failed:
      * doubled after an out-of-memory kill or an unrecognised failure, kept after a
      * wall-time kill. Attempt 1, or a previous trace without a request, gets
@@ -543,14 +574,15 @@ class BcaResources {
      * @param previous `task.previousTrace` (null on attempt 1).
      * @param attempt  task.attempt.
      * @param first    The attempt-1 request, such as "8 GB".
+     * @param finalRetry The last attempt after an earlier retry: grows whatever the failure.
      */
-    static String retryMemory(Object previous, int attempt, String first) {
+    static String retryMemory(Object previous, int attempt, String first, boolean finalRetry = false) {
         long prev = asBytes(traceField(previous, 'memory'))
         if (attempt <= 1 || prev <= 0L) {
             long bytes = asBytes(first) * Math.max(1, attempt)
             return "${bytes.intdiv(1024L * 1024L)} MB".toString()
         }
-        long bytes = retryGrows(previous, 'memory') ? prev * 2L : prev
+        long bytes = retryGrows(previous, 'memory', finalRetry) ? prev * 2L : prev
         return "${bytes.intdiv(1024L * 1024L)} MB".toString()
     }
 
@@ -559,15 +591,16 @@ class BcaResources {
      * kill or an unrecognised failure, kept after an out-of-memory kill.
      *
      * @param first The attempt-1 limit, such as "131m".
+     * @param finalRetry The last attempt after an earlier retry: grows whatever the failure.
      */
-    static String retryTime(Object previous, int attempt, String first) {
+    static String retryTime(Object previous, int attempt, String first, boolean finalRetry = false) {
         long prev = asMillis(traceField(previous, 'time'))
         long millis
         if (attempt <= 1 || prev <= 0L) {
             millis = asMillis(first) * Math.max(1, attempt)
         }
         else {
-            millis = retryGrows(previous, 'time') ? prev * 2L : prev
+            millis = retryGrows(previous, 'time', finalRetry) ? prev * 2L : prev
         }
         long minutes = Math.max(1L, (long) Math.ceil(millis / 60000.0d))
         return "${minutes}m".toString()
@@ -577,17 +610,18 @@ class BcaResources {
      * A module's memory directive: `memory { BcaResources.attemptMemory(task, first) }`,
      * where `first` is the attempt-1 request ("2 GB", or scaledMemory(..., 1, ...)).
      * Retries follow retryMemory(): doubled after exit 137 or an unrecognised failure,
-     * kept after a wall-time kill.
+     * kept after a wall-time kill, except on the last attempt after an earlier retry,
+     * which doubles it in any case.
      */
     static String attemptMemory(Object task, String first) {
         int attempt = Math.max(1, (task?.attempt ?: 1) as int)
-        return retryMemory(attempt > 1 ? task.previousTrace : null, attempt, first)
+        return retryMemory(attempt > 1 ? task.previousTrace : null, attempt, first, isFinalRetry(task))
     }
 
     /** The time directive's counterpart of attemptMemory(), with `first` such as "30m" or "4h". */
     static String attemptTime(Object task, String first) {
         int attempt = Math.max(1, (task?.attempt ?: 1) as int)
-        return retryTime(attempt > 1 ? task.previousTrace : null, attempt, first)
+        return retryTime(attempt > 1 ? task.previousTrace : null, attempt, first, isFinalRetry(task))
     }
 
     private static final Map<String, Long> TIME_UNIT_MILLIS = [
@@ -650,25 +684,88 @@ class BcaResources {
         B: 1L, KB: 1024L, MB: 1048576L, GB: 1073741824L, TB: 1099511627776L
     ]
 
-    /** What STAR needs on top of the index and the sort buffer: alignment buffers,
-     *  the solo structures, and the usual container overhead. */
-    private static final long BAMSORT_SLACK_BYTES = 4L * 1024 * 1024 * 1024
+    private static final long GIB = 1024L * 1024 * 1024
+
+    /** What STAR holds besides the index and the sort buffer when no estimate from the
+     *  input is configured (`held_per_gb`): alignment buffers, the solo structures, and
+     *  the usual container overhead. Also the least the estimate may give. */
+    private static final long BAMSORT_SLACK_BYTES = 4L * GIB
 
     /** Asked for instead of a negative budget when the index alone fills the
      *  allocation, so that STAR fails with the figure it needs rather than on
      *  a number this file made up. */
-    private static final long BAMSORT_FLOOR_BYTES = 1024L * 1024 * 1024
+    private static final long BAMSORT_FLOOR_BYTES = GIB
+
+    /** The least sort budget a STAR memory request leaves room for, and per GB of
+     *  input above that (`sort_per_gb` overrides). STAR stops with "not enough memory
+     *  for BAM sorting" when its largest bin is above --limitBAMsortRAM, an error that
+     *  is not retried; the largest bin was 0.75 GB for 13.5 GB of gzipped FASTQ
+     *  (0.055 GB per GB), so this leaves about twice that. */
+    private static final long SORT_MIN_BYTES = 2L * GIB
+    private static final double SORT_PER_INPUT_GB = 0.12d
+
+    /**
+     * What a STARsolo run holds when it starts sorting the BAM, and the sort budget it
+     * should be left at the least, from the size of its FASTQs.
+     *
+     * STAR sorts only after mapping and solo counting, and keeps the solo structures
+     * (the per-read barcode and UMI it needs for the CB/UB tags) until the sort is done.
+     * They grow with the number of reads: a 13.5 GB sample (Gene, GeneFull_Ex50pAS and
+     * Velocyto, EM multimappers) still held 9.6 GB besides the index after solo
+     * counting, where a fixed 4 GiB had been assumed, and was OOM-killed in the sort.
+     *
+     * @param spec       The process's dynamic_memory entry. `held_per_gb` is the GB
+     *                   held per GB of input; without it, or with an unmeasurable
+     *                   input, the fixed slack. `sort_per_gb` optional, see above.
+     * @param inputFiles The FASTQs.
+     * @return `[held: <bytes>, sortMin: <bytes>, note: <String>]`
+     */
+    static Map starSortPlan(Map spec, Object inputFiles) {
+        long inputBytes = inputFiles != null ? totalBytes(inputFiles) : 0L
+        double inputGb = inputBytes / (double) GIB
+        double sortPerGb = (spec?.sort_per_gb instanceof Number) ? (spec.sort_per_gb as double) : SORT_PER_INPUT_GB
+        long sortMin = Math.max(SORT_MIN_BYTES, (long) Math.ceil(sortPerGb * inputGb * GIB))
+        if (!(spec?.held_per_gb instanceof Number) || inputBytes <= 0L) {
+            return [held: BAMSORT_SLACK_BYTES, sortMin: sortMin,
+                    note: "slack ${BAMSORT_SLACK_BYTES}".toString()]
+        }
+        long estimate = (long) Math.ceil((spec.held_per_gb as double) * inputGb * GIB)
+        long held = Math.max(BAMSORT_SLACK_BYTES, estimate)
+        return [held: held, sortMin: sortMin,
+                note: "held ${held} (${spec.held_per_gb} x ${String.format(Locale.ROOT, '%.2f', inputGb)} GB input, at least ${BAMSORT_SLACK_BYTES})".toString()]
+    }
+
+    /**
+     * STARSOLO_ALIGN's attempt-1 memory request: scaledMemory(), raised where needed
+     * to the genome index, what STAR holds at sort time and the least sort budget
+     * (starSortPlan()), within cap_gb. Without `held_per_gb` in `spec` it is
+     * scaledMemory() unchanged.
+     */
+    static String starMemory(Map spec, Object inputFiles, Number labelGb, Object indexFiles) {
+        String scaled = scaledMemory(spec, inputFiles, 1, labelGb, indexFiles)
+        if (!(spec?.held_per_gb instanceof Number) || totalBytes(inputFiles) <= 0L) {
+            return scaled
+        }
+        Map plan = starSortPlan(spec, inputFiles)
+        long need = Math.max(0L, totalBytes(indexFiles)) + (plan.held as long) + (plan.sortMin as long)
+        int needGb = (int) Math.ceil(need / (double) GIB)
+        int scaledGb = (int) (asBytes(scaled) / GIB)
+        int cap = Math.max(1, (spec.cap_gb ?: labelGb) as int)
+        int gb = Math.max(scaledGb, Math.min(needGb, cap))
+        return "${gb} GB".toString()
+    }
 
     /**
      * STAR's `--limitBAMsortRAM`, in bytes.
      *
-     * Left at 0, STAR sets this ceiling from the size of the genome index, which has
-     * nothing to do with the memory the job was actually given: on a generous
-     * allocation it sorts in far less RAM than it could, and on a tight one it
-     * reserves memory the scheduler never granted and the task is killed. The budget
-     * that is actually correct is what remains of the allocation once the index --
-     * which STAR keeps resident for the whole run -- and its own working memory are
-     * accounted for.
+     * STAR sorts several bins at once (min(6, runThreadN) threads), and holds the bins
+     * in flight to this total; it also stops if its largest single bin is above it.
+     * Left at 0, STAR sets it from the size of the genome index, which has nothing to
+     * do with the memory the job was given. The right budget is what remains of the
+     * allocation once the index and what STAR still holds at sort time
+     * (starSortPlan()) are accounted for, and at most half of what the index leaves:
+     * a retry after an out-of-memory kill then gives the held memory half of the
+     * extra, in case it was estimated low, where it used to go to the sort alone.
      *
      * @param override      params.star_limitBAMsortRAM. Anything above zero pins the
      *                      value and is used verbatim, which is how a user answers a
@@ -677,11 +774,14 @@ class BcaResources {
      *                      nothing to derive from and STAR's own behaviour is left in
      *                      place.
      * @param residentFiles The genome index.
+     * @param spec          The process's dynamic_memory entry (for `held_per_gb`), or null.
+     * @param inputFiles    The FASTQs, or null.
      * @return `[bytes: <long>, note: <String>]` -- the value for STAR, and a
      *         one-line account of where it came from for the task log, so an OOM can
      *         be read back without re-deriving the arithmetic by hand.
      */
-    static Map bamSortRam(Object override, Object taskMemory, Object residentFiles) {
+    static Map bamSortRam(Object override, Object taskMemory, Object residentFiles,
+                          Map spec = null, Object inputFiles = null) {
         long pinned = asBytes(override)
         if (pinned > 0L) {
             return [bytes: pinned, note: "${pinned} pinned by params.star_limitBAMsortRAM".toString()]
@@ -703,8 +803,22 @@ class BcaResources {
             note = "${bytes}: genome index size unknown, using 60% of ${alloc}"
         }
         else {
-            bytes = alloc - indexBytes - BAMSORT_SLACK_BYTES
-            note = "${bytes} = allocation ${alloc} - genome index ${indexBytes} - slack ${BAMSORT_SLACK_BYTES}"
+            Map plan = starSortPlan(spec, inputFiles)
+            long room = alloc - indexBytes
+            long half = room.intdiv(2L)
+            bytes = Math.min(room - (plan.held as long), half)
+            note = "${bytes} = allocation ${alloc} - genome index ${indexBytes} - ${plan.note}" +
+                   (bytes == half ? ", at most half of ${room}" : "")
+            // An allocation set below starMemory() (a config override) leaves less
+            // than the least sort budget. Give STAR that least anyway: running short
+            // then ends in an out-of-memory kill, which is retried with more memory,
+            // where a budget below STAR's largest bin stops it with an error that is not.
+            long least = Math.min(plan.sortMin as long, half)
+            if (bytes < least) {
+                bytes = least
+                note = "${bytes}: the least sort budget (${plan.sortMin}, at most half of ${room}); " +
+                       "allocation ${alloc} - genome index ${indexBytes} - ${plan.note} leaves less"
+            }
         }
 
         if (bytes < BAMSORT_FLOOR_BYTES) {
@@ -712,7 +826,7 @@ class BcaResources {
             // Ask for a modest buffer rather than a negative one and let STAR report
             // the real shortfall -- its error names the exact figure needed.
             bytes = BAMSORT_FLOOR_BYTES
-            note = "${bytes}: floored at 1 GB, the genome index leaves no room in this allocation"
+            note = "${bytes}: floored at 1 GB, the genome index and held memory leave no room in this allocation"
         }
 
         return [bytes: bytes, note: note.toString()]

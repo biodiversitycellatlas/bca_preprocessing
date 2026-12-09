@@ -14,16 +14,18 @@ process STARSOLO_ALIGN {
     // same reads (prior_minutes, by base sample id) when that is known.
     // CPUs step up above a size in params.dynamic_cpus, and by default 8 while unset, and stay
     // the same on a retry. A retry doubles only what the failure called for: time after a
-    // wall-time kill (140), memory after an out-of-memory kill (137), both otherwise.
+    // wall-time kill (140), memory after an out-of-memory kill (137), both otherwise, and
+    // both on the third attempt. Memory also covers what STAR still holds when it sorts
+    // the BAM (held_per_gb in params.dynamic_memory, BcaResources.starMemory()).
     cpus   { BcaResources.tieredCpus(
         params.dynamic_cpus?.STARSOLO_ALIGN, [fastq_cDNA, fastq_BC_UMI], 1, 8) }
     time   { BcaResources.attemptTime(task,
         BcaResources.priorTime(params.dynamic_time?.STARSOLO_ALIGN, prior_minutes?.get(meta.base_id),
             BcaResources.scaledTime(params.dynamic_time?.STARSOLO_ALIGN, [fastq_cDNA, fastq_BC_UMI], 1, 7))) }
     memory { BcaResources.attemptMemory(task,
-        BcaResources.scaledMemory(
+        BcaResources.starMemory(
             bam_only ? params.dynamic_memory?.STARSOLO_ALIGN_BAM_ONLY : params.dynamic_memory?.STARSOLO_ALIGN,
-            [fastq_cDNA, fastq_BC_UMI], 1, 32, genome_index_files)) }
+            [fastq_cDNA, fastq_BC_UMI], 32, genome_index_files)) }
 
     // A third attempt: a sample that maps several times slower per GB than the time model
     // assumes needs more than one doubling
@@ -143,9 +145,12 @@ process STARSOLO_ALIGN {
     // If star_generateBAM is false, do not output BAM (omit --outSAMtype), 'bam_only' forces it back on.
     def outSAMtype_option = (params.star_generateBAM || bam_only) ? '--outSAMtype BAM SortedByCoordinate' : '--outSAMtype None'
 
-    // Calculated in BcaResources.bamSortRam(), which returns a note and the byte count.
-    // params.star_limitBAMsortRAM overrides whenever it is set to something non-zero.
-    def bamsort = BcaResources.bamSortRam(params.star_limitBAMsortRAM, task.memory, genome_index_files)
+    // Calculated in BcaResources.bamSortRam(), which returns a note and the byte count:
+    // the allocation less the index and what STAR still holds at sort time, estimated
+    // from the FASTQs. params.star_limitBAMsortRAM overrides whenever it is set to something non-zero.
+    def bamsort = BcaResources.bamSortRam(params.star_limitBAMsortRAM, task.memory, genome_index_files,
+        bam_only ? params.dynamic_memory?.STARSOLO_ALIGN_BAM_ONLY : params.dynamic_memory?.STARSOLO_ALIGN,
+        [fastq_cDNA, fastq_BC_UMI])
 
     // Mapping-rate check: STAR runs under bin/mapping_rate_guard.sh, which reads
     // Log.progress.out once mapping_rate_check_reads reads are processed, and Log.final.out

@@ -5,7 +5,8 @@ process SATURATION_TABLE {
 
     // Memory and time track the size of the BAM file. A retry doubles only what the failure
     // called for: time after a wall-time kill (140), memory after an out-of-memory kill (137),
-    // both otherwise. Retries come from the error_retry label (two of them).
+    // both otherwise, and both on the third attempt. Retries come from the error_retry
+    // label (two of them).
     cpus   4
     time   { BcaResources.attemptTime(task,
         BcaResources.scaledTime(params.dynamic_time?.SATURATION_TABLE, [bam_file], 1, 4)) }
