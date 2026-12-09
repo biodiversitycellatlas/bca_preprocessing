@@ -22,6 +22,7 @@ import make_metacell_fixture as F
 SHARED = 2              # barcodes S2 shares with S1
 ALPHA_SHIFT = 0.1       # S2's alpha_hat = S1's + this
 AMBIENT_SCALE = 2.0     # S2's ambient_hat = S1's x this
+BETA_SHIFT = 0.02       # S2's CellSweep beta = S1's + this
 READS_SHIFT = 1000      # S2's counted reads per cell = S1's + this
 S2_FRACTIONS = {"mt": 2 * F.FC_MT_FRACTION, "rrna": 2 * F.FC_RRNA_FRACTION, "antisense": 2 * F.FC_ANTISENSE_FRACTION}
 
@@ -76,6 +77,7 @@ def main(outdir):
     s2 = _rename(cells, mapping, "S2_starsolo")
     s2.obs["alpha_hat"] = s2.obs["alpha_hat"].to_numpy(dtype=float) + ALPHA_SHIFT
     s2.var["ambient_hat"] = s2.var["ambient_hat"].to_numpy(dtype=float) * AMBIENT_SCALE
+    s2.uns["cellsweep_beta"] = F.CS_BETA + BETA_SHIFT
     s2.write_h5ad(os.path.join(outdir, "cells_S2.h5ad"))
 
     write_s2_metrics(outdir)

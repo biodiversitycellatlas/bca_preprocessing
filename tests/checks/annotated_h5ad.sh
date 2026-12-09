@@ -54,7 +54,9 @@ Cases:
   h5ad_doublets       obs['doublet_status'] flags exactly the consensus calls
   h5ad_cellsweep      the denoised layer and annotations land by name, on both
                       the matching-axes fast path and the general scatter, and
-                      the barcodes CellSweep left out read empty
+                      the barcodes CellSweep left out read empty; its fitted
+                      cell type (z_hat, by name), contamination_fraction and
+                      beta are carried over
   h5ad_alevin         either orientation gives the same annotated object
   h5ad_called         the cell-called object, CellSweep run on the cell call:
                       every cell has its own denoised row and a finite alpha_hat
@@ -130,6 +132,7 @@ import numpy as np, pandas as pd, scipy.io as sio
 import mtx_io
 from make_annotation_fixture import (
     barcode, gene, raw_value, denoised_value, alpha_hat, ambient_hat, is_empty, celltype,
+    fitted_celltype, contamination_fraction, MOVED_CELLS, CS_BETA,
     barcodes, genes, doublet_barcodes, kept_barcodes, raw_matrix, called_cells,
     scrublet_call, scdblfinder_call, scrublet_score, scdblfinder_score,
     N_GENES, N_CELLS, N_EVALUATED, DOUBLET_CELLS, CS_DROPPED_GENE,
@@ -472,6 +475,23 @@ if run_logged "$BCA_TEST_LOGDIR/annotated_h5ad_merge.log" \
                       f\"empties read {a.obs.loc[$EMPTIES, ['is_empty', 'celltype', 'alpha_hat']].values.tolist()}, \"
                       f\"is_empty is {a.obs['is_empty'].dtype}\"))(read_h5ad(A[0])))" \
         "the barcodes CellSweep left out read empty, with alpha_hat NaN" \
+        "$ANNOTATED"
+
+    # z_hat is a 1-based row of uns['celltype_names']: published by name, so a cell CellSweep
+    # moved reads its new type there while celltype keeps the Leiden input
+    assert "h5ad_cellsweep.fitted" \
+        "((lambda a: (all(str(a.obs['cellsweep_celltype'][barcode(c)]) == ('empty' if is_empty(c) else fitted_celltype(c))
+                          for c in range(N_CELLS))
+                      and all(str(a.obs['cellsweep_celltype'][barcode(c)]) != str(a.obs['celltype'][barcode(c)])
+                              for c in MOVED_CELLS)
+                      and all((np.isnan(a.obs['contamination_fraction'][barcode(c)]) if is_empty(c)
+                               else a.obs['contamination_fraction'][barcode(c)] == contamination_fraction(c))
+                              for c in range(N_CELLS))
+                      and a.uns['cellsweep_beta'] == CS_BETA,
+                      f\"cellsweep_celltype {list(a.obs['cellsweep_celltype'].astype(str))}, \"
+                      f\"contamination_fraction {list(a.obs['contamination_fraction'])}, \"
+                      f\"beta {a.uns.get('cellsweep_beta')}\"))(read_h5ad(A[0])))" \
+        "fitted cell type by name, contamination_fraction (NaN when empty) and beta" \
         "$ANNOTATED"
 
     assert "h5ad_cellsweep.var" \

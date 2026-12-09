@@ -47,6 +47,7 @@ process CELLSWEEP {
     output:
     tuple val(meta), path("${meta.id}_cs_full.h5ad"),     emit: cs_full_h5ad
     path("*_ambient_hat_histogram.png"),                  emit: cs_ambient_hist_plot
+    path("*_contamination_by_cluster.png"),               emit: cs_contamination_plot
     path("*_top_ambient_genes.csv"),                      emit: cs_top_genes
     path("*_umap_comparison.png"),                        emit: cs_umap_comparison_plot
     path "versions.yml",                                  emit: versions

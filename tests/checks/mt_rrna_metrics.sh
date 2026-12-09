@@ -370,10 +370,12 @@ else
     SOLO="$FIX/sample_Solo.out"
     mkdir -p "$SOLO/GeneFull_Ex50pAS/raw" "$SOLO/Velocyto/raw" "$WORKDIR/percell"
     printf 'AAAA\nCCCC\nGGGG\n' > "$SOLO/GeneFull_Ex50pAS/raw/barcodes.tsv"
-    # Intronic: AAAA 30 of 100, CCCC 1 of 10, GGGG none
+    # Intronic, of every mapped read (genomeU + genomeM: STARsolo flags multimappers
+    # too): AAAA 30 of 105; CCCC 15 of 20, mostly multimappers, which over genomeU
+    # alone read 750 %; GGGG none
     printf 'CB\tgenomeU\tgenomeM\texonic\tintronic\n' > "$SOLO/GeneFull_Ex50pAS/CellReads.stats"
     printf 'CBnotInPasslist\t10\t0\t3\t5\n' >> "$SOLO/GeneFull_Ex50pAS/CellReads.stats"
-    printf 'AAAA\t100\t5\t60\t30\nCCCC\t10\t0\t5\t1\nGGGG\t0\t0\t0\t0\n' >> "$SOLO/GeneFull_Ex50pAS/CellReads.stats"
+    printf 'AAAA\t100\t5\t60\t30\nCCCC\t2\t18\t1\t15\nGGGG\t0\t0\t0\t0\n' >> "$SOLO/GeneFull_Ex50pAS/CellReads.stats"
     # Velocyto, 2 genes x 3 barcodes: AAAA S6 U3 A1, CCCC U2, GGGG nothing
     printf 'AAAA\nCCCC\nGGGG\n' > "$SOLO/Velocyto/raw/barcodes.tsv"
     mtx() { printf '%%%%MatrixMarket matrix coordinate integer general\n%%\n2 3 %s\n' "$1"; shift; printf '%s\n' "$@"; }
@@ -391,8 +393,8 @@ import sys
 import pandas as pd
 df = pd.read_csv(sys.argv[1]).set_index("Cell")
 want = {
-    "AAAA": dict(MappedReads=6, MTPercent=50.0, rRNAPercent=100 * 2 / 6, IntronicPercent=30.0, UnsplicedPercent=30.0, IsCell=1),
-    "CCCC": dict(MappedReads=2, MTPercent=50.0, rRNAPercent=50.0, IntronicPercent=10.0, UnsplicedPercent=100.0, IsCell=0),
+    "AAAA": dict(MappedReads=6, MTPercent=50.0, rRNAPercent=100 * 2 / 6, IntronicPercent=100 * 30 / 105, UnsplicedPercent=30.0, IsCell=1),
+    "CCCC": dict(MappedReads=2, MTPercent=50.0, rRNAPercent=50.0, IntronicPercent=75.0, UnsplicedPercent=100.0, IsCell=0),
     "GGGG": dict(MappedReads=1, MTPercent=0.0, rRNAPercent=100.0, IntronicPercent=0.0, UnsplicedPercent=0.0, IsCell=0),
 }
 bad = [f"{bc}.{col}: {df.loc[bc, col]} != {v}" for bc, cols in want.items()

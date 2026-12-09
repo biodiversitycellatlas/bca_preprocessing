@@ -461,6 +461,7 @@ step "report.run" report "$PYTHON" "$REPORT_TOOL" \
     --mt_rrna_metrics "$FIX/S1_starsolo_mt_rrna_metrics.txt" \
     --antisense_metrics "$FIX/S1_starsolo_antisense_metrics.txt" \
     --cellreads_stats "S1_starsolo=$FIX/S1_starsolo_CellReads.stats" \
+    --barcode_reads "S1_starsolo=$FIX/S1_starsolo_barcode_reads.tsv.gz" \
     --max_mito_pct 20 --max_doublet_pct 50 --min_gene_umis 2 \
     --pfam_presets '^Ribosomal;^PF00125' --version test \
     --gene_table_stats "$WORKDIR/gene_table_stats.json" \
@@ -557,6 +558,34 @@ assert "report_payload.cell_reads" \
         f\"{len(c['S1_starsolo']['reads'])} cells with reads\"))({s['id']: s['cells'] for s in p['samples']}))($PAYLOAD_EXPR))" \
     "reads per cell, saturation 1 - UMIs / reads; borrowed by the alevin-fry run" \
     "$REPORT"
+
+# Each cell's mapped, mtDNA and rRNA reads from CALC_READ_METRICS' barcode reads, joined by
+# barcode: the only source of a cell's rRNA share, as rRNA regions are never counted genes.
+# The alevin-fry run borrows them as it borrows the reads.
+assert "report_payload.cell_mt_rrna" \
+    "((lambda p: (lambda c: (
+        [list(t) for t in zip(c['S1_starsolo']['mapped_reads'], c['S1_starsolo']['mt_reads'], c['S1_starsolo']['rrna_reads'])]
+            == [list(t) for t in F.cell_mt_rrna_reads()]
+        and c['S1_starsolo']['mt_rrna_source'] == 'S1_starsolo'
+        and c['S1_alevinfry']['rrna_reads'] == c['S1_starsolo']['rrna_reads']
+        and c['S1_alevinfry']['mt_rrna_source'] == 'S1_starsolo'
+        and p['reference']['mt_contig'] is not None and 'gtf_contigs' in p['reference'],
+        f\"{len(c['S1_starsolo']['rrna_reads'])} cells with rRNA reads\"))({s['id']: s['cells'] for s in p['samples']}))($PAYLOAD_EXPR))" \
+    "mapped, mtDNA and rRNA reads per cell, borrowed by the alevin-fry run; the gene table's mt_contig carried" \
+    "$REPORT"
+
+# A pooled group's cells are looked up in their own member's barcode reads, under the
+# barcode without the '<sample>:' prefix; a member without a file leaves its cells None
+assert "report.group_mt_rrna" \
+    "((lambda g: (lambda r: (r[0] == [F.cell_mt_rrna_reads()[0][0], None, F.cell_mt_rrna_reads()[1][0]]
+                            and r[2][1] is None and r[3] == 'S1_starsolo', str(r)))(
+        (__import__('logging').disable(__import__('logging').CRITICAL),
+         g.group_cell_mt_rrna([{'id': 'S1_starsolo'}, {'id': 'S2_starsolo'}],
+                              ['S1:' + F.barcodes()[0], 'S2:X', 'S1:' + F.barcodes()[1]], [0, 1, 0],
+                              {'S1_starsolo': A[0]}, {}))[1]))(
+        __import__('generate_filtering_report')))" \
+    "each member's cells in its own file; a member without one stays None" \
+    "$FIX/S1_starsolo_barcode_reads.tsv.gz"
 
 # A CellReads.stats holding too few of a sample's cells names barcodes another way: unused.
 # The tool logs to stdout, which would land before the verdict, so logging is off here.

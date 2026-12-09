@@ -693,6 +693,66 @@
             border: 1px solid var(--border);
         }
 
+        /* The cell scatters' axis and colour pickers */
+        .xy-pickers {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px 14px;
+            margin: 2px 0 6px 0;
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        .xy-pickers select {
+            max-width: 210px;
+            margin-left: 4px;
+            padding: 3px 6px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font-size: 12px;
+            background: white;
+            color: var(--text-dark);
+        }
+
+        /* The cell scatter's quick views: one click sets both axes */
+        .xy-views {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin: 2px 0 8px 0;
+        }
+
+        .xy-views button {
+            padding: 3px 10px;
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            background: white;
+            font-size: 12px;
+            color: var(--text-dark);
+            cursor: pointer;
+        }
+
+        .xy-views button:hover {
+            border-color: var(--select);
+        }
+
+        .xy-views button.on {
+            border: 2px solid var(--select);
+            padding: 2px 9px;
+            font-weight: 600;
+        }
+
+        .plot.xl {
+            height: 560px;
+        }
+
+        .xy-note {
+            min-height: 16px;
+            font-size: 11px;
+            color: var(--text-muted);
+            text-align: right;
+        }
+
         .panel-head select {
             padding: 3px 6px;
             border: 1px solid var(--border);
@@ -721,6 +781,12 @@
             font-weight: 400;
             text-align: left;
             cursor: pointer;
+        }
+
+        /* A metacell kept despite a threshold: the reasons it overrides, struck through */
+        .overridden .reason {
+            text-decoration: line-through;
+            opacity: 0.6;
         }
 
         button.gene-link:hover {
@@ -841,7 +907,7 @@
         }
 
         .nav-find input[type=text] {
-            width: 300px;
+            width: 440px;
             max-width: 100%;
         }
 
@@ -1322,8 +1388,7 @@
                                     <h4>UMIs per cell</h4>
                                     <span class="badge push" id="cumi-count"></span>
                                 </div>
-                                <div class="panel-sub">Grey lines: Metacell2's cell UMI range; cells outside it were
-                                    not grouped.</div>
+                                <div class="panel-sub">UMIs of each cell; grey lines mark Metacell2's UMI range</div>
                                 <div class="control threshold-bar">
                                     <label><input type="checkbox" id="cumilo-on"> Below</label>
                                     <input type="number" id="cumilo-num" min="0" step="10" aria-label="minimum UMIs per cell">
@@ -1340,30 +1405,31 @@
                                 </div>
                                 <div class="panel-sub" id="cdoublet-sub">Cells each doublet caller called a doublet</div>
                                 <div class="control threshold-bar">
-                                    <label><input type="checkbox" id="cdoublet"> Exclude consensus doublets</label>
+                                    <label><input type="checkbox" id="cdoublet"> <span id="cdoublet-label">Exclude consensus doublets</span></label>
                                 </div>
                                 <div class="plot" id="plot-cdoublet"></div>
                                 <div class="plot-empty" id="cdoublet-note"></div>
                             </div>
-                            <div class="panel">
+                            <div class="panel" id="panel-cmito">
                                 <div class="panel-head">
-                                    <h4>Mitochondrial UMIs</h4>
+                                    <h4 id="cmito-title">Mitochondrial reads</h4>
                                     <span class="badge push" id="cmito-count"></span>
                                 </div>
-                                <div class="panel-sub">% of each cell's UMIs</div>
+                                <div class="panel-sub" id="cmito-sub"></div>
                                 <div class="control threshold-bar">
                                     <label><input type="checkbox" id="cmito-on"> Exclude above</label>
                                     <input type="number" id="cmito-num" min="0" max="100" step="0.5" aria-label="cell mito threshold (%)">
                                     <span>%</span>
                                 </div>
                                 <div class="plot" id="plot-cmito"></div>
+                                <div class="plot-empty" id="cmito-note"></div>
                             </div>
                             <div class="panel" id="panel-crrna">
                                 <div class="panel-head">
-                                    <h4>rRNA UMIs</h4>
+                                    <h4 id="crrna-title">rRNA reads</h4>
                                     <span class="badge push" id="crrna-count"></span>
                                 </div>
-                                <div class="panel-sub">% of each cell's UMIs, on genes flagged rRNA</div>
+                                <div class="panel-sub" id="crrna-sub"></div>
                                 <div class="control threshold-bar">
                                     <label><input type="checkbox" id="crrna-on"> Exclude above</label>
                                     <input type="number" id="crrna-num" min="0" max="100" step="0.5" aria-label="cell rRNA threshold (%)">
@@ -1388,14 +1454,13 @@
                             <div class="panel" id="panel-creads">
                                 <div class="panel-head">
                                     <h4>Sequencing depth and saturation</h4>
-                                    <span class="badge push" id="creads-count"></span>
+                                    <span class="badge push" id="csat-count"></span>
                                 </div>
-                                <div class="panel-sub" id="creads-sub">Reads counted into the matrix (STARsolo
-                                    CellReads.stats)</div>
+                                <div class="panel-sub" id="creads-sub"></div>
                                 <div class="control threshold-bar">
-                                    <label><input type="checkbox" id="creads-on"> Exclude below</label>
-                                    <input type="number" id="creads-num" min="0" step="100" aria-label="minimum reads per cell">
-                                    <span>reads</span>
+                                    <label><input type="checkbox" id="csat-on"> Exclude below</label>
+                                    <input type="number" id="csat-num" min="0" max="100" step="1" aria-label="minimum sequencing saturation (%)">
+                                    <span>% saturation</span>
                                     <label class="push" id="csat-log-label"><input type="checkbox" id="csat-log"> Log scale</label>
                                 </div>
                                 <div class="plot" id="plot-csat"></div>
@@ -1405,31 +1470,19 @@
 
                         <div class="section-head">
                             <h3>Cells</h3>
-                            <span class="muted">Left, a metric against each cell's UMIs; right, two metrics against
-                                each other. The dashed lines are the thresholds set above.</span>
                         </div>
-                        <div class="grid-2">
-                            <div class="panel plain">
-                                <div class="panel-head">
-                                    <h4 id="cxy-a-title">Cells</h4>
-                                    <span class="head-actions push">
-                                        <label class="muted" for="cxy-a">Show
-                                            <select id="cxy-a"></select></label>
-                                    </span>
-                                </div>
-                                <div class="plot tall" id="plot-cxy-a"></div>
+                        <div class="panel plain">
+                            <div class="panel-head">
+                                <h4 id="cxy-a-title">Cells</h4>
                             </div>
-                            <div class="panel plain">
-                                <div class="panel-head">
-                                    <h4 id="cxy-b-title">Cells</h4>
-                                    <span class="head-actions push">
-                                        <label class="muted" for="cxy-b" id="cxy-b-label">Show
-                                            <select id="cxy-b"></select></label>
-                                    </span>
-                                </div>
-                                <div class="plot tall" id="plot-cxy-b"></div>
-                                <div class="plot-empty" id="cxy-b-note"></div>
+                            <div class="xy-views" id="cxy-views"></div>
+                            <div class="xy-pickers">
+                                <label>X axis <select id="cxy-a-x"></select></label>
+                                <label>Y axis <select id="cxy-a-y"></select></label>
+                                <label>Colour by <select id="cxy-a-c"></select></label>
                             </div>
+                            <div class="plot xl" id="plot-cxy-a"></div>
+                            <div class="xy-note" id="cxy-a-note"></div>
                         </div>
                     </div>
                 </div>
@@ -1437,7 +1490,7 @@
                 <!-- ================= METACELLS ================= -->
                 <div class="tab-pane" id="metacells">
                     <div class="section-head first">
-                        <h3>QC thresholds</h3>
+                        <h3>Selection panel</h3>
                     </div>
                     <div class="citation-box" id="mc-basis"></div>
                     <div class="grid-2 qc-row" id="qc-row">
@@ -1510,7 +1563,8 @@
                         </div>
                         <div class="table-scroll list-table" style="margin-top:8px"><table id="mc-table"></table></div>
                         <div class="panel-sub" style="margin-top:6px">Click a column header to sort, a marker to
-                            colour the UMAP by it; tick a row to blacklist it. Numbers are over the cells the cell
+                            colour the UMAP by it; tick a row to blacklist it. A metacell a threshold excludes is ticked
+                            through it: untick it to keep it anyway. Numbers are over the cells the cell
                             level keeps, except the fold changes (all cells): max log2 FC is the metacell's most
                             enriched gene over the median metacell, and low values, or few genes above log2 FC 1,
                             mean no distinct expression programme.</div>
@@ -1520,7 +1574,7 @@
                 <!-- ================= GENES ================= -->
                 <div class="tab-pane" id="genes">
                     <div class="section-head first">
-                        <h3>QC thresholds</h3>
+                        <h3>Selection panel</h3>
                     </div>
                     <div class="grid-3-1" id="gene-qc-row">
                         <div class="panel">
@@ -1547,7 +1601,8 @@
                                 <h4>Ambient genes</h4>
                                 <span class="badge push" id="ambient-genes-n"></span>
                             </div>
-                            <div class="panel-sub">Genes CellSweep finds mostly in the ambient RNA of empty droplets.</div>
+                            <div class="panel-sub">Each gene's share of the ambient RNA in empty droplets (CellSweep); genes above the threshold
+                                dominate the contamination.</div>
                             <div class="control threshold-bar">
                                 <label><input type="checkbox" id="gene-ambient-on">
                                     Exclude genes with an ambient share above</label>
@@ -1571,26 +1626,29 @@
                         <span class="nav-step"><span class="step-num small" id="nav-num-gene">2</span>Gene</span>
                         <span class="chip" id="nav-gene"></span>
                         <span class="push nav-find">
-                            <input type="text" id="gene-pick" list="gene-pick-list" placeholder="Show a gene by name or ID"
-                                   aria-label="show a gene by name or ID">
+                            <input type="text" id="gene-pick" list="gene-pick-list"
+                                   placeholder="Gene or domain by name or ID, domains by regular expression (e.g. ^Ribosomal)"
+                                   aria-label="show a gene or a domain, or filter the domains by name or regular expression">
                             <datalist id="gene-pick-list"></datalist>
                         </span>
                     </div>
                     <div class="gene-cols" id="genes-row">
                         <div class="panel card" id="pfam-views">
+                            <!-- What the strip's finder matches among the domains, and excluding them all: on
+                                 top, as the selected domain's head is over its genes -->
+                            <div class="panel-head sel-head hidden" id="pfam-search-row">
+                                <h4 class="gene-title" id="pfam-search-name"></h4>
+                                <span class="muted" id="pfam-search-msg"></span>
+                                <span class="head-actions push">
+                                    <button class="hidden" id="pfam-add">Blacklist matching</button>
+                                </span>
+                            </div>
                             <div class="panel-head">
                                 <h4>Protein domains (PFAM)</h4>
-                                <span class="badge blacklist push" id="pfam-count"></span>
+                                <span class="muted" id="pfam-shown"></span>
                             </div>
                             <div class="panel-sub">Click a domain to list only its genes; excluding a domain drops
-                                every gene that carries it.</div>
-                            <div class="control">
-                                <input type="text" id="pfam-search" style="flex:1 1 220px;min-width:0"
-                                       placeholder="Filter by name or regular expression (e.g. ^Ribosomal)"
-                                       aria-label="filter by domain name or regular expression">
-                                <button class="hidden" id="pfam-add">Exclude matching</button>
-                            </div>
-                            <div class="muted" id="pfam-search-msg"></div>
+                                every gene that carries it. The finder above filters the domains.</div>
                             <div class="plot-scroll fill"><div class="fill-inner"><div class="plot" id="plot-domains"></div></div></div>
                             <div class="plot-axis" id="axis-domains"></div>
                         </div>
@@ -1599,7 +1657,6 @@
                                 <h4 class="gene-title" id="dom-name"></h4>
                                 <span class="muted" id="dom-genes"></span>
                                 <span class="head-actions push">
-                                    <span class="badge" id="dom-status"></span>
                                     <button id="dom-toggle">Blacklist domain</button>
                                 </span>
                             </div>
@@ -1634,14 +1691,13 @@
                                 </span>
                                 <button class="hidden push" id="corr-black-module">Blacklist genes</button>
                             </div>
-                            <h5 class="sub-head" id="corr-title">Most co-expressed genes</h5>
-                            <div class="panel-sub">Genes that rise and fall with it: a cell type's programme, the mito or
-                                ribosomal genes, a stress or ambient signature: the genes in the band of r, set above or
-                                by dragging the dashed lines (below 0, the genes that fall as it rises). Click a bar to
-                                open that gene.
+                            <h5 class="sub-head" id="corr-title">Top co-expressed genes</h5>
+                            <div class="panel-sub">Set threshold above or by dragging the dashed lines. Click a bar or a
+                                name to open that gene.
                                 <span id="corr-note"></span></div>
                             <div class="plot-scroll fill" id="corr-scroll"><div class="fill-inner"><div class="plot" id="plot-corr"></div></div></div>
                             <div class="plot-axis" id="axis-corr"></div>
+                            <div class="plot-empty" id="corr-list-empty"></div>
                         </div>
                     </div>
 
@@ -1662,9 +1718,10 @@
                         <div class="panel-sub" style="margin-top:6px">Search with text or a regular expression (e.g.
                             <code>^mt-</code> for mitochondrial genes); "Blacklist matching" blacklists the kept genes it
                             matches. Click a column header to sort, a gene to see what it is co-expressed with; tick a
-                            row to blacklist it. A gene an excluded domain carries is ticked through the domain: untick
-                            it to keep that gene while the domain's others go. "Clear blacklist" unticks every gene and
-                            domain.</div>
+                            row to blacklist it. A gene a threshold (total UMIs, ambient) excludes is ticked through it:
+                            untick it to keep it anyway. A gene an excluded domain carries is ticked through the domain:
+                            untick it to keep that gene while the domain's others go. "Clear blacklist" empties the
+                            blacklist and unticks every domain.</div>
                     </div>
                 </div>
 
@@ -1769,8 +1826,8 @@
     // Exclusion reasons: colour says kept / excluded / blacklisted, the marker says why. The cell
     // and metacell levels give one metric the same marker.
     const REASONS = {
-        mito:         { label: "high mito %",      color: COLORS.excluded,  symbol: "triangle-up" },
-        rrna:         { label: "high rRNA %",      color: COLORS.excluded,  symbol: "hexagon" },
+        mito:         { label: "high mitochondrial %", color: COLORS.excluded,  symbol: "triangle-up" },
+        rrna:         { label: "high rRNA %",          color: COLORS.excluded,  symbol: "hexagon" },
         doublet:      { label: "high doublet %",   color: COLORS.excluded,  symbol: "diamond" },
         ambient:      { label: "high ambient",     color: COLORS.excluded,  symbol: "square" },
         low_umis:     { label: "low median UMIs",  color: COLORS.excluded,  symbol: "star" },
@@ -1789,10 +1846,10 @@
     const CELL_REASONS = {
         umis_low:    { label: "few UMIs",         color: COLORS.excluded,  symbol: "star" },
         umis_high:    { label: "many UMIs",        color: COLORS.excluded,  symbol: "star" },
-        mito:         { label: "high mito %",      color: COLORS.excluded,  symbol: "triangle-up" },
-        rrna:         { label: "high rRNA %",      color: COLORS.excluded,  symbol: "hexagon" },
+        mito:         { label: "high mitochondrial %", color: COLORS.excluded,  symbol: "triangle-up" },
+        rrna:         { label: "high rRNA %",          color: COLORS.excluded,  symbol: "hexagon" },
         ambient:      { label: "high ambient",     color: COLORS.excluded,  symbol: "square" },
-        reads:        { label: "few reads",        color: COLORS.excluded,  symbol: "cross" },
+        saturation:   { label: "low saturation",   color: COLORS.excluded,  symbol: "cross" },
         doublet:      { label: "doublet",          color: COLORS.excluded,  symbol: "diamond" },
     };
     const CELL_REASON_KEYS = Object.keys(CELL_REASONS);
@@ -1856,6 +1913,9 @@
 
     const median = (values) => quantile(values, 0.5);
 
+    // A label's first letter in capitals: axis titles read as titles
+    const capitalise = (t) => t ? String(t)[0].toUpperCase() + String(t).slice(1) : t;
+
     const lg = (v) => Math.log10(Math.max(v, 1));
 
     function layout(extra) {
@@ -1895,12 +1955,18 @@
 
     // Ticks of a log10 axis at the powers of ten, labelled in the values themselves; on an
     // axis of under two decades also at 2x and 5x, or it would carry a single tick
-    function logTicks(lo, hi) {
+    // With start, the axis's first value gets a tick of its own (e.g. 115), so an axis not
+    // starting at 1 does not read as one; ticks too close to it to keep apart are dropped
+    function logTicks(lo, hi, start) {
         const steps = hi - lo < 2 ? [1, 2, 5] : [1];
-        const values = [];
+        let values = [];
         for (let p = Math.floor(lo); p <= Math.ceil(hi); p++) for (const k of steps) values.push(k * 10 ** p);
-        const label = (v) => v >= 1e6 ? `${v / 1e6}M` : v >= 1e3 ? `${v / 1e3}k` : String(v);
-        return { tickvals: values.map(Math.log10), ticktext: values.map(label) };
+        const label = (v) => v >= 1e6 ? `${+(v / 1e6).toPrecision(2)}M` : v >= 1e3 ? `${+(v / 1e3).toPrecision(2)}k` : String(v);
+        if (!start) return { tickvals: values.map(Math.log10), ticktext: values.map(label) };
+        const gap = 0.08 * (hi - lo);
+        values = values.filter(v => Math.log10(v) > lo + gap);
+        return { tickvals: [lo].concat(values.map(Math.log10)),
+                 ticktext: [label(Math.round(10 ** lo))].concat(values.map(label)) };
     }
 
     // A gene's flags, spelled out: a glyph may be missing from the plots' font
@@ -2003,18 +2069,26 @@
             minMaxLfc: null,
             minFcGenes: null,
             blacklist: new Set(PSEUDO_GROUPS.filter(id => s.metacells.id.includes(id))),
+            // Metacells kept although a threshold excludes them (not a metacell without cells,
+            // nor one on the blacklist): the sample's own, as its blacklist is
+            keepAnyway: new Set(),
             genes: defaultGeneState(),
             // A sample without per-cell data has no cell level to set
             set: { cells: !s.cells, metacells: false, genes: false },
         };
     }
 
-    // The per-cell rules; null is off. They start off: the pipeline has no defaults for them.
+    /*
+     * The per-cell rules; null is off. They start off: the pipeline has no defaults for them.
+     * minSaturation is a percentage. Doublets: excludeDoublets alone excludes the consensus
+     * calls; doubletGroups, once a bar of the doublet card is clicked, lists the groups of
+     * callers excluded instead (DOUBLET_GROUPS' bits), whatever the consensus says.
+     */
     function defaultCellState() {
         return {
             minUmis: null, maxUmis: null,
-            maxMito: null, maxRrna: null, maxAlpha: null, minReads: null,
-            excludeDoublets: false,
+            maxMito: null, maxRrna: null, maxAlpha: null, minSaturation: null,
+            excludeDoublets: false, doubletGroups: null,
         };
     }
     const CELL_RULE_KEYS = Object.keys(defaultCellState());
@@ -2025,6 +2099,7 @@
             maxUmis: null,
             pfam: new Set(),       // domain names
             pfamKeep: new Set(),   // ids of genes kept although an excluded domain carries them
+            keepAnyway: new Set(), // ids of genes kept although a total-UMI or ambient threshold excludes them
             manual: "",
             maxAmbient: null,
         };
@@ -2048,7 +2123,7 @@
     // fingerprints, so a report of a regrouped run never picks up stale choices, and on the
     // layout of the saved state, so choices saved by an earlier report are left alone rather than
     // half read (bump STATE_VERSION whenever that layout changes).
-    const STATE_VERSION = 5;
+    const STATE_VERSION = 6;
     const STORAGE_KEY = `bca_mc_filter:v${STATE_VERSION}:` + okSamples.map(s => s.fingerprint).join("|").slice(0, 400);
     const MC_RULE_KEYS = ["maxMito", "maxRrna", "maxDoublet", "maxAlpha", "minCells", "minMedianUmis", "minMaxLfc", "minFcGenes"];
     const SAMPLE_KEYS = MC_RULE_KEYS.concat(MC_RULE_KEYS.map(k => "_last_" + k));
@@ -2058,7 +2133,9 @@
         for (const [id, st] of Object.entries(state.perSample)) {
             per[id] = Object.assign({}, st, {
                 blacklist: [...st.blacklist],
-                genes: Object.assign({}, st.genes, { pfam: [...st.genes.pfam], pfamKeep: [...st.genes.pfamKeep] }),
+                keepAnyway: [...st.keepAnyway],
+                genes: Object.assign({}, st.genes, { pfam: [...st.genes.pfam], pfamKeep: [...st.genes.pfamKeep],
+                                                     keepAnyway: [...st.genes.keepAnyway] }),
             });
         }
         return JSON.stringify({ perSample: per });
@@ -2077,6 +2154,7 @@
             maxUmis: num(saved.maxUmis),
             pfam: new Set(saved.pfam || []),
             pfamKeep: new Set(saved.pfamKeep || []),
+            keepAnyway: new Set(saved.keepAnyway || []),
             manual: saved.manual || "",
             maxAmbient: num(saved.maxAmbient),
         });
@@ -2102,7 +2180,10 @@
 
     function restoreCells(target, saved) {
         for (const k of CELL_RULE_KEYS) {
-            if (k in saved) target[k] = k === "excludeDoublets" ? !!saved[k] : num(saved[k]);
+            if (!(k in saved)) continue;
+            if (k === "excludeDoublets") target[k] = !!saved[k];
+            else if (k === "doubletGroups") target[k] = Array.isArray(saved[k]) ? saved[k].map(Number).sort() : null;
+            else target[k] = num(saved[k]);
             if (saved["_last_" + k] != null) target["_last_" + k] = Number(saved["_last_" + k]);
         }
     }
@@ -2116,6 +2197,7 @@
             if (!target) continue;
             for (const k of SAMPLE_KEYS) if (k in st) target[k] = st[k];
             target.blacklist = new Set(st.blacklist || []);
+            target.keepAnyway = new Set(st.keepAnyway || []);
             if (st.genes) restoreGenes(target.genes, st.genes);
             if (st.cells) restoreCells(target.cells, st.cells);
             if (st.set) target.set = { cells: target.set.cells || !!st.set.cells, metacells: !!st.set.metacells, genes: !!st.set.genes };
@@ -2154,7 +2236,8 @@
             fcGenes: (s.metacells.n_genes_lfc1 || []).some(v => v != null),
             cells: !!C,
             cellAlpha: !!(C && C.alpha),
-            cellReads: !!(C && C.reads),
+            cellSaturation: !!(C && C.saturation && C.saturation.some(v => v != null)),
+            cellCallers: !!(C && C.doublet_callers),
             cellDoublets: !!(C && C.doublet),
             ambientGenes: !!(s.genes && s.genes.ambient_hat),
         };
@@ -2195,8 +2278,13 @@
             if (f.cells && c.cells) {
                 copyKeys(st.cells, src.cells, ["minUmis", "maxUmis", "maxMito", "maxRrna"]);
                 if (f.cellAlpha && c.cellAlpha) copyKeys(st.cells, src.cells, ["maxAlpha"]);
-                if (f.cellReads && c.cellReads) copyKeys(st.cells, src.cells, ["minReads"]);
-                if (f.cellDoublets && c.cellDoublets) st.cells.excludeDoublets = src.cells.excludeDoublets;
+                if (f.cellSaturation && c.cellSaturation) copyKeys(st.cells, src.cells, ["minSaturation"]);
+                if (f.cellDoublets && c.cellDoublets) {
+                    st.cells.excludeDoublets = src.cells.excludeDoublets;
+                    // Groups of callers only mean the same where both callers' calls are there
+                    st.cells.doubletGroups = f.cellCallers && c.cellCallers && src.cells.doubletGroups
+                        ? src.cells.doubletGroups.slice() : null;
+                }
             }
             // The genes kept despite a domain are this sample's own, as its blacklist is
             Object.assign(st.genes, { minUmis: src.genes.minUmis, maxUmis: src.genes.maxUmis,
@@ -2217,28 +2305,93 @@
      * keeps; the gene level is judged on all called cells (the page has no matrix to re-sum).
      **********************************************************************/
 
-    // Per-cell numbers derived once per sample
+    /*
+     * Where a sample's mitochondrial and rRNA shares come from. With CALC_READ_METRICS' per-cell
+     * reads (STARsolo), the share of each cell's mapped reads on the mitochondrial contigs and in
+     * the rRNA regions: the QC dashboard's numbers. rRNA regions (ref_gtf_addfeature,
+     * ref_fasta_addfeature) are counted from reads only, never as genes, so this is the only
+     * route to a cell's rRNA share. Without them (alevin-fry), the UMIs of the genes the
+     * annotation flags.
+     */
+    function shareSource(s) { return s.cells && s.cells.mt_reads && s.cells.mapped_reads ? "reads" : "UMIs"; }
+
+    // Whether the sample has any rRNA to filter on, by the source shareSource picks
+    function hasRrna(s) {
+        const C = s.cells;
+        if (C && C.rrna_reads && C.mapped_reads) return C.rrna_reads.some(v => v > 0);
+        return s.universe != null && D.universes[s.universe].rrna.some(Boolean);
+    }
+
+    // Per-cell numbers derived once per sample; mito and rrna are % (null where a cell has no reads)
     const _derived = new Map();
     function cellDerived(s) {
         if (!_derived.has(s.id)) {
             const C = s.cells;
             const n = C.umis.length;
-            const mito = new Array(n), rrna = new Array(n);
+            const byReads = shareSource(s) === "reads";
+            const mito = new Array(n), rrna = new Array(n), sat = new Array(n);
             for (let i = 0; i < n; i++) {
-                const u = C.umis[i] || 0;
-                mito[i] = u > 0 ? 100 * (C.mito_umis[i] || 0) / u : 0;
-                rrna[i] = u > 0 ? 100 * (C.rrna_umis[i] || 0) / u : 0;
+                if (byReads) {
+                    const m = C.mapped_reads[i];
+                    mito[i] = m > 0 ? 100 * (C.mt_reads[i] || 0) / m : null;
+                    rrna[i] = m > 0 && C.rrna_reads ? 100 * (C.rrna_reads[i] || 0) / m : null;
+                } else {
+                    const u = C.umis[i] || 0;
+                    mito[i] = u > 0 ? 100 * (C.mito_umis[i] || 0) / u : 0;
+                    rrna[i] = u > 0 ? 100 * (C.rrna_umis[i] || 0) / u : 0;
+                }
+                sat[i] = C.saturation && C.saturation[i] != null ? 100 * C.saturation[i] : null;
             }
             // Where a threshold starts when first switched on: the tails of each distribution
             const start = (v, q) => Math.round(quantile(v, q) || 0);
             _derived.set(s.id, {
-                mito, rrna, medUmis: median(C.umis), medGenes: median(C.n_genes),
+                mito, rrna, sat, unit: byReads ? "reads" : "UMIs",
+                medUmis: median(C.umis), medGenes: median(C.n_genes),
                 start: { minUmis: start(C.umis, 0.02), maxUmis: start(C.umis, 0.995),
-                         minReads: C.reads ? start(C.reads, 0.02) : 0 },
+                         minSaturation: C.saturation ? Math.min(50, start(sat, 0.05)) : 0 },
             });
         }
         return _derived.get(s.id);
     }
+
+    /*
+     * The doublet card's groups of callers: [bits, label], bits as doublet_callers sets them
+     * (1 Scrublet, 2 scDblFinder, 3 both). One group when only one caller ran; none without
+     * per-caller calls, where the consensus is the only group.
+     */
+    const DOUBLET_GROUPS = [[1, "Scrublet only"], [2, "scDblFinder only"], [3, "Both callers"]];
+    const DOUBLET_GROUP_NAMES = { 1: "scrublet_only", 2: "scdblfinder_only", 3: "both" };
+    const DOUBLET_CALLERS = { scrublet: [1, "Scrublet"], scdblfinder: [2, "scDblFinder"] };
+    function doubletGroupsOf(s) {
+        const C = s.cells;
+        if (!C || !C.doublet || !C.doublet_callers) return [];
+        // A caller that could not run leaves the other's calls alone (payloads from before
+        // doublet_callers_ran always had both)
+        const ran = (s.doublet_callers_ran || Object.keys(DOUBLET_CALLERS)).filter(c => c in DOUBLET_CALLERS);
+        return ran.length === 1 ? [DOUBLET_CALLERS[ran[0]]] : DOUBLET_GROUPS;
+    }
+
+    // The groups the consensus calls doublets: those most of whose cells it calls one
+    const _consensusGroups = new Map();
+    function consensusGroups(s) {
+        if (!_consensusGroups.has(s.id)) {
+            const C = s.cells;
+            const tally = {};
+            if (C && C.doublet_callers) {
+                for (let i = 0; i < C.doublet.length; i++) {
+                    const b = C.doublet_callers[i];
+                    if (!b) continue;
+                    const t = tally[b] = tally[b] || [0, 0];
+                    t[0]++; if (C.doublet[i] === 1) t[1]++;
+                }
+            }
+            _consensusGroups.set(s.id, Object.keys(tally).map(Number).filter(b => tally[b][1] * 2 > tally[b][0]).sort());
+        }
+        return _consensusGroups.get(s.id);
+    }
+
+    // The groups of callers a cell rule set excludes, or null when it follows the consensus calls
+    function excludedDoubletGroups(r) { return Array.isArray(r.doubletGroups) ? r.doubletGroups : null; }
 
     // The cell level: a reason mask per cell. Cached on the rules, so the other levels and the
     // summary, which all start from it, compute it once per change.
@@ -2251,21 +2404,24 @@
         const hit = _cellCalls.get(s.id);
         if (hit && hit.key === key) return hit.value;
 
-        const { mito, rrna } = cellDerived(s);
+        const { mito, rrna, sat } = cellDerived(s);
         const B = CELL_BIT;
         const n = C.umis.length;
         const mask = new Array(n);
+        const groups = C.doublet_callers ? excludedDoubletGroups(r) : null;
+        const isDoublet = groups ? (i) => groups.includes(C.doublet_callers[i])
+                                 : (i) => r.excludeDoublets && C.doublet && C.doublet[i] === 1;
         let nKept = 0, keptUmis = 0, totalUmis = 0;
         for (let i = 0; i < n; i++) {
             let b = 0;
             const u = C.umis[i] || 0;
             if (r.minUmis != null && u < r.minUmis) b |= B.umis_low;
             if (r.maxUmis != null && u > r.maxUmis) b |= B.umis_high;
-            if (r.maxMito != null && mito[i] > r.maxMito) b |= B.mito;
-            if (r.maxRrna != null && rrna[i] > r.maxRrna) b |= B.rrna;
+            if (r.maxMito != null && mito[i] != null && mito[i] > r.maxMito) b |= B.mito;
+            if (r.maxRrna != null && rrna[i] != null && rrna[i] > r.maxRrna) b |= B.rrna;
             if (r.maxAlpha != null && C.alpha && C.alpha[i] != null && C.alpha[i] > r.maxAlpha) b |= B.ambient;
-            if (r.minReads != null && C.reads && C.reads[i] != null && C.reads[i] < r.minReads) b |= B.reads;
-            if (r.excludeDoublets && C.doublet && C.doublet[i] === 1) b |= B.doublet;
+            if (r.minSaturation != null && sat[i] != null && sat[i] < r.minSaturation) b |= B.saturation;
+            if (C.doublet && isDoublet(i)) b |= B.doublet;
             mask[i] = b;
             totalUmis += u;
             if (!b) { nKept++; keptUmis += u; }
@@ -2302,9 +2458,14 @@
 
         const C = s.cells;
         const { mito } = cellDerived(s);
+        // The shares' numerator and denominator per cell: reads where the sample has them, else UMIs
+        const byReads = shareSource(s) === "reads";
+        const mitoOf = byReads ? (i) => C.mt_reads[i] || 0 : (i) => C.mito_umis[i] || 0;
+        const rrnaOf = byReads ? (i) => (C.rrna_reads ? C.rrna_reads[i] || 0 : 0) : (i) => C.rrna_umis[i] || 0;
+        const baseOf = byReads ? (i) => C.mapped_reads[i] || 0 : (i) => C.umis[i] || 0;
         const ng = m.id.length;
         const zeros = () => new Array(ng).fill(0);
-        const nCells = zeros(), umis = zeros(), mitoU = zeros(), rrnaU = zeros(), doub = zeros(), aSum = zeros(), aN = zeros();
+        const nCells = zeros(), umis = zeros(), base = zeros(), mitoU = zeros(), rrnaU = zeros(), doub = zeros(), aSum = zeros(), aN = zeros();
         const cellMito = Array.from({ length: ng }, () => []);
         const cellUmis = Array.from({ length: ng }, () => []);
         for (let i = 0; i < cc.n; i++) {
@@ -2313,14 +2474,15 @@
             const u = C.umis[i] || 0;
             nCells[g]++;
             umis[g] += u;
-            mitoU[g] += C.mito_umis[i] || 0;
-            rrnaU[g] += C.rrna_umis[i] || 0;
+            base[g] += baseOf(i);
+            mitoU[g] += mitoOf(i);
+            rrnaU[g] += rrnaOf(i);
             if (C.doublet && C.doublet[i] === 1) doub[g]++;
             if (C.alpha && C.alpha[i] != null) { aSum[g] += C.alpha[i]; aN[g]++; }
-            cellMito[g].push(mito[i]);
+            if (mito[i] != null) cellMito[g].push(mito[i]);
             cellUmis[g].push(u);
         }
-        const share = (part) => umis.map((u, g) => u > 0 ? 100 * part[g] / u : (nCells[g] ? 0 : null));
+        const share = (part) => base.map((u, g) => u > 0 ? 100 * part[g] / u : (nCells[g] ? 0 : null));
         cc._stats = {
             n_cells: nCells,
             umis,
@@ -2336,7 +2498,11 @@
         return cc._stats;
     }
 
-    // The metacell level. keep = passes every threshold AND not blacklisted
+    /*
+     * The metacell level. keep = passes every threshold AND not blacklisted, or kept anyway:
+     * on keepAnyway, with cells left and off the blacklist. Such a metacell keeps its reasons,
+     * to show what was overridden; overridden marks it.
+     */
     function metacellCalls(s, st) {
         const cc = cellLevelCalls(s, st);
         const ms = metacellStats(s, cc);
@@ -2344,6 +2510,7 @@
         const n = m.id.length;
         const reasons = new Array(n);
         const keep = new Array(n);
+        const overridden = new Array(n).fill(false);
         let keptMc = 0, keptCells = 0, keptUmis = 0, totalUmis = 0, realMc = 0;
 
         for (let i = 0; i < n; i++) {
@@ -2368,7 +2535,8 @@
                 }
             }
             if (st.blacklist.has(id)) r.push("blacklist");
-            const k = r.length === 0;
+            overridden[i] = r.length > 0 && st.keepAnyway.has(id) && !r.includes("no_cells") && !r.includes("blacklist");
+            const k = r.length === 0 || overridden[i];
             reasons[i] = r;
             keep[i] = k;
             totalUmis += m.umis[i] || 0;
@@ -2378,7 +2546,7 @@
                 keptUmis += ms.umis[i] || 0;
             }
         }
-        return { reasons, keep, keptMc, realMc, keptCells, keptUmis, totalUmis, stats: ms, cells: cc };
+        return { reasons, keep, overridden, keptMc, realMc, keptCells, keptUmis, totalUmis, stats: ms, cells: cc };
     }
 
     // "kept", or the reason shown first: the blacklist wins, as the deliberate choice
@@ -2400,6 +2568,9 @@
         return _lookups.get(u);
     }
 
+    // The gene reasons a threshold gives, which the gene table can override one gene at a time
+    const GENE_RULE_REASONS = ["min_umi", "max_umi", "ambient"];
+
     function geneCalls(s) {
         const gs = state.perSample[s.id].genes;
         const U = D.universes[s.universe];
@@ -2414,15 +2585,20 @@
         }
 
         const reasons = new Array(n);
-        // waived[j]: the excluded domain gene j carries, when the gene is kept despite it
+        // waived[j]: the excluded domain gene j carries, when the gene is kept despite it;
+        // overridden[j]: the thresholds (total UMIs, ambient) that would exclude gene j, when it is
+        // kept anyway
         const waived = new Array(n).fill(null);
+        const overridden = new Array(n).fill(null);
         let nExcluded = 0, umisExcluded = 0, umisTotal = 0;
         for (let j = 0; j < n; j++) {
             const r = [];
             const total = G.total_umi[j] || 0;
-            if (gs.minUmis > 0 && total < gs.minUmis) r.push("min_umi");
-            if (gs.maxUmis != null && total > gs.maxUmis) r.push("max_umi");
-            if (gs.maxAmbient != null && G.ambient_hat && G.ambient_hat[j] != null && G.ambient_hat[j] > gs.maxAmbient) r.push("ambient");
+            const ruled = [];
+            if (gs.minUmis > 0 && total < gs.minUmis) ruled.push("min_umi");
+            if (gs.maxUmis != null && total > gs.maxUmis) ruled.push("max_umi");
+            if (gs.maxAmbient != null && G.ambient_hat && G.ambient_hat[j] != null && G.ambient_hat[j] > gs.maxAmbient) ruled.push("ambient");
+            if (ruled.length && gs.keepAnyway.has(U.ids[j])) overridden[j] = ruled; else r.push(...ruled);
             for (const d of U.pfam[j]) {
                 const name = D.domains[d];
                 if (!gs.pfam.has(name)) continue;
@@ -2434,7 +2610,7 @@
             umisTotal += total;
             if (r.length) { nExcluded++; umisExcluded += total; }
         }
-        return { reasons, waived, nExcluded, umisExcluded, umisTotal, unknownManual };
+        return { reasons, waived, overridden, nExcluded, umisExcluded, umisTotal, unknownManual };
     }
 
     // The genes by total UMIs, most first; cached per sample
@@ -2468,6 +2644,19 @@
     }
 
     const geneLabel = (U, j) => U.names[j] || U.ids[j];
+    // A gene name cut to its first characters, so a long name does not squeeze a plot or a
+    // table; the whole name is in the hover or the title. An id is cut in the middle instead:
+    // ids of one annotation share their start and differ at the end.
+    const GENE_LABEL_MAX = 20;
+    function shortName(t, n = GENE_LABEL_MAX, middle = false) {
+        t = String(t == null ? "" : t);
+        if (t.length <= n) return t;
+        if (!middle) return t.slice(0, n - 1) + "…";
+        const head = Math.min(6, Math.floor((n - 1) / 3));
+        return t.slice(0, head) + "…" + t.slice(t.length - (n - 1 - head));
+    }
+    // A gene's label cut short: its name from the end, or its id (no name) in the middle
+    const shortGeneLabel = (U, j) => U.names[j] ? shortName(U.names[j]) : shortName(U.ids[j], GENE_LABEL_MAX, true);
 
     /*
      * Co-expression: Pearson r of two genes' log1p(CP10k) across metacells, for the genes the
@@ -2582,8 +2771,9 @@
 
     function renderStats(s) {
         const fc = s.featurecounts;
-        // Read percentages, so they differ from the UMI percentage above by PCR
-        // duplication as well as by cell set; the label says which reads were counted
+        // Read percentages, from CALC_READ_METRICS; the label says which reads were counted.
+        // No mitochondrial UMI percentage: it counts only genes annotated on mt_contig, and reads
+        // 0 where the GTF has none there, while the mtDNA reads below count the contig itself
         // A pooled group's read metrics are its samples' own, averaged over their cells
         const fcFrom = fc && fc.members ? `; ${fc.source_id}, weighted by cells`
             : fc && fc.from_other_mapper ? ` of ${fc.source_id}` : "";
@@ -2614,7 +2804,6 @@
             ["Cells per metacell", s.n_metacells ? fmt(grouped / s.n_metacells, 0) : "–", "mean"],
             ["Outlier cells", fmt(groupCells(OUTLIERS), 0), "grouped with no metacell"],
             ["Ungrouped cells", fmt(groupCells(EXCLUDED), 0), "outside Metacell2's UMI range"],
-            ["Mitochondrial UMIs", `${fmt(s.mito_pct, 2)} %`, "UMIs, called cells"],
             ["mtDNA reads", fcVal(fc && fc.mt_reads_pct), fcSub("mapped reads", fc && fc.mt_reads_scope)],
             ["rRNA reads", fcVal(fc && fc.rrna_reads_pct), fcSub("mapped reads", fc && fc.rrna_reads_scope)],
             ["Antisense reads", fcVal(fc && fc.antisense_pct), fcSub("gene-assigned reads", fc && fc.antisense_scope)],
@@ -2703,27 +2892,33 @@
         const c = metacellCalls(s, st);
         const cc = c.cells;
         const U = D.universes[s.universe];
-        const hasRrna = U.rrna.some(Boolean);
+        const rrnaOk = hasRrna(s);
+        const unit = shareSource(s);
+        const dgroups = excludedDoubletGroups(r);
+        const doubletText = !cap.cellDoublets ? "not available"
+            : dgroups ? (dgroups.length ? "excluded: " + doubletGroupsOf(s).filter(([b]) => dgroups.includes(b)).map(([, l]) => l).join(", ") : "kept")
+            : r.excludeDoublets ? "consensus excluded" : "kept";
+        const doubletOn = cap.cellDoublets && (dgroups ? dgroups.length > 0 : r.excludeDoublets);
 
         const cellRows = cap.cells ? [
             settingRow("UMIs", rangeText(r.minUmis, r.maxUmis, 0), r.minUmis != null || r.maxUmis != null),
-            settingRow("Mitochondrial UMIs", maxText(r.maxMito, 1, " %"), r.maxMito != null),
-            settingRow("rRNA UMIs", hasRrna ? maxText(r.maxRrna, 1, " %") : "not available", hasRrna && r.maxRrna != null),
-            settingRow("Ambient α", cap.cellAlpha ? maxText(r.maxAlpha, 3) : "not available", cap.cellAlpha && r.maxAlpha != null),
-            settingRow("Reads", cap.cellReads ? (r.minReads != null ? `≥ ${fmt(r.minReads, 0)}` : "off") : "not available",
-                       cap.cellReads && r.minReads != null),
-            settingRow("Doublets", cap.cellDoublets ? (r.excludeDoublets ? "excluded" : "kept") : "not available",
-                       cap.cellDoublets && r.excludeDoublets),
+            settingRow(`Mitochondrial ${unit}`, maxText(r.maxMito, 1, " %"), r.maxMito != null),
+            settingRow(`rRNA ${unit}`, rrnaOk ? maxText(r.maxRrna, 1, " %") : "not available", rrnaOk && r.maxRrna != null),
+            settingRow("Ambient RNA fraction", cap.cellAlpha ? maxText(r.maxAlpha, 3) : "not available", cap.cellAlpha && r.maxAlpha != null),
+            settingRow("Sequencing saturation", cap.cellSaturation ? minText(r.minSaturation, 0, " %") : "not available",
+                       cap.cellSaturation && r.minSaturation != null),
+            settingRow("Doublets", doubletText, doubletOn),
         ] : [settingRow("Per-cell data", "not in the summary", false)];
 
         // The blacklist counts its metacells and its pseudo-groups apart: the latter are there by default
         const nPseudo = PSEUDO_GROUPS.filter(id => st.blacklist.has(id)).length;
         const nBlack = st.blacklist.size - nPseudo;
+        const nOver = c.overridden.filter(Boolean).length;
         const blackText = [nBlack ? count(nBlack, "metacell") : "", nPseudo ? count(nPseudo, "pseudo-group") : ""]
             .filter(Boolean).join(" + ") || "none";
         const metacellRows = [
-            settingRow("Mitochondrial UMIs", maxText(st.maxMito, 1, " %"), st.maxMito != null),
-            settingRow("rRNA UMIs", hasRrna ? maxText(st.maxRrna, 1, " %") : "not available", hasRrna && st.maxRrna != null),
+            settingRow(`Mitochondrial ${unit}`, maxText(st.maxMito, 1, " %"), st.maxMito != null),
+            settingRow(`rRNA ${unit}`, rrnaOk ? maxText(st.maxRrna, 1, " %") : "not available", rrnaOk && st.maxRrna != null),
             settingRow("Doublets", !cap.doublets ? "not available" : maxText(st.maxDoublet, 1, " %"),
                        cap.doublets && st.maxDoublet != null),
             settingRow("Ambient RNA", !cap.alpha ? "not available" : maxText(st.maxAlpha == null ? null : 100 * st.maxAlpha, 1, " %"),
@@ -2734,12 +2929,14 @@
                        cap.fcGenes && st.minFcGenes != null),
             settingRow("Size", minText(st.minCells, 0, " cells"), st.minCells != null),
             settingRow("Blacklist", blackText, st.blacklist.size > 0),
+            settingRow("Kept anyway", nOver ? count(nOver, "metacell") : "none", nOver > 0),
         ];
 
         const gs = st.genes;
         const g = geneCalls(s);
         const nManual = splitList(gs.manual).length;
         const nWaived = g.waived.filter(x => x != null).length;
+        const nGeneOver = g.overridden.filter(x => x != null).length;
         const geneRows = [
             settingRow("Total UMIs", rangeText(gs.minUmis > 0 ? gs.minUmis : null, gs.maxUmis, 0),
                        gs.minUmis > 0 || gs.maxUmis != null),
@@ -2748,6 +2945,7 @@
             settingRow("Ambient genes", !cap.ambientGenes ? "not available" : (gs.maxAmbient != null ? `share ≤ ${fmt(gs.maxAmbient, 4)}` : "off"),
                        cap.ambientGenes && gs.maxAmbient != null),
             settingRow("Blacklist", count(nManual, "gene"), nManual > 0),
+            settingRow("Kept anyway", nGeneOver ? count(nGeneOver, "gene") : "none", nGeneOver > 0),
         ];
 
         tables.cells.innerHTML = settingsTable("Cell level", cellRows);
@@ -2810,11 +3008,7 @@
             warn.innerHTML += `<div class="warn-box">Only ${fmt(100 * gm.match_rate, 1)} % of this sample's genes matched the ` +
                 `annotation, so mitochondrial flags and domains are missing for the rest.</div>`;
         }
-        const U = D.universes[s.universe];
-        if (U && !U.mito.some(Boolean)) {
-            warn.innerHTML += `<div class="warn-box">No gene of this sample lies on the mitochondrial contig(s), so every ` +
-                `mito percentage is 0. Check <code>mt_contig</code> against the GTF.</div>`;
-        }
+        // No mitochondrial gene or read is said in the cell level's mitochondrial card, not here
     }
 
     /**********************************************************************
@@ -2901,6 +3095,7 @@
      *   excluded   v => whether a value is excluded (plot units)
      *   onClick    what a click on a bar does; without it, the nearest line moves there
      *   refs       grey, fixed lines; logTicks labels a log10 axis in the values themselves
+     *   startTick  with logTicks, a tick at the axis's first value (range[0])
      */
     function histogram(divId, values, opts) {
         const el = document.getElementById(divId);
@@ -2928,8 +3123,8 @@
             // The thresholds first, so a shape's index is its line's
             shapes: lines.map(l => vline(l.x)).concat((opts.refs || []).map(refline)),
             xaxis: Object.assign({ title: { text: opts.xtitle }, range: [lo, hi], fixedrange: true },
-                                 opts.logTicks ? logTicks(lo, hi) : {}),
-            yaxis: { title: { text: opts.ytitle || unit }, fixedrange: true },
+                                 opts.logTicks ? logTicks(lo, hi, opts.startTick) : {}),
+            yaxis: { title: { text: opts.ytitle || capitalise(unit) }, fixedrange: true },
             // A threshold's plot only sets it: its lines drag and its bars click, nothing zooms
             // or selects
             dragmode: false,
@@ -2971,6 +3166,18 @@
     /**********************************************************************
      * CELL TAB
      **********************************************************************/
+    // Why every cell's mitochondrial share is 0: the contigs searched, and some of the GTF's
+    function noMitoNote(byReads) {
+        const ref = D.reference || {};
+        const searched = (ref.mt_contig || []).filter(Boolean);
+        const contigs = (ref.gtf_contigs || []).slice(0, 8);
+        return `No ${byReads ? "read" : "gene"} of this sample lies on the mitochondrial contig(s)` +
+            (searched.length ? ` (mt_contig: ${searched.join(", ")})` : "") + ", so every cell has 0 %. " +
+            (contigs.length ? `The GTF's contigs include ${contigs.join(", ")}` +
+                (ref.n_gtf_contigs > contigs.length ? ` (${fmt(ref.n_gtf_contigs, 0)} in all)` : "") + ". " : "") +
+            "Set mt_contig to the mitochondrial contig's name in the reference.";
+    }
+
     function renderCellLevel() {
         const s = current();
         const ok = s && s.status === "ok";
@@ -2987,7 +3194,6 @@
         const cc = cellLevelCalls(s, st);
         const dv = cellDerived(s);
         const B = CELL_BIT;
-        const U = D.universes[s.universe];
         const p = s.params || {};
 
         // UMIs per cell: a minimum and a maximum, on a log axis
@@ -3000,8 +3206,11 @@
         const [umiLo, umiHi] = extent(logUmis);
         const refs = [p.min_cell_umis, p.max_cell_umis].filter(v => v != null && v > 0).map(lg);
         histogram("plot-cumi", logUmis, {
-            xtitle: "UMIs per cell (log scale)", unit: "cells", nbins: 60, logTicks: true, lines: umiLines, refs,
-            range: [Math.max(0, Math.min(umiLo, ...refs) - 0.05), Math.max(umiHi, ...refs) + 0.05],
+            xtitle: "UMIs per cell", unit: "cells", nbins: 60, logTicks: true, startTick: true,
+            lines: umiLines, refs: refs.filter(x => x >= umiLo),
+            // From the sample's fewest UMIs, labelled on the axis: Metacell2's lower limit, when below
+            // them, is off the axis
+            range: [umiLo, Math.max(umiHi, ...refs) + 0.05],
             excluded: (v) => (r.minUmis != null && v < lg(r.minUmis)) || (r.maxUmis != null && v > lg(r.maxUmis)),
         });
         setBadge("cumi-count", [CELL_REASONS.umis_low],
@@ -3019,15 +3228,38 @@
             setBadge(prefix + "-count", [CELL_REASONS[reason]], t != null ? `${count(cellsWith(cc, B[reason]), "cell")} excluded` : "");
         };
 
-        oneSided("cmito", "maxMito", dv.mito, "mito",
-                 { max: 100, digits: 1, start: 20, xtitle: "mitochondrial UMIs (%)", range: [0, maxOf(dv.mito, 5) * 1.05] });
+        // Mitochondrial and rRNA shares: of each cell's mapped reads where CALC_READ_METRICS'
+        // per-cell reads reached the report (as in the QC dashboard), else of its UMIs
+        const byReads = dv.unit === "reads";
+        const unit = dv.unit;
+        document.getElementById("cmito-title").textContent = `Mitochondrial ${unit}`;
+        document.getElementById("cmito-sub").textContent = byReads
+            ? "Percentage of each cell's mapped reads on the mitochondrial contig(s), as in the QC dashboard"
+            : "Percentage of each cell's UMIs on mitochondrial genes";
+        const mitoOk = dv.mito.some(v => v > 0);
+        availability("panel-cmito", "plot-cmito", "cmito-note", mitoOk, noMitoNote(byReads));
+        if (mitoOk) {
+            oneSided("cmito", "maxMito", dv.mito, "mito",
+                     { max: 100, digits: 1, start: 20, xtitle: `Mitochondrial ${unit} (%)`, range: [0, maxOf(dv.mito, 5) * 1.05] });
+        } else {
+            setBadge("cmito-count", [CELL_REASONS.mito], "");
+        }
 
-        const hasRrna = U.rrna.some(Boolean);
-        availability("panel-crrna", "plot-crrna", "crrna-note", hasRrna,
-                     "No gene of this sample is flagged rRNA in the annotation, so there is nothing to filter on.");
-        if (hasRrna) {
+        const rrnaOk = hasRrna(s);
+        document.getElementById("crrna-title").textContent = `rRNA ${unit}`;
+        document.getElementById("crrna-sub").textContent = byReads
+            ? "Percentage of each cell's mapped reads in rRNA regions (rRNA biotypes and the added rRNA annotation), as in the QC dashboard"
+            : "Percentage of each cell's UMIs on rRNA genes";
+        availability("panel-crrna", "plot-crrna", "crrna-note", rrnaOk, byReads
+            ? "No read of this sample's cells lies in an rRNA region: the GTF has no rRNA biotype, and neither " +
+              "ref_gtf_addfeature nor ref_fasta_addfeature was given."
+            : "rRNA is counted from reads, as the rRNA annotation (ref_gtf_addfeature) adds no counted genes, and this " +
+              "sample has no per-cell read counts (alevin-fry, or no STARsolo run of it). No counted gene is flagged rRNA either.");
+        if (rrnaOk) {
             oneSided("crrna", "maxRrna", dv.rrna, "rrna",
-                     { max: 100, digits: 1, start: 20, xtitle: "rRNA UMIs (%)", range: [0, maxOf(dv.rrna, 5) * 1.05] });
+                     { max: 100, digits: 1, start: 20, xtitle: `rRNA ${unit} (%)`, range: [0, maxOf(dv.rrna, 5) * 1.05] });
+        } else {
+            setBadge("crrna-count", [CELL_REASONS.rrna], "");
         }
 
         availability("panel-calpha", "plot-calpha", "calpha-note", !!C.alpha,
@@ -3035,113 +3267,136 @@
         if (C.alpha) {
             const amax = maxOf(C.alpha, 0.05);
             oneSided("calpha", "maxAlpha", C.alpha, "ambient",
-                     { max: 1, digits: 3, start: Math.min(1, Math.round(amax * 50) / 100), xtitle: "α", range: [0, amax * 1.05] });
+                     { max: 1, digits: 3, start: Math.min(1, Math.round(amax * 50) / 100), xtitle: "Ambient RNA fraction (α)",
+                       range: [0, amax * 1.05] });
         }
 
         renderDoubletCard(s, cc);
         renderSaturation(s, cc, dv);
-        renderCellMetricScatters(s, cc, dv);
+        renderCellScatters(s, cc, dv);
     }
 
-    // Each doublet caller's calls, and which of them the consensus excluded
+    /*
+     * Each doublet caller's calls, one bar per group of callers, split into the cells excluded
+     * and kept. Clicking a bar excludes that group or keeps it again; the box above sets the
+     * consensus calls. Without per-caller calls, the consensus is the only bar.
+     */
     const DOUBLET_METHODS = { AnySinglet: "a doublet where both callers agree", AnyDoublet: "a doublet where either caller calls one" };
-    const DOUBLET_GROUPS = [[1, "Scrublet only"], [2, "scDblFinder only"], [3, "both"]];
-    // The callers by the bit each sets in doublet_callers, and their display names
-    const DOUBLET_CALLERS = { scrublet: [1, "Scrublet"], scdblfinder: [2, "scDblFinder"] };
+    const CONSENSUS_LABEL = "Consensus doublets";
+
+    // The groups of callers excluded now, as a list of bits: the chosen ones, or the consensus's
+    function effectiveDoubletGroups(s, r) {
+        const chosen = excludedDoubletGroups(r);
+        return chosen ? chosen.slice() : r.excludeDoublets ? consensusGroups(s).slice() : [];
+    }
+
+    // A click on a doublet bar: exclude that group, or keep it again
+    function toggleDoubletGroup(label) {
+        const s = current();
+        const r = cstate();
+        if (!s || !r || !s.cells || !s.cells.doublet) return;
+        const group = doubletGroupsOf(s).find(([, l]) => l === label);
+        if (!group) {
+            // The consensus bar: the same as the box
+            r.excludeDoublets = !r.excludeDoublets;
+            r.doubletGroups = null;
+        } else {
+            const now = effectiveDoubletGroups(s, r);
+            const next = now.includes(group[0]) ? now.filter(b => b !== group[0]) : now.concat([group[0]]);
+            r.doubletGroups = next.sort();
+            r.excludeDoublets = next.length > 0;
+        }
+        edited("cells");
+    }
 
     function renderDoubletCard(s, cc) {
         const C = s.cells;
         const r = cstate();
         const box = document.getElementById("cdoublet");
-        box.checked = !!r.excludeDoublets;
-        box.disabled = !C.doublet;
         const annotated = !!C.doublet;
+        box.disabled = !annotated;
         availability("panel-cdoublet", "plot-cdoublet", "cdoublet-note", annotated, {
             removed: "Doublets were removed before grouping (perform_doublet_filtering), so there are none left to exclude.",
             absent: "No doublet calls for this sample (detection off, or neither caller could run).",
         }[s.doublet_mode] || "No doublet calls for this sample.");
         setBadge("cdoublet-count", [CELL_REASONS.doublet],
-                 annotated && r.excludeDoublets ? `${count(cellsWith(cc, CELL_BIT.doublet), "cell")} excluded` : "");
+                 annotated && cellsWith(cc, CELL_BIT.doublet) ? `${count(cellsWith(cc, CELL_BIT.doublet), "cell")} excluded` : "");
         const sub = document.getElementById("cdoublet-sub");
-        if (!annotated) { sub.textContent = "Cells each doublet caller called a doublet"; return; }
+        const method = s.doublet_method;
+        document.getElementById("cdoublet-label").textContent = `Exclude consensus doublets${method ? ` (${method})` : ""}`;
+        if (!annotated) {
+            box.checked = false;
+            sub.textContent = "Cells called doublets, per caller";
+            return;
+        }
 
-        // One bar per group of callers, split into the cells the consensus calls doublets
-        // (excluded once the box is ticked) and those it keeps
+        const groups = doubletGroupsOf(s);
+        const consensus = consensusGroups(s);
+        const chosen = groups.length ? effectiveDoubletGroups(s, r) : null;
+        const same = (a, b) => a.length === b.length && a.every((x, k) => x === b[k]);
+        box.checked = chosen ? chosen.length > 0 && same(chosen.slice().sort(), consensus) : !!r.excludeDoublets;
+
+        // Cells per bar, split into those the cell level excludes (for any reason it lists as
+        // doublet) and those it keeps
         const nDoublets = C.doublet.reduce((a, d) => a + (d === 1 ? 1 : 0), 0);
-        // A caller that could not run leaves the other's calls alone (payloads from before
-        // doublet_callers_ran always had both)
-        const ran = (s.doublet_callers_ran || Object.keys(DOUBLET_CALLERS)).filter(c => c in DOUBLET_CALLERS);
-        const single = ran.length === 1 ? DOUBLET_CALLERS[ran[0]] : null;
-        const groups = !C.doublet_callers ? [[null, "consensus"]] : single ? [single] : DOUBLET_GROUPS;
-        const inGroup = (i, bits) => bits == null ? C.doublet[i] === 1 : C.doublet_callers[i] === bits;
+        const bars = groups.length ? groups.map(([bits, label]) => ({ bits, label }))
+                                   : [{ bits: null, label: CONSENSUS_LABEL }];
+        const rows = bars.map(b => ({ label: b.label, kept: 0, excl: 0,
+                                      on: b.bits == null ? !!r.excludeDoublets : chosen.includes(b.bits) }));
         let nEvaluated = 0;
-        const rows = groups.map(([bits, label]) => ({ label, kept: 0, excl: 0 }));
         for (let i = 0; i < cc.n; i++) {
             if (C.doublet_callers && C.doublet_callers[i] == null) continue;
             nEvaluated++;
-            groups.forEach(([bits], g) => {
-                if (!inGroup(i, bits)) return;
+            bars.forEach((b, g) => {
+                const inGroup = b.bits == null ? C.doublet[i] === 1 : C.doublet_callers[i] === b.bits;
+                if (!inGroup) return;
                 if (cc.mask[i] & CELL_BIT.doublet) rows[g].excl++; else rows[g].kept++;
             });
         }
-        const method = s.doublet_method;
-        const tally = `${fmt(nDoublets, 0)} cells (${fmt(pct(nDoublets, nEvaluated), 1)} %)`;
-        if (C.doublet_callers && single) {
-            const other = Object.values(DOUBLET_CALLERS).find(c => c !== single)[1];
-            sub.textContent = `${single[1]} alone on ${count(nEvaluated, "cell")} (${other} could not run); ` +
-                `its doublets are the calls: ${tally}.`;
+        // Short: who called, the consensus's count, and what a click does
+        const tally = `${fmt(nDoublets, 0)} (${fmt(pct(nDoublets, nEvaluated), 1)} %)`;
+        const click = groups.length ? "; click a bar to exclude or keep that group" : "";
+        if (groups.length === 1) {
+            const other = Object.values(DOUBLET_CALLERS).find(c => c[0] !== groups[0][0])[1];
+            sub.textContent = `Cells ${groups[0][1]} called doublets (${other} could not run): ${tally}${click}`;
+        } else if (groups.length) {
+            sub.textContent = `Cells called doublets, per caller; consensus${method ? ` (${method})` : ""}: ${tally}${click}`;
         } else {
-            sub.textContent = `${C.doublet_callers ? "Scrublet and scDblFinder on" : "Doublet calls of"} ` +
-                `${count(nEvaluated, "cell")}; the consensus${method ? ` (${method})` : ""} calls ` +
-                `${DOUBLET_METHODS[method] || "a doublet"}: ${tally}.`;
+            sub.textContent = `Cells the consensus${method ? ` (${method})` : ""} called doublets: ${tally}`;
         }
+        sub.title = method && DOUBLET_METHODS[method] ? `${method}: the consensus calls ${DOUBLET_METHODS[method]}` : "";
 
+        // An excluded group's label is bold and marked, so the choice reads without the colours
         const ys = rows.map(d => d.label);
+        const tickText = rows.map(d => d.on ? `<b>✕ ${esc(d.label)}</b>` : esc(d.label));
         const bar = (name, color, xs) => ({
             type: "bar", orientation: "h", name, y: ys, x: xs, marker: { color },
-            hovertemplate: `%{y}: <b>%{x:,} cells</b> ${name}<extra></extra>`,
+            hovertemplate: `%{y}: <b>%{x:,} cells</b> ${name}<br>Click to ${"%{customdata}"} this group<extra></extra>`,
+            customdata: rows.map(d => d.on ? "keep" : "exclude"),
         });
         const totals = rows.map(d => d.kept + d.excl);
         const xmax = Math.max(1, ...totals);
-        Plotly.react(document.getElementById("plot-cdoublet"), [
+        const el = document.getElementById("plot-cdoublet");
+        Plotly.react(el, [
             bar("kept", COLORS.kept, rows.map(d => d.kept)),
             bar("excluded", COLORS.excluded, rows.map(d => d.excl)),
         ], layout({
             barmode: "stack",
-            margin: { l: 110, r: 15, t: 10, b: 45 },
-            xaxis: { title: { text: "cells called doublets" }, range: [0, xmax * 1.35], fixedrange: true },
-            yaxis: { autorange: "reversed", fixedrange: true },
+            margin: { l: 130, r: 15, t: 10, b: 45 },
+            xaxis: { title: { text: "Cells called doublets" }, range: [0, xmax * 1.35], fixedrange: true },
+            yaxis: { autorange: "reversed", fixedrange: true, tickvals: ys, ticktext: tickText },
             dragmode: false,
             annotations: rows.map((d, g) => ({
                 x: totals[g], y: d.label, xref: "x", yref: "y", xanchor: "left", showarrow: false, xshift: 4,
                 text: `${fmt(totals[g], 0)} (${fmt(pct(totals[g], nEvaluated), 1)} %)`, font: { size: 11, color: "#6b6b6b" },
             })),
         }), THRESHOLD_CONFIG);
-    }
-
-    // The cells in one trace per status (kept, or the first reason), as the metacell UMAP does;
-    // xname and yname label the axes' values in the hover, xfmt and yfmt format them
-    function cellTraces(s, cc, xs, ys, xname, yname, xfmt = ",.0f", yfmt = ",.0f") {
-        const C = s.cells;
-        const m = s.metacells;
-        const by = {};
-        for (let i = 0; i < cc.n; i++) {
-            if (xs[i] == null || ys[i] == null) continue;
-            const k = cc.mask[i] ? CELL_REASON_KEYS.find(x => cc.mask[i] & CELL_BIT[x]) : "kept";
-            (by[k] = by[k] || []).push(i);
+        if (!el._bound && typeof el.on === "function") {
+            el.on("plotly_click", ev => {
+                if (ev && ev.points && ev.points.length) toggleDoubletGroup(String(ev.points[0].y));
+            });
+            el._bound = true;
         }
-        return ["kept"].concat(CELL_REASON_KEYS).filter(k => by[k]).map(k => {
-            const idx = by[k];
-            const spec = k === "kept" ? KEPT : CELL_REASONS[k];
-            return {
-                type: "scattergl", mode: "markers", name: k === "kept" ? "kept" : "excluded: " + spec.label,
-                x: idx.map(i => xs[i]), y: idx.map(i => ys[i]),
-                text: idx.map(i => C.barcodes[i]), customdata: idx.map(i => m.id[C.group[i]]),
-                hovertemplate: `<b>%{text}</b> · %{customdata}<br>%{x:${xfmt}} ${xname} · %{y:${yfmt}} ${yname}` +
-                               `<extra>${esc(spec.label)}</extra>`,
-                marker: { size: 5, color: spec.color, symbol: spec.symbol, opacity: k === "kept" ? 0.55 : 0.8 },
-            };
-        });
     }
 
     // Sequencing saturation 1 − UMIs / reads, by band: the share of reads that found no new molecule.
@@ -3158,7 +3413,31 @@
     let _satLog = false;
 
     /*
-     * Reads against UMIs per cell over the saturation bands, with the minimum reads as a line
+     * The saturation a dragged threshold ray now stands for: the ray from the origin through the
+     * end the user moved, or through the middle of the line when it moved whole (geometric on
+     * log axes). null when the event moved no shape.
+     */
+    function rayMove(ev, log) {
+        if (!ev) return null;
+        const pt = {};
+        for (const [k, v] of Object.entries(ev)) {
+            const m = k.match(/^shapes\[0\]\.([xy][01])$/);
+            if (m && v != null && Number.isFinite(Number(v))) pt[m[1]] = Number(v);
+        }
+        const has = (e) => pt["x" + e] != null && pt["y" + e] != null;
+        let x, y;
+        if (has(0) && has(1)) {
+            x = log ? Math.sqrt(Math.max(pt.x0, 1e-9) * Math.max(pt.x1, 1e-9)) : (pt.x0 + pt.x1) / 2;
+            y = log ? Math.sqrt(Math.max(pt.y0, 1e-9) * Math.max(pt.y1, 1e-9)) : (pt.y0 + pt.y1) / 2;
+        } else if (has(1)) { x = pt.x1; y = pt.y1; }
+        else if (has(0)) { x = pt.x0; y = pt.y0; }
+        else return null;
+        if (!(x > 0)) return null;
+        return 100 * (1 - Math.max(0, y) / x);
+    }
+
+    /*
+     * Reads against UMIs per cell over the saturation bands, with the minimum saturation as a ray
      * to drag. The bands are filled traces, not shapes: the threshold must be the plot's only
      * shape, as every shape is draggable. A ray UMIs = k × reads is straight on linear and on
      * log axes alike, so the same polygons serve both.
@@ -3173,13 +3452,12 @@
         const logBox = document.getElementById("csat-log");
         document.getElementById("csat-log-label").classList.toggle("hidden", !hasReads);
         logBox.checked = _satLog;
-        document.getElementById("creads-sub").textContent = "Reads counted into the matrix (STARsolo CellReads.stats" +
-            (C.reads_source && C.reads_source !== s.id ? ` of ${C.reads_source}` : "") + "). Saturation is " +
-            "1 − UMIs / reads: in the darker wedges more reads add few new molecules.";
+        document.getElementById("creads-sub").textContent =
+            "Reads against UMIs of each cell; darker wedges mark higher saturation (1 − UMIs / reads)";
         const r = cstate();
-        const set = bindThreshold("creads", cstate, "minReads", { start: dv.start.minReads, digits: 0, level: "cells" });
-        setBadge("creads-count", [CELL_REASONS.reads],
-                 r.minReads != null ? `${count(cellsWith(cc, CELL_BIT.reads), "cell")} excluded` : "");
+        const set = bindThreshold("csat", cstate, "minSaturation", { max: 100, start: dv.start.minSaturation, digits: 0, level: "cells" });
+        setBadge("csat-count", [CELL_REASONS.saturation],
+                 r.minSaturation != null ? `${count(cellsWith(cc, CELL_BIT.saturation), "cell")} excluded` : "");
         if (!hasReads) return;
 
         const log = _satLog;
@@ -3207,139 +3485,412 @@
             line: { color: sat === 0 ? "#6b6b6b" : "#898781", width: 1.3, dash: sat === 0 ? "dot" : "dash" },
             hoverinfo: "skip", showlegend: false,
         });
-        // Each ray's label where it leaves the plot: the right edge, or the top for the steep
-        // ones. Annotations on a log axis are placed in log10 units.
+        // Where a ray leaves the plot: the right edge, or the top for the steep ones
+        const exit = (k) => k * xmax <= ymax ? [xmax, k * xmax] : [ymax / k, ymax];
+        // Each ray's label there. Annotations on a log axis are placed in log10 units.
         const pos = (v) => log ? Math.log10(v) : v;
-        const label = (sat) => {
+        const label = (sat, color, text) => {
             const k = 1 - sat;
+            const [ex, ey] = k > 0 ? exit(k) : [xmax, y0];
             const right = k * xmax <= ymax;
             return {
-                x: pos(right ? xmax : ymax / k), y: pos(right ? k * xmax : ymax), xref: "x", yref: "y", showarrow: false,
-                text: `${Math.round(100 * sat)} %`, xanchor: right ? "right" : "center", yanchor: "bottom",
-                font: { size: 10, color: "#6b6b6b" },
+                x: pos(ex), y: pos(ey), xref: "x", yref: "y", showarrow: false,
+                text: text || `${Math.round(100 * sat)} %`, xanchor: right ? "right" : "center", yanchor: "bottom",
+                font: { size: 10, color: color || "#6b6b6b" },
             };
         };
 
-        const lines = r.minReads != null ? [{ x: r.minReads, onMove: set }] : [];
+        // The threshold: one ray, from the plot's near corner to where it leaves the plot, so a
+        // drag moves a line in view. Its ends are in data units on a log axis too.
+        const t = r.minSaturation;
+        const shapes = [], notes = SATURATION_RAYS.map(sat => label(sat));
+        if (t != null) {
+            const k = Math.max(1e-6, 1 - t / 100);
+            const start = log ? Math.max(x0, y0 / k) : 0;
+            const [ex, ey] = exit(k);
+            shapes.push({ type: "line", x0: start, y0: k * start, x1: ex, y1: ey, xref: "x", yref: "y",
+                          line: { color: COLORS.threshold, width: 2.5, dash: "dash" } });
+            notes.push(Object.assign(label(t / 100, COLORS.threshold, `<b>≥ ${fmt(t, 0)} %</b>`), { yanchor: "top", yshift: -2 }));
+        }
         const axis = (title, a, b) => log ? { type: "log", range: [Math.log10(a), Math.log10(b)], title: { text: title }, fixedrange: true }
                                           : { type: "linear", range: [a, b], title: { text: title }, zeroline: false, fixedrange: true };
-        Plotly.react(el, SATURATION_BANDS.map(wedge).concat(SATURATION_RAYS.map(ray),
-                                                             cellTraces(s, cc, C.reads, C.umis, "reads", "UMIs")), layout({
-            margin: { l: 55, r: 15, t: 22, b: 45 },
-            xaxis: axis("sequencing depth: reads per cell", x0, xmax),
+        const traces = statusTraces(s, cc, C.reads, C.umis, (i) => cellHover(s, i, [["Reads", C.reads[i], 0], ["UMIs", C.umis[i], 0],
+                                                                                     ["Saturation", dv.sat[i], 1, " %"]]));
+        Plotly.react(el, SATURATION_BANDS.map(wedge).concat(SATURATION_RAYS.map(ray), traces.map(tr => Object.assign(tr, { showlegend: false }))), layout({
+            margin: { l: 60, r: 15, t: 22, b: 45 },
+            xaxis: axis("Sequencing depth (reads per cell)", x0, xmax),
             yaxis: axis("UMIs per cell", y0, ymax),
-            shapes: lines.map(l => vline(l.x)),
-            annotations: SATURATION_RAYS.map(label),
-            // A threshold's plot: its line drags, nothing zooms or selects. A dragged line must
+            shapes,
+            annotations: notes,
+            // A threshold's plot: its ray drags, nothing zooms or selects. A dragged ray must
             // not persist, so edits get a fresh revision
             dragmode: false,
             uirevision: `${s.id}:${log}`,
             editrevision: ++_editRevision,
         }), THRESHOLD_CONFIG);
 
-        el._lines = lines;
+        el._set = set;
         if (!el._bound && typeof el.on === "function") {
-            // Shape positions on a log axis are in data units, so x is the reads themselves
             el.on("plotly_relayout", ev => {
-                const mv = shapeMove(ev, "x", _satLog);
-                if (mv && el._lines[mv.i]) el._lines[mv.i].onMove(mv.value);
+                const v = rayMove(ev, _satLog);
+                if (v != null && el._set) el._set(Math.round(Math.min(100, Math.max(0, v))));
             });
             el._bound = true;
         }
     }
 
+    /**********************************************************************
+     * CELL SCATTERS
+     *
+     * Two panels, each any per-cell metric against any other, coloured by the cells' status,
+     * member sample, doublet calls or a third metric, with kept and excluded cells along each
+     * axis in the strips beside it.
+     **********************************************************************/
+
     /*
-     * The metrics the cell scatters show, against UMIs per cell or pairwise: label names the axis
-     * and the dropdown entry, title the panel; values(C, dv) per cell, ok(s) whether the sample has
-     * them, rule the cell threshold drawn as a line (none for the scores, whose calls the doublet
-     * card filters on), fmt the hover's number format.
+     * The per-cell metrics: label(dv) names the axis, values(C, dv) per cell, ok(s) whether the
+     * sample has them, scale "log" (counts) or "linear" (shares, scores), rules the cell
+     * thresholds drawn as lines on its axis, digits the hover's.
      */
     const CELL_METRICS = [
-        { key: "mito", label: "mito %", title: "Mitochondrial UMIs", fmt: ".1f",
-          values: (C, dv) => dv.mito, ok: () => true, rule: "maxMito" },
-        { key: "rrna", label: "rRNA %", title: "rRNA UMIs", fmt: ".1f",
-          values: (C, dv) => dv.rrna, ok: (s) => D.universes[s.universe].rrna.some(Boolean), rule: "maxRrna" },
-        { key: "alpha", label: "ambient α", title: "Ambient RNA fraction", fmt: ".3f",
-          values: (C) => C.alpha, ok: (s) => !!s.cells.alpha, rule: "maxAlpha" },
-        { key: "reads", label: "reads per cell", title: "Reads", fmt: ",.0f", log: true,
-          values: (C) => C.reads, ok: (s) => !!s.cells.reads, rule: "minReads" },
-        { key: "scdblfinder", label: "doublet score (scDblFinder)", title: "scDblFinder doublet score", fmt: ".3f",
-          values: (C) => C.scdblfinder_score, ok: (s) => !!s.cells.scdblfinder_score },
-        { key: "scrublet", label: "doublet score (Scrublet)", title: "Scrublet doublet score", fmt: ".3f",
-          values: (C) => C.scrublet_score, ok: (s) => !!s.cells.scrublet_score },
+        { key: "umis", label: () => "UMIs per cell", values: (C) => C.umis, ok: () => true, scale: "log", digits: 0,
+          rules: ["minUmis", "maxUmis"] },
+        { key: "n_genes", label: () => "Genes per cell", values: (C) => C.n_genes, ok: (s) => !!s.cells.n_genes,
+          scale: "log", digits: 0, rules: [] },
+        { key: "mito", label: (dv) => `Mitochondrial ${dv.unit} (%)`, values: (C, dv) => dv.mito,
+          ok: (s) => cellDerived(s).mito.some(v => v > 0), scale: "linear", digits: 2, rules: ["maxMito"] },
+        { key: "rrna", label: (dv) => `rRNA ${dv.unit} (%)`, values: (C, dv) => dv.rrna, ok: (s) => hasRrna(s),
+          scale: "linear", digits: 2, rules: ["maxRrna"] },
+        { key: "alpha", label: () => "Ambient RNA fraction (α)", values: (C) => C.alpha, ok: (s) => !!s.cells.alpha,
+          scale: "linear", digits: 3, rules: ["maxAlpha"] },
+        { key: "reads", label: () => "Reads per cell", values: (C) => C.reads,
+          ok: (s) => !!(s.cells.reads && s.cells.reads.some(v => v > 0)), scale: "log", digits: 0, rules: [] },
+        { key: "saturation", label: () => "Sequencing saturation (%)", values: (C, dv) => dv.sat,
+          ok: (s) => capabilities(s).cellSaturation, scale: "linear", digits: 1, rules: ["minSaturation"] },
+        { key: "scrublet", label: () => "Scrublet doublet score", values: (C) => C.scrublet_score,
+          ok: (s) => !!s.cells.scrublet_score, scale: "linear", digits: 3, rules: [] },
+        { key: "scdblfinder", label: () => "scDblFinder doublet score", values: (C) => C.scdblfinder_score,
+          ok: (s) => !!s.cells.scdblfinder_score, scale: "linear", digits: 3, rules: [] },
     ];
-    // What the two scatters show, kept across samples where the sample has it: the first a
-    // metric against UMIs, the second a pair of metrics as "x|y" keys
-    let _cellMetric = "mito";
-    let _cellPair = "mito|rrna";
+    const CELL_METRIC = Object.fromEntries(CELL_METRICS.map(m => [m.key, m]));
 
-    function renderCellMetricScatters(s, cc, dv) {
+    // Colours of categories with no meaning of their own (member samples)
+    const CATEGORICAL = ["#2a78d6", "#eb6834", "#17695f", "#4a3aa7", "#c9a227", "#b8433a", "#5fa8d3", "#7fb069",
+                         "#c55fa8", "#898781"];
+    const DOUBLET_COLOURS = { 0: "#b9c4d0", 1: "#5fa8d3", 2: "#c9a227", 3: "#b8433a", none: "#e1e0d9" };
+
+    // The colourings: [key, label, ok(s)]; every metric also colours, continuously
+    const CELL_COLOURINGS = [
+        ["status", "Filter status", () => true],
+        ["member", "Member sample", (s) => !!(s.cells.member && s.members && s.members.length > 1)],
+        ["doublet", "Doublet calls", (s) => !!s.cells.doublet],
+    ];
+
+    // What the scatter shows; kept across samples where the sample has it
+    // c null: the member samples where the sample pools several, else the filter status
+    const _xy = { a: { x: "umis", y: "n_genes", c: null } };
+
+    // The groups of the current colouring hidden from the legend: the scatter's strips count
+    // only the cells shown. Cleared with a new sample or colouring.
+    const _hidden = { id: null, keys: new Set() };
+
+    /*
+     * The scatter's quick views: the pairs a cell filter is usually judged on, each against
+     * UMIs except saturation (UMIs against reads) and the two doublet scores. c, when given,
+     * is the colouring the view switches to. A view whose metrics the sample lacks is left out.
+     */
+    const CELL_VIEWS = [
+        { key: "genes", label: "Genes vs UMIs", x: "umis", y: "n_genes", c: "member" },
+        { key: "mito", label: "Mitochondrial vs UMIs", x: "umis", y: "mito" },
+        { key: "rrna", label: "rRNA vs UMIs", x: "umis", y: "rrna", c: "member" },
+        { key: "alpha", label: "Ambient RNA vs UMIs", x: "umis", y: "alpha" },
+        { key: "depth", label: "UMIs vs reads", x: "reads", y: "umis" },
+        { key: "doublets", label: "Doublet scores", x: "scrublet", y: "scdblfinder", c: "doublet" },
+    ];
+
+    // A cell's hover: its barcode and metacell, then [label, value, digits, unit] rows
+    function cellHover(s, i, rows) {
+        const C = s.cells;
+        const m = s.metacells;
+        return `<b>${esc(C.barcodes[i])}</b> · ${esc(m.id[C.group[i]])}` +
+            rows.map(([l, v, d, u]) => `<br>${esc(l)}: ${v == null ? "–" : fmt(v, d) + (u || "")}`).join("");
+    }
+
+    // The cells, one trace per status (kept, or the first reason), named with their count
+    function statusTraces(s, cc, xs, ys, hover, marker = {}) {
+        const by = {};
+        for (let i = 0; i < cc.n; i++) {
+            if (xs[i] == null || ys[i] == null) continue;
+            const k = cc.mask[i] ? CELL_REASON_KEYS.find(x => cc.mask[i] & CELL_BIT[x]) : "kept";
+            (by[k] = by[k] || []).push(i);
+        }
+        return ["kept"].concat(CELL_REASON_KEYS).filter(k => by[k]).map(k => {
+            const idx = by[k];
+            const spec = k === "kept" ? KEPT : CELL_REASONS[k];
+            return {
+                type: "scattergl", mode: "markers", meta: k,
+                name: `${k === "kept" ? "Kept" : "Excluded: " + spec.label} (${fmt(idx.length, 0)})`,
+                x: idx.map(i => xs[i]), y: idx.map(i => ys[i]), text: idx.map(hover),
+                hovertemplate: `%{text}<extra>${esc(k === "kept" ? "kept" : spec.label)}</extra>`,
+                marker: Object.assign({ size: 4, color: spec.color, symbol: spec.symbol, opacity: k === "kept" ? 0.5 : 0.8 }, marker),
+            };
+        });
+    }
+
+    // The cells in one trace per category: cat(i) its key, cats [[key, label, colour]]
+    function categoryTraces(xs, ys, hover, cat, cats) {
+        const by = {};
+        for (let i = 0; i < xs.length; i++) {
+            if (xs[i] == null || ys[i] == null) continue;
+            const k = cat(i);
+            (by[k] = by[k] || []).push(i);
+        }
+        return cats.filter(([k]) => by[k]).map(([k, label, colour]) => ({
+            type: "scattergl", mode: "markers", meta: String(k), name: `${label} (${fmt(by[k].length, 0)})`,
+            x: by[k].map(i => xs[i]), y: by[k].map(i => ys[i]), text: by[k].map(hover),
+            hovertemplate: `%{text}<extra>${esc(label)}</extra>`,
+            marker: { size: 4, color: colour, opacity: 0.6 },
+        }));
+    }
+
+    /*
+     * One axis of a cell scatter: the values as plotted (log10 for a count, so the strip's bins
+     * are even), the range (a linear one clipped at the 99.5th percentile, so a few outliers do
+     * not flatten the cloud) and its ticks. beyond counts the cells past the range.
+     */
+    function scatterAxis(metric, raw) {
+        const log = metric.scale === "log";
+        const vals = raw.map(v => v == null || !Number.isFinite(v) ? null : log ? (v > 0 ? Math.log10(v) : null) : v);
+        const [lo, hi] = extent(vals);
+        let range, beyond = 0;
+        if (log) {
+            range = [lo - 0.05, hi + 0.05];
+        } else {
+            const top = quantile(vals, 0.995);
+            const end = top > 0 ? top * 1.05 : Math.max(hi, 1);
+            range = [Math.min(0, lo), end];
+            for (const v of vals) if (v != null && v > end) beyond++;
+        }
+        return { metric, log, vals, range, beyond, ticks: log ? logTicks(range[0], range[1]) : {} };
+    }
+
+    function renderCellScatters(s, cc, dv) {
+        const options = CELL_METRICS.filter(m => m.ok(s));
+        const colourings = CELL_COLOURINGS.filter(([, , ok]) => ok(s));
+        renderCellScatter(s, cc, dv, "a", options, colourings);
+
+        // The quick views the sample has, the one shown marked
+        const has = (k) => options.some(m => m.key === k);
+        const pick = _xy.a;
+        document.getElementById("cxy-views").innerHTML = CELL_VIEWS.filter(v => has(v.x) && has(v.y)).map(v =>
+            `<button type="button" data-view="${v.key}" class="${v.x === pick.x && v.y === pick.y ? "on" : ""}">${esc(v.label)}</button>`
+        ).join("");
+    }
+
+    function renderCellScatter(s, cc, dv, panel, options, colourings) {
         const C = s.cells;
         const r = cstate();
-        const options = CELL_METRICS.filter(m => m.ok(s));
-        const config = Object.assign({}, PLOT_CONFIG, { modeBarButtonsToRemove: ["lasso2d", "select2d"] });
-        const frame = {
-            showlegend: true, legend: { orientation: "h", y: -0.16, font: { size: 11 } },
-            margin: { l: 55, r: 15, t: 10, b: 80 },
+        const pick = _xy[panel];
+        // A metric the sample lacks gives way to the first other one it has; the two axes differ
+        const has = (k) => options.some(m => m.key === k);
+        if (!has(pick.x)) pick.x = options[0].key;
+        if (!has(pick.y) || pick.y === pick.x) pick.y = (options.find(m => m.key !== pick.x) || options[0]).key;
+        if (pick.c == null) pick.c = colourings.some(([k]) => k === "member") ? "member" : "status";
+        if (!colourings.some(([k]) => k === pick.c) && !has(pick.c)) pick.c = "status";
+        const hiddenId = `${s.id}:${pick.c}`;
+        if (_hidden.id !== hiddenId) { _hidden.id = hiddenId; _hidden.keys = new Set(); }
+
+        const fill = (id, items, value) => {
+            const sel = document.getElementById(id);
+            sel.innerHTML = items;
+            sel.value = value;
         };
-        const axis = (m) => Object.assign({ title: { text: m.label } }, m.log ? { type: "log" } : {});
-        // The thresholds set in the cards are drawn for reference: they are moved there
+        const metricOptions = options.map(m => `<option value="${m.key}">${esc(m.label(dv))}</option>`).join("");
+        fill(`cxy-${panel}-x`, metricOptions, pick.x);
+        fill(`cxy-${panel}-y`, metricOptions, pick.y);
+        fill(`cxy-${panel}-c`,
+             `<optgroup label="Groups">${colourings.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("")}</optgroup>` +
+             `<optgroup label="Metric">${metricOptions}</optgroup>`, pick.c);
 
-        // A metric against UMIs per cell; one the sample lacks gives way to its first
-        if (!options.some(m => m.key === _cellMetric)) _cellMetric = options[0].key;
-        const m = options.find(o => o.key === _cellMetric);
-        const selA = document.getElementById("cxy-a");
-        selA.innerHTML = options.map(o => `<option value="${o.key}">${esc(o.label)}</option>`).join("");
-        selA.value = m.key;
-        document.getElementById("cxy-a-title").textContent = `${m.title} against UMIs`;
-        const shapesA = [r.minUmis, r.maxUmis].filter(v => v != null).map(vline);
-        if (m.rule && r[m.rule] != null) shapesA.push(hline(r[m.rule]));
-        Plotly.react(document.getElementById("plot-cxy-a"),
-            cellTraces(s, cc, C.umis, m.values(C, dv), "UMIs", m.label, ",.0f", m.fmt), layout(Object.assign({}, frame, {
-                xaxis: { type: "log", dtick: 1, title: { text: "UMIs per cell" } },
-                yaxis: axis(m),
-                shapes: shapesA,
-                uirevision: `${s.id}:${m.key}`,
-            })), config);
+        const mx = CELL_METRIC[pick.x], my = CELL_METRIC[pick.y];
+        const ax = scatterAxis(mx, mx.values(C, dv)), ay = scatterAxis(my, my.values(C, dv));
+        document.getElementById(`cxy-${panel}-title`).textContent = `${my.label(dv)} against ${mx.label(dv)}`;
+        const rawX = mx.values(C, dv), rawY = my.values(C, dv);
+        const hover = (i) => cellHover(s, i, [[mx.label(dv), rawX[i], mx.digits], [my.label(dv), rawY[i], my.digits]]);
 
-        // Two metrics against each other: every pair the sample has, x the earlier in the list
-        const pairs = [];
-        options.forEach((x, i) => options.slice(i + 1).forEach(y => pairs.push({ key: `${x.key}|${y.key}`, x, y })));
-        const elB = document.getElementById("plot-cxy-b");
-        document.getElementById("cxy-b-label").classList.toggle("hidden", !pairs.length);
-        elB.classList.toggle("hidden", !pairs.length);
-        document.getElementById("cxy-b-note").textContent = pairs.length ? ""
-            : "Only one per-cell metric (mito %) is available for this sample, so there is no pair to plot.";
-        if (!pairs.length) {
-            document.getElementById("cxy-b-title").textContent = "Cells";
-            purgePlot(elB);
-            return;
+        // The cloud, coloured as chosen; groupOf(i) is a cell's trace (its legend entry)
+        let traces, colourbar = false, groupOf;
+        const doubletKey = C.doublet_callers ? (i) => String(C.doublet_callers[i] == null ? "none" : C.doublet_callers[i])
+                                             : (i) => String(C.doublet && C.doublet[i] === 1 ? 1 : 0);
+        if (pick.c === "status") {
+            traces = statusTraces(s, cc, ax.vals, ay.vals, hover);
+            groupOf = (i) => cc.mask[i] ? CELL_REASON_KEYS.find(x => cc.mask[i] & CELL_BIT[x]) : "kept";
+        } else if (pick.c === "member") {
+            groupOf = (i) => String(C.member[i]);
+            traces = categoryTraces(ax.vals, ay.vals, hover, (i) => C.member[i],
+                                    s.members.map((m, k) => [k, m.sample, CATEGORICAL[k % CATEGORICAL.length]]));
+        } else if (pick.c === "doublet") {
+            groupOf = doubletKey;
+            const cats = C.doublet_callers
+                ? [[0, "Called by neither", DOUBLET_COLOURS[0]]].concat(doubletGroupsOf(s).map(([b, l]) => [b, l, DOUBLET_COLOURS[b]]),
+                                                                       [["none", "Not evaluated", DOUBLET_COLOURS.none]])
+                : [[0, "Singlet", DOUBLET_COLOURS[0]], [1, "Doublet", DOUBLET_COLOURS[3]]];
+            traces = categoryTraces(ax.vals, ay.vals, hover,
+                                    C.doublet_callers ? (i) => C.doublet_callers[i] == null ? "none" : C.doublet_callers[i]
+                                                      : (i) => C.doublet[i] === 1 ? 1 : 0, cats);
+        } else {
+            // A third metric, continuously; cells without a value in grey beneath
+            const mc = CELL_METRIC[pick.c];
+            const cv = mc.values(C, dv);
+            const ac = scatterAxis(mc, cv);
+            groupOf = (i) => ac.vals[i] == null ? "none" : "value";
+            const withV = [], without = [];
+            for (let i = 0; i < cc.n; i++) {
+                if (ax.vals[i] == null || ay.vals[i] == null) continue;
+                (ac.vals[i] == null ? without : withV).push(i);
+            }
+            const hoverC = (i) => hover(i) + `<br>${esc(mc.label(dv))}: ${cv[i] == null ? "–" : fmt(cv[i], mc.digits)}`;
+            traces = [];
+            if (without.length) {
+                traces.push({ type: "scattergl", mode: "markers", meta: "none", name: `No value (${fmt(without.length, 0)})`,
+                              x: without.map(i => ax.vals[i]), y: without.map(i => ay.vals[i]), text: without.map(hoverC),
+                              hovertemplate: "%{text}<extra></extra>", marker: { size: 4, color: COLORS.grid } });
+            }
+            const cmax = ac.log ? ac.range[1] : ac.range[1];
+            traces.push({
+                type: "scattergl", mode: "markers", meta: "value", name: mc.label(dv), showlegend: false,
+                x: withV.map(i => ax.vals[i]), y: withV.map(i => ay.vals[i]), text: withV.map(hoverC),
+                hovertemplate: "%{text}<extra></extra>",
+                marker: { size: 4, opacity: 0.75, color: withV.map(i => ac.vals[i]), colorscale: SEQUENTIAL,
+                          cmin: ac.range[0], cmax,
+                          colorbar: Object.assign({ title: { text: mc.label(dv), side: "right", font: { size: 11 } },
+                                                    thickness: 10, len: 0.8, y: 0.42, x: 1.02 },
+                                                  ac.log ? { tickvals: ac.ticks.tickvals, ticktext: ac.ticks.ticktext } : {}) },
+            });
+            colourbar = true;
         }
-        if (!pairs.some(p => p.key === _cellPair)) _cellPair = pairs[0].key;
-        const p = pairs.find(o => o.key === _cellPair);
-        const selB = document.getElementById("cxy-b");
-        selB.innerHTML = pairs.map(o => `<option value="${o.key}">${esc(o.y.label)} vs ${esc(o.x.label)}</option>`).join("");
-        selB.value = p.key;
-        document.getElementById("cxy-b-title").textContent = `${p.y.title} against ${p.x.title}`;
-        const shapesB = [];
-        if (p.x.rule && r[p.x.rule] != null) shapesB.push(vline(r[p.x.rule]));
-        if (p.y.rule && r[p.y.rule] != null) shapesB.push(hline(r[p.y.rule]));
-        Plotly.react(elB,
-            cellTraces(s, cc, p.x.values(C, dv), p.y.values(C, dv), p.x.label, p.y.label, p.x.fmt, p.y.fmt),
-            layout(Object.assign({}, frame, {
-                xaxis: axis(p.x),
-                yaxis: axis(p.y),
-                shapes: shapesB,
-                uirevision: `${s.id}:${p.key}`,
-            })), config);
+
+        // A group hidden from the legend stays hidden on a redraw
+        for (const t of traces) if (_hidden.keys.has(t.meta)) t.visible = "legendonly";
+
+        // The strips: kept and excluded cells along each axis, over the axis's range, of the
+        // cells shown (a group hidden from the legend is left out of them too)
+        const kept = { x: [], y: [] }, excl = { x: [], y: [] };
+        let nShown = 0;
+        for (let i = 0; i < cc.n; i++) {
+            if (_hidden.keys.size && _hidden.keys.has(groupOf(i))) continue;
+            if (ax.vals[i] != null && ay.vals[i] != null) nShown++;
+            const dst = cc.mask[i] ? excl : kept;
+            if (ax.vals[i] != null) dst.x.push(ax.vals[i]);
+            if (ay.vals[i] != null) dst.y.push(ay.vals[i]);
+        }
+        const bins = (a) => ({ start: a.range[0], end: a.range[1], size: (a.range[1] - a.range[0]) / 40 || 1 });
+        const strip = (vals, along, name, color) => along === "x"
+            ? { type: "histogram", x: vals, xbins: bins(ax), autobinx: false, xaxis: "x", yaxis: "y2", name, showlegend: false,
+                marker: { color }, hovertemplate: `%{y:,} cells ${name}<extra></extra>` }
+            : { type: "histogram", y: vals, ybins: bins(ay), autobiny: false, xaxis: "x2", yaxis: "y", name, showlegend: false,
+                marker: { color }, hovertemplate: `%{x:,} cells ${name}<extra></extra>` };
+        const strips = [strip(kept.x, "x", "kept", COLORS.kept), strip(excl.x, "x", "excluded", COLORS.excluded),
+                        strip(kept.y, "y", "kept", COLORS.kept), strip(excl.y, "y", "excluded", COLORS.excluded)];
+
+        // The thresholds of the two metrics, as dashed lines across the cloud only
+        const at = (a, v) => a.log ? (v > 0 ? Math.log10(v) : null) : v;
+        const shapes = [];
+        for (const k of mx.rules) {
+            const v = r[k] != null ? at(ax, r[k]) : null;
+            if (v != null) shapes.push({ type: "line", xref: "x", yref: "y domain", x0: v, x1: v, y0: 0, y1: 1,
+                                         line: { color: COLORS.threshold, width: 1.5, dash: "dash" } });
+        }
+        for (const k of my.rules) {
+            const v = r[k] != null ? at(ay, r[k]) : null;
+            if (v != null) shapes.push({ type: "line", yref: "y", xref: "x domain", y0: v, y1: v, x0: 0, x1: 1,
+                                         line: { color: COLORS.threshold, width: 1.5, dash: "dash" } });
+        }
+        // The minimum saturation on reads against UMIs: the ray UMIs = (1 − s) × reads
+        if (r.minSaturation != null && pick.x === "reads" && pick.y === "umis" && ax.log && ay.log) {
+            const shift = Math.log10(Math.max(1e-6, 1 - r.minSaturation / 100));
+            shapes.push({ type: "line", xref: "x", yref: "y", x0: ax.range[0], y0: ax.range[0] + shift,
+                          x1: ax.range[1], y1: ax.range[1] + shift, line: { color: COLORS.threshold, width: 1.5, dash: "dash" } });
+        }
+
+        const MAIN = [0, 0.84], SIDE = [0.87, 1];
+        const axisLayout = (a, domain) => Object.assign(
+            { title: { text: a.metric.label(dv) + (a.log ? ", log scale" : "") }, range: a.range, domain, zeroline: false },
+            a.log ? { tickvals: a.ticks.tickvals, ticktext: a.ticks.ticktext } : {});
+        const el = document.getElementById(`plot-cxy-${panel}`);
+        Plotly.react(el, strips.concat(traces), layout({
+            showlegend: !colourbar || traces.length > 1,
+            legend: { orientation: "h", y: -0.17, x: 0, font: { size: 11 } },
+            margin: { l: 60, r: colourbar ? 70 : 10, t: 10, b: 90 },
+            barmode: "stack",
+            bargap: 0.05,
+            xaxis: axisLayout(ax, MAIN),
+            yaxis: axisLayout(ay, MAIN),
+            xaxis2: { domain: SIDE, anchor: "y", showticklabels: false, showgrid: false, zeroline: false, fixedrange: true },
+            yaxis2: { domain: SIDE, anchor: "x", showticklabels: false, showgrid: false, zeroline: false, fixedrange: true },
+            hovermode: "closest",
+            shapes,
+            uirevision: `${s.id}:${pick.x}:${pick.y}`,
+        }), Object.assign({}, PLOT_CONFIG, { modeBarButtonsToRemove: ["lasso2d", "select2d"] }));
+
+        // The legend hides and shows groups through _hidden, so the strips follow: a click
+        // toggles a group, a double click shows it alone (or everything again)
+        el._keys = strips.map(() => null).concat(traces.map(t => t.showlegend === false ? null : t.meta));
+        if (!el._bound && typeof el.on === "function") {
+            el.on("plotly_legendclick", ev => {
+                const k = el._keys[ev.curveNumber];
+                if (k == null) return false;
+                if (_hidden.keys.has(k)) _hidden.keys.delete(k); else _hidden.keys.add(k);
+                scheduleRender();
+                return false;
+            });
+            el.on("plotly_legenddoubleclick", ev => {
+                const k = el._keys[ev.curveNumber];
+                if (k == null) return false;
+                const others = el._keys.filter(x => x != null && x !== k);
+                const alone = !_hidden.keys.has(k) && others.every(x => _hidden.keys.has(x));
+                _hidden.keys = new Set(alone ? [] : others);
+                scheduleRender();
+                return false;
+            });
+            el._bound = true;
+        }
+
+        const beyond = [[ax, "X"], [ay, "Y"]].filter(([a]) => a.beyond > 0)
+            .map(([a, name]) => `${count(a.beyond, "cell")} beyond the ${name} axis (the top 0.5 %)`);
+        const shown = _hidden.keys.size ? [`${count(nShown, "cell")} shown; the histograms count only these`] : [];
+        const notes = shown.concat(beyond.length ? [beyond.join(" · ") + " not shown"] : []);
+        document.getElementById(`cxy-${panel}-note`).textContent = notes.join(" · ");
     }
 
     function bindCellLevelTab() {
         const change = (fn) => { if (sstate()) { fn(sstate()); edited("cells"); } };
-        document.getElementById("cdoublet").onchange = (e) => change(st => { st.cells.excludeDoublets = e.target.checked; });
+        document.getElementById("cdoublet").onchange = (e) => change(st => {
+            st.cells.excludeDoublets = e.target.checked;
+            st.cells.doubletGroups = null;
+        });
         document.getElementById("csat-log").onchange = (e) => { _satLog = e.target.checked; scheduleRender(); };
-        document.getElementById("cxy-a").onchange = (e) => { _cellMetric = e.target.value; scheduleRender(); };
-        document.getElementById("cxy-b").onchange = (e) => { _cellPair = e.target.value; scheduleRender(); };
+        document.getElementById("cxy-views").onclick = (e) => {
+            const btn = e.target.closest ? e.target.closest("button[data-view]") : null;
+            const view = btn && CELL_VIEWS.find(v => v.key === btn.dataset.view);
+            if (!view) return;
+            Object.assign(_xy.a, { x: view.x, y: view.y }, view.c ? { c: view.c } : {});
+            scheduleRender();
+        };
+        for (const panel of ["a"]) {
+            for (const axis of ["x", "y", "c"]) {
+                document.getElementById(`cxy-${panel}-${axis}`).onchange = (e) => {
+                    const pick = _xy[panel];
+                    // Picking the other axis's metric swaps the two
+                    if (axis !== "c") {
+                        const other = axis === "x" ? "y" : "x";
+                        if (e.target.value === pick[other]) pick[other] = pick[axis];
+                    }
+                    pick[axis] = e.target.value;
+                    scheduleRender();
+                };
+            }
+        }
     }
 
     /**********************************************************************
@@ -3368,26 +3919,25 @@
      * into the shown one (α is stored as a fraction, shown in %); max and digits are the box's.
      */
     const MC_METRICS = [
-        { key: "median_umis", prefix: "umis", name: "Median UMIs per cell", label: "median UMIs per cell", unit: "UMIs",
+        { key: "median_umis", prefix: "umis", name: "Median UMIs per cell", label: "Median UMIs per cell", unit: "UMIs",
           rule: "minMedianUmis", below: true, reason: "low_umis", digits: 0, log: true, ok: () => true },
-        { key: "rrna_pct", prefix: "rrna", name: "rRNA UMIs", label: "rRNA UMIs (%)", unit: "%",
-          rule: "maxRrna", reason: "rrna", digits: 1, max: 100,
-          ok: (s) => D.universes[s.universe].rrna.some(Boolean) },
-        { key: "doublet_pct", prefix: "doublet", name: "Doublets", label: "doublets (%)", unit: "%",
+        { key: "rrna_pct", prefix: "rrna", name: "rRNA share", label: "rRNA share (%)", unit: "%",
+          rule: "maxRrna", reason: "rrna", digits: 1, max: 100, ok: (s) => hasRrna(s) },
+        { key: "doublet_pct", prefix: "doublet", name: "Doublets", label: "Doublets (%)", unit: "%",
           rule: "maxDoublet", reason: "doublet", digits: 1, max: 100,
           ok: (s) => capabilities(s).doublets },
-        { key: "max_lfc", prefix: "lfc", name: "Max log2 FC", label: "max log2 FC", unit: "",
+        { key: "max_lfc", prefix: "lfc", name: "Maximum log2 fold change", label: "Maximum log2 fold change", unit: "",
           rule: "minMaxLfc", below: true, reason: "low_fc", digits: 2,
           ok: (s) => capabilities(s).fc },
-        { key: "n_genes_lfc1", prefix: "fcgenes", name: "Genes with log2 FC > 1", label: "genes log2 FC > 1", unit: "genes",
+        { key: "n_genes_lfc1", prefix: "fcgenes", name: "Genes with log2 fold change > 1", label: "Genes with log2 fold change > 1", unit: "genes",
           rule: "minFcGenes", below: true, reason: "few_fc_genes", digits: 0,
           ok: (s) => capabilities(s).fcGenes },
-        { key: "alpha_hat_mean", prefix: "alpha", name: "Ambient RNA", label: "ambient RNA (%)", unit: "%",
+        { key: "alpha_hat_mean", prefix: "alpha", name: "Ambient RNA", label: "Ambient RNA (%)", unit: "%",
           rule: "maxAlpha", reason: "ambient", digits: 1, max: 100, scale: 100,
           ok: (s) => capabilities(s).alpha },
-        { key: "mito_pct", prefix: "mito", name: "Mitochondrial UMIs", label: "mito UMIs (%)", unit: "%",
+        { key: "mito_pct", prefix: "mito", name: "Mitochondrial share", label: "Mitochondrial share (%)", unit: "%",
           rule: "maxMito", reason: "mito", digits: 1, max: 100, ok: () => true },
-        { key: "n_cells", prefix: "size", name: "Cells per metacell", label: "cells", unit: "cells",
+        { key: "n_cells", prefix: "size", name: "Cells per metacell", label: "Cells per metacell", unit: "cells",
           rule: "minCells", below: true, reason: "small", digits: 0, log: true, ok: () => true },
     ];
 
@@ -3621,7 +4171,8 @@
             (ms.rrna_pct[i] ? ` · rRNA ${fmt(ms.rrna_pct[i], 2)} %` : "") +
             (ms.doublet_pct[i] != null ? ` · doublets ${fmt(ms.doublet_pct[i], 1)} %` : "") +
             (ms.alpha_hat_mean[i] != null ? ` · ambient ${fmt(100 * ms.alpha_hat_mean[i], 1)} %` : "") +
-            (calls.reasons[i].length ? `<br>excluded: ${esc(calls.reasons[i].map(r => REASONS[r].label).join(", "))}` : "") +
+            (calls.reasons[i].length ? `<br>${calls.overridden[i] ? "kept anyway, despite" : "excluded"}: ` +
+                                       `${esc(calls.reasons[i].map(r => REASONS[r].label).join(", "))}` : "") +
             (m.markers[i] && m.markers[i].length ? `<br>${esc(m.markers[i].join(", "))}` : "") +
             (ms.max_lfc[i] != null ? `<br>max log2 FC ${fmt(ms.max_lfc[i], 2)}` : "") +
             (ms.n_genes_lfc1[i] != null ? ` · ${count(ms.n_genes_lfc1[i], "gene")} log2 FC > 1` : "");
@@ -3875,7 +4426,9 @@
         // threshold excludes says so, and nothing more
         const statusText = H.cols.map(i => {
             const k = statusOf(calls, i);
-            return `<b>${esc(m.id[i])}</b>: ` + (k === "kept" ? "kept<br>click to add to the blacklist"
+            return `<b>${esc(m.id[i])}</b>: ` + (k === "kept" ? (calls.overridden[i]
+                    ? "kept anyway, despite: " + calls.reasons[i].map(r => REASONS[r].label).join(", ") : "kept") +
+                    "<br>click to add to the blacklist"
                  : k === "blacklist" ? "blacklisted<br>click to remove from the blacklist"
                  : "excluded: " + calls.reasons[i].map(r => REASONS[r].label).join(", "));
         });
@@ -3910,8 +4463,15 @@
     }
 
     // The settings that exclude metacell i, the blacklist aside: such a metacell is not offered
-    // for blacklisting, as it is gone already
-    const filteredBy = (calls, i) => calls.reasons[i].filter(r => r !== "blacklist");
+    // for blacklisting, as it is gone already. One kept anyway is excluded by none.
+    const filteredBy = (calls, i) => calls.overridden[i] ? [] : calls.reasons[i].filter(r => r !== "blacklist");
+
+    function setKeepAnyway(id, on) {
+        const st = sstate();
+        if (on === st.keepAnyway.has(id)) return;
+        if (on) st.keepAnyway.add(id); else st.keepAnyway.delete(id);
+        edited("metacells");
+    }
 
     // Every way to blacklist (table, map, lasso, heatmap strip) comes through here: a metacell a
     // setting excludes is never added, one on the blacklist can always be taken off
@@ -3950,10 +4510,10 @@
         const ms = calls.stats;
         const filter = (document.getElementById("mc-filter").value || "").toLowerCase();
         let rows = m.id.map((id, i) => ({
-            i, id, status: statusOf(calls, i), reasons: calls.reasons[i],
+            i, id, status: calls.overridden[i] ? "kept anyway" : statusOf(calls, i), reasons: calls.reasons[i],
             n_cells_all: m.n_cells[i], n_cells: ms.n_cells[i], umis: ms.umis[i], median_umis: ms.median_umis[i],
             mito_pct: ms.mito_pct[i],
-            median_cell_mito_pct: ms.median_cell_mito_pct[i], rrna_pct: ms.rrna_pct[i],
+            rrna_pct: ms.rrna_pct[i],
             doublet_pct: ms.doublet_pct[i], ambient_pct: ms.alpha_hat_mean[i] == null ? null : 100 * ms.alpha_hat_mean[i],
             marker_lfc: ms.max_lfc[i], n_genes_lfc1: ms.n_genes_lfc1[i],
             markers: (m.markers[i] || []).join(", "),
@@ -3963,6 +4523,7 @@
             r.id.toLowerCase().includes(filter) || r.markers.toLowerCase().includes(filter) ||
             r.status.toLowerCase().includes(filter) ||
             r.reasons.map(x => REASONS[x].label).join(" ").toLowerCase().includes(filter));
+        // Those kept anyway stay in the excluded view, to be excluded again there
         if (_mcExclOnly) rows = rows.filter(r => r.status !== "kept");
         document.getElementById("mc-table-title").textContent = _mcExclOnly ? "Excluded metacells" : "All metacells";
         document.getElementById("mc-shown").textContent = filter || _mcExclOnly
@@ -3983,7 +4544,7 @@
         const cols = [
             ["id", "Metacell"], ["status", "Status"], ["n_cells_all", "Cells", true], ["n_cells", "Cells kept", true],
             ["umis", "UMIs", true], ["median_umis", "Median UMIs per cell", true],
-            ["mito_pct", "Mito %", true], ["median_cell_mito_pct", "Median cell mito %", true],
+            ["mito_pct", "Mito %", true],
             ["rrna_pct", "rRNA %", true], ["doublet_pct", "Doublet %", true], ["ambient_pct", "Ambient %", true],
             ["marker_lfc", "Max log2 FC", true, "the highest log2 fold change of any gene in the metacell over the " +
                                             "median metacell, on all cells: low means no distinct expression programme"],
@@ -4000,19 +4561,30 @@
         const head = `<thead><tr><th class="check">Blacklist</th>` +
             cols.map(([key, label, isNum, title]) => sortHeader(key, label, isNum, _mcSort, title)).join("") + `</tr></thead>`;
         const body = rows.slice(0, 5000).map(r => {
-            const statusCell = r.status === "kept" ? keptTag() : r.reasons.map(reasonTag).join("");
-            // A metacell a setting excludes cannot be blacklisted too; one on the blacklist can be taken off
+            // One kept anyway shows the reasons it overrides, struck through
+            const statusCell = calls.overridden[r.i]
+                ? tag(KEPT, "kept anyway") + `<span class="overridden">${r.reasons.map(reasonTag).join("")}</span>`
+                : r.status === "kept" ? keptTag() : r.reasons.map(reasonTag).join("");
+            // The box is ticked for every metacell left out, as in the gene table: one on the blacklist
+            // unticks off it; one a threshold excludes unticks to keep it anyway (data-rule), and
+            // ticks again to let the threshold exclude it. One without cells left cannot be kept.
             const listed = st.blacklist.has(r.id);
             const by = filteredBy(calls, r.i);
-            const box = by.length && !listed
-                ? `<input type="checkbox" disabled aria-label="${esc(r.id)} is excluded already" ` +
-                  `title="Excluded already: ${esc(by.map(x => REASONS[x].label).join(", "))}">`
+            const reasonText = esc(r.reasons.filter(x => x !== "blacklist").map(x => REASONS[x].label).join(", "));
+            const box = !listed && by.includes("no_cells")
+                ? `<input type="checkbox" checked disabled aria-label="${esc(r.id)} has no cells left" ` +
+                  `title="No cells left after the cell level: nothing to keep">`
+                : !listed && (by.length || calls.overridden[r.i])
+                ? `<input type="checkbox" data-id="${esc(r.id)}" data-rule="1" ${by.length ? "checked" : ""} ` +
+                  `aria-label="exclude ${esc(r.id)}" title="${calls.overridden[r.i]
+                      ? `Kept anyway, despite: ${reasonText}; tick to exclude it again`
+                      : `Excluded: ${reasonText}; untick to keep it anyway`}">`
                 : `<input type="checkbox" data-id="${esc(r.id)}" aria-label="blacklist ${esc(r.id)}" ${listed ? "checked" : ""}>`;
             return `<tr><td class="check">${box}</td>` +
                 `<td>${esc(r.id)}</td><td>${statusCell}</td>` +
                 `<td class="num">${fmt(r.n_cells_all, 0)}</td><td class="num">${fmt(r.n_cells, 0)}</td>` +
                 `<td class="num">${fmt(r.umis, 0)}</td><td class="num">${fmt(r.median_umis, 0)}</td>` +
-                `<td class="num">${fmt(r.mito_pct, 2)}</td><td class="num">${fmt(r.median_cell_mito_pct, 2)}</td>` +
+                `<td class="num">${fmt(r.mito_pct, 2)}</td>` +
                 `<td class="num">${fmt(r.rrna_pct, 2)}</td><td class="num">${fmt(r.doublet_pct, 1)}</td>` +
                 `<td class="num">${fmt(r.ambient_pct, 1)}</td><td class="num">${fmt(r.marker_lfc, 2)}</td>` +
                 `<td class="num">${fmt(r.n_genes_lfc1, 0)}</td>` +
@@ -4058,7 +4630,8 @@
         table.addEventListener("change", (e) => {
             const t = e.target;
             if (!t.dataset || !t.dataset.id) return;
-            markMetacells([t.dataset.id], t.checked ? "add" : "remove");
+            if (t.dataset.rule) setKeepAnyway(t.dataset.id, !t.checked);
+            else markMetacells([t.dataset.id], t.checked ? "add" : "remove");
         });
         table.addEventListener("click", (e) => {
             const marker = e.target.closest("button[data-marker]");
@@ -4170,8 +4743,8 @@
         Plotly.react(rankEl,
             [rankTrace(kept, "kept genes", COLORS.kept), rankTrace(excl, "excluded genes", COLORS.excluded)],
             layout({
-                xaxis: { type: "log", dtick: 1, title: { text: "gene rank" } },
-                yaxis: { type: "log", dtick: 1, title: { text: "total UMIs" } },
+                xaxis: { type: "log", dtick: 1, title: { text: "Gene rank" } },
+                yaxis: { type: "log", dtick: 1, title: { text: "Total UMIs" } },
                 shapes: rankLines.map(l => hline(l.y)),
                 // Zoom persists across redraws; a dragged line must not, so edits get a fresh revision
                 uirevision: s.id,
@@ -4192,7 +4765,7 @@
         if (gs.minUmis > 0) histLines.push({ x: lg1(gs.minUmis), onMove: (x) => setMin(10 ** x - 1) });
         if (gs.maxUmis != null) histLines.push({ x: lg1(gs.maxUmis), onMove: (x) => setMax(10 ** x - 1) });
         histogram("plot-genehist", G.total_umi.map(lg1), {
-            xtitle: "total UMIs + 1 (log scale)", unit: "genes", nbins: 60, logTicks: true,
+            xtitle: "Total UMIs + 1, log scale", unit: "genes", nbins: 60, logTicks: true,
             range: [0, lg1(maxTotal) * 1.02], lines: histLines,
             onClick: histLines.length ? null : (x) => setMin(10 ** x - 1),
             excluded: (v) => (gs.minUmis > 0 && v < lg1(gs.minUmis)) || (gs.maxUmis != null && v > lg1(gs.maxUmis)),
@@ -4205,7 +4778,7 @@
             const lg = (v) => Math.log10(Math.max(v, AMBIENT_FLOOR));
             const ambLines = gs.maxAmbient != null ? [{ x: lg(gs.maxAmbient), onMove: (x) => setAmbient(10 ** x) }] : [];
             histogram("plot-geneambient", ambient.map(v => v == null ? null : lg(v)), {
-                xtitle: "ambient share (log scale)", unit: "genes", nbins: 50, logTicks: true,
+                xtitle: "Ambient share, log scale", unit: "genes", nbins: 50, logTicks: true,
                 range: [lg(AMBIENT_FLOOR), lg(Math.max(maxOf(ambient, AMBIENT_FLOOR), AMBIENT_FLOOR * 10)) + 0.05],
                 lines: ambLines,
                 onClick: ambLines.length ? null : (x) => setAmbient(10 ** x),
@@ -4276,13 +4849,64 @@
             editrevision: ++_editRevision,
         }), Object.assign({}, PLOT_CONFIG, { displayModeBar: false, edits: { shapePosition: true } }));
 
+        // A name beside a bar opens what the bar does: Plotly sends no click for an axis label, so a
+        // click in the labels' margin is sent on as a click on that row's bar
+        if (!el._labelClicks && typeof el.emit === "function") {
+            const rowAt = (e) => {
+                const fl = el._fullLayout;
+                if (!fl || !fl.yaxis || !el._nBars) return null;
+                const box = el.getBoundingClientRect();
+                const x = e.clientX - box.left, y = e.clientY - box.top - fl._size.t;
+                if (x >= fl._size.l || y < 0 || y > fl._size.h) return null;
+                const k = Math.round(fl.yaxis.p2c(y));
+                return k >= 0 && k < el._nBars ? k : null;
+            };
+            el.addEventListener("click", (e) => {
+                const k = rowAt(e);
+                // Purged in between, the plot has no emit until it is drawn again
+                if (k != null && typeof el.emit === "function") el.emit("plotly_click", { points: [{ y: k, pointIndex: k, curveNumber: 0 }] });
+            });
+            el.addEventListener("mousemove", (e) => { el.style.cursor = rowAt(e) != null ? "pointer" : ""; });
+            el._labelClicks = true;
+        }
+        el._nBars = bars.length;
+
+        // The axis title as a note under the ticks: Plotly centres a title over the bars only, and
+        // with long labels a long title then runs past the panel's right edge. Centred over the
+        // bars where it fits there, moved left just enough where it does not, and on two lines
+        // where it is wider than the whole panel.
+        const width = axisEl.clientWidth || el.clientWidth || 0;
+        const plotW = Math.max(1, width - left - 15);
+        const titleFont = Math.round(PLOT_LAYOUT.font.size * 1.2);
+        const textWidth = (t) => t.length * titleFont * 0.5;
+        let lines = [xtitle];
+        if (width && textWidth(xtitle) > width - 8) {
+            const words = xtitle.split(" ");
+            let best = null;
+            for (let k = 1; k < words.length; k++) {
+                const a = words.slice(0, k).join(" "), b = words.slice(k).join(" ");
+                if (!best || Math.max(a.length, b.length) < Math.max(best[0].length, best[1].length)) best = [a, b];
+            }
+            if (best) lines = best;
+        }
+        const titleW = Math.max(...lines.map(textWidth));
+        const centre = !width ? null
+            : Math.max(4 + titleW / 2, Math.min(left + plotW / 2, width - 4 - titleW / 2));
+        const extra = (lines.length - 1) * Math.ceil(titleFont * 1.4);
+        axisEl.style.height = `${46 + extra}px`;
+
         // The axis alone: an invisible point keeps Plotly drawing it
         Plotly.react(axisEl, [{ type: "scatter", mode: "markers", x: [0], y: [0], hoverinfo: "skip",
                                 marker: { opacity: 0 } }], layout({
-            height: 46,
-            margin: { l: left, r: 15, t: 0, b: 40 },
-            xaxis: { range: [xmin, xmax], title: { text: xtitle }, fixedrange: true, showgrid: false },
+            height: 46 + extra,
+            margin: { l: left, r: 15, t: 0, b: 40 + extra },
+            xaxis: { range: [xmin, xmax], fixedrange: true, showgrid: false },
             yaxis: { visible: false, fixedrange: true },
+            annotations: [{
+                text: lines.map(esc).join("<br>"), showarrow: false, font: { size: titleFont },
+                xref: "paper", yref: "paper", x: centre == null ? 0.5 : (centre - left) / plotW, y: 0,
+                xanchor: "center", yanchor: "top", yshift: -21,
+            }],
         }), Object.assign({}, PLOT_CONFIG, { displayModeBar: false, staticPlot: true }));
     }
 
@@ -4340,7 +4964,8 @@
         }
 
         const { stats, total } = cachedDomainStats(s);
-        const matcher = domainMatcher(document.getElementById("pfam-search").value);
+        // The strip's finder filters the domains as it is typed in
+        const matcher = domainMatcher(document.getElementById("gene-pick").value);
         const entries = [...stats.entries()]
             .filter(([d, e]) => e.umis > 0 && (!matcher || matcher.test(D.domains[d])))
             .sort((a, b) => b[1].umis - a[1].umis);
@@ -4360,7 +4985,7 @@
                        `${fmt(e.umis, 0)} UMIs (${share})` + (nBack ? `<br>${count(nBack, "gene")} kept all the same` : "") +
                        `<br>click to ${d === sel ? "deselect" : "list its genes beside it"}`,
             };
-        }), "% of the sample's UMIs on genes with the domain", {
+        }), "Percentage of the sample's UMIs on genes with the domain", {
             selected: shown.findIndex(([d]) => d === sel),
             // Room for the longest note in a column a third of the page wide
             xmax: Math.max(1e-9, ...shown.map(([, e]) => pct(e.umis, total))) * 1.6,
@@ -4378,7 +5003,7 @@
         }
 
         // The selected domain on top of the genes it lists, as the selected gene is on top of its
-        // curve: its genes, whether it is blacklisted, and the button to change that
+        // curve: its genes, and the button to blacklist it or take it off, which says which it is
         const name = sel == null ? null : D.domains[sel];
         document.getElementById("dom-head").classList.toggle("hidden", !name);
         if (name) {
@@ -4386,31 +5011,28 @@
             const listed = gs.pfam.has(name);
             const back = keptBack(name, e);
             document.getElementById("dom-name").textContent = name;
-            document.getElementById("dom-genes").textContent = count(e.genes, "gene");
-            if (listed) setBadge("dom-status", [GENE_REASONS.pfam], "blacklisted" + (back ? `, ${fmt(back, 0)} kept back` : ""));
-            else setBadge("dom-status", [KEPT], "kept");
-            // Kept on light blue, the kept colour, as the selected gene's badge
-            document.getElementById("dom-status").classList.toggle("kept", !listed);
+            document.getElementById("dom-genes").textContent = count(e.genes, "gene") +
+                (listed && back ? `, ${fmt(back, 0)} kept back` : "");
             document.getElementById("dom-toggle").textContent = listed ? "Remove from blacklist" : "Blacklist domain";
         }
 
-        // Excluding by name or expression covers every domain of the run, so the setting carries to
-        // samples whose domains differ
-        const nRun = matcher ? D.domains.filter(matcher.test).length : 0;
+        // Blacklisting by name or expression covers every domain of the run, so the setting carries
+        // to samples whose domains differ. As for one domain, the button says which they are: all
+        // on the blacklist already, it takes them off; otherwise it puts the rest on
+        const runMatches = matcher ? D.domains.filter(matcher.test) : [];
+        const nRun = runMatches.length;
+        const allListed = nRun > 0 && runMatches.every(name => gs.pfam.has(name));
         const add = document.getElementById("pfam-add");
         add.classList.toggle("hidden", nRun === 0);
-        add.textContent = matcher ? `Exclude ${fmt(nRun, 0)} matching` : "Exclude matching";
-        document.getElementById("pfam-search-msg").textContent =
-            (matcher ? (matcher.note ? matcher.note + "; " : "") +
-                       `${count(entries.length, "domain")} of this sample match${nRun > entries.length ? `, ${fmt(nRun, 0)} across the run` : ""}`
-                     : "") +
-            (entries.length > shown.length ? `${matcher ? "; " : ""}the first ${fmt(shown.length, 0)} of ${fmt(entries.length, 0)} shown` : "");
-        const nBack = [...gs.pfamKeep].filter(id => {
-            const j = universeLookup(s.universe).get(id);
-            return j != null && U.pfam[j].some(dd => gs.pfam.has(D.domains[dd]));
-        }).length;
-        setBadge("pfam-count", [GENE_REASONS.pfam], !gs.pfam.size ? "" :
-                 `${count(gs.pfam.size, "domain")} excluded` + (nBack ? `, ${count(nBack, "gene")} kept back` : ""));
+        add.textContent = allListed ? `Remove ${fmt(nRun, 0)} matching domains from blacklist` : `Blacklist ${fmt(nRun, 0)} matching domains`;
+        // The head on top only while the finder filters; how many bars of how many, beside the title
+        document.getElementById("pfam-search-row").classList.toggle("hidden", !matcher);
+        // The search in bold, as a selected domain's name; the button counts its matches. Beside
+        // it only a search that is no valid expression says it was matched as text.
+        document.getElementById("pfam-search-name").textContent = matcher ? document.getElementById("gene-pick").value.trim() : "";
+        document.getElementById("pfam-search-msg").textContent = matcher && matcher.note ? matcher.note : "";
+        document.getElementById("pfam-shown").textContent =
+            entries.length > shown.length ? `the first ${fmt(shown.length, 0)} of ${fmt(entries.length, 0)} shown` : "";
     }
 
     // The genes the most expressed genes list: the selected domain's, or all, most UMIs first
@@ -4436,24 +5058,29 @@
         const d = selectedDomain(s);
         const dom = document.getElementById("nav-domain");
         dom.classList.toggle("none", d == null);
-        dom.innerHTML = d == null ? "all genes"
-            : `${esc(D.domains[d])}<button data-clear-domain title="Show all genes again" aria-label="clear the domain">&times;</button>`;
+        dom.innerHTML = d == null ? "all domains"
+            : `${esc(D.domains[d])}<button data-clear-domain title="Show all domains again" aria-label="clear the domain">&times;</button>`;
 
         const j = selectedGene(s);
         const chip = document.getElementById("nav-gene");
         chip.classList.toggle("none", j == null);
-        chip.innerHTML = j == null ? "none"
+        chip.innerHTML = j == null ? "top genes"
             : `${esc(geneLabel(U, j))}` + (U.names[j] ? ` <span class="muted">${esc(U.ids[j])}</span>` : "") +
-              ` <span class="muted">${calls.reasons[j].length ? "excluded" : "kept"}</span>` +
               `<button data-clear-gene title="Deselect the gene" aria-label="deselect the gene">&times;</button>`;
 
-        // Every gene with UMIs, by its name (or its id when it has none), once per sample
+        // Every gene with UMIs, by its name (or its id when it has none), then every domain of the
+        // sample's genes with UMIs, once per sample
         const list = document.getElementById("gene-pick-list");
         if (list._sample !== s.id) {
+            const domains = hasDomains
+                ? [...cachedDomainStats(s).stats.entries()].filter(([, e]) => e.umis > 0).map(([d]) => D.domains[d]).sort() : [];
             list.innerHTML = U.ids.map((id, g) => (s.genes.total_umi[g] || 0) > 0
-                ? `<option value="${esc(U.names[g] || id)}">${U.names[g] ? esc(id) : ""}</option>` : "").join("");
+                ? `<option value="${esc(U.names[g] || id)}">${U.names[g] ? esc(id) : ""}</option>` : "").join("") +
+                domains.map(name => `<option value="${esc(name)}">PFAM domain</option>`).join("");
             list._sample = s.id;
         }
+        document.getElementById("gene-pick").placeholder = hasDomains
+            ? "Gene or domain by name or ID, domains by regular expression (e.g. ^Ribosomal)" : "Show a gene by name or ID";
     }
 
     /*
@@ -4467,6 +5094,7 @@
     let _corrMin = 0.8;
     let _corrMax = 1;
     let _corrModule = [];    // the kept genes in the band, for "Blacklist N genes"
+    let _corrListed = [];    // with none kept, those on the blacklist, for "Remove N genes from blacklist"
     const inBand = (r) => r >= _corrMin && r <= _corrMax;
     const bandText = () => `${fmt(_corrMax, 2)} ≥ r ≥ ${fmt(_corrMin, 2)}`;
 
@@ -4524,15 +5152,23 @@
             const r = calls.reasons[j];
             document.getElementById("curve-title").textContent = geneLabel(U, j);
             document.getElementById("gene-id").textContent = U.names[j] ? U.ids[j] : "";
-            if (r.length) setBadge("corr-status", r.map(x => geneReason(x).spec), "excluded: " + r.map(x => geneReason(x).label).join(", "));
-            else setBadge("corr-status", [KEPT], calls.waived[j] ? `kept despite domain ${calls.waived[j]}` : "kept");
-            // Kept on light blue, the kept colour; excluded on the badge's own orange tint
-            status.classList.toggle("kept", !r.length);
             // As in the gene table: blacklisting is offered for a kept gene, and a gene on the
             // blacklist can be taken off it. A gene only a setting excludes has no button.
             const listed = r.includes("manual");
-            btn.classList.toggle("hidden", r.length > 0 && !listed);
+            const noButton = r.length > 0 && !listed;
+            btn.classList.toggle("hidden", noButton);
             btn.textContent = listed ? "Remove from blacklist" : "Blacklist gene";
+            // The button says kept or blacklisted; the badge only what it cannot: a domain that
+            // excludes the gene or that it is kept despite, why a gene without a button is
+            // excluded, and a gene kept despite the thresholds
+            const viaDomain = r.some(x => x.startsWith("pfam:")) || calls.waived[j] != null;
+            const showBadge = viaDomain || noButton || calls.overridden[j] != null;
+            status.classList.toggle("hidden", !showBadge);
+            if (r.length) setBadge("corr-status", r.map(x => geneReason(x).spec), "excluded: " + r.map(x => geneReason(x).label).join(", "));
+            else setBadge("corr-status", [KEPT], calls.waived[j] ? `kept despite domain ${calls.waived[j]}`
+                : calls.overridden[j] ? "kept anyway, despite: " + calls.overridden[j].map(x => geneReason(x).label).join(", ") : "kept");
+            // Kept on light blue, the kept colour; excluded on the badge's own orange tint
+            status.classList.toggle("kept", !r.length);
         }
 
         const el = document.getElementById("plot-corr");
@@ -4548,6 +5184,7 @@
         if (!show) {
             purgePlot(el); purgePlot(axisEl);
             _corrModule = [];
+            _corrListed = [];
             document.getElementById("corr-note").textContent = "";
             return corr;
         }
@@ -4563,13 +5200,17 @@
         else drawCorrBars(s, calls, U, el, axisEl, shown);
 
         // The module: the genes in the band, and the gene itself when the band reaches r = 1; the
-        // kept ones, as a setting may exclude the others already
-        _corrModule = (_corrMax >= 1 ? [j] : []).concat(band.map(c => c.j)).filter(g => !calls.reasons[g].length);
+        // kept ones, as a setting may exclude the others already. As for one gene, the button says
+        // which they are: once none is kept, it takes those on the blacklist off it again.
+        const module = (_corrMax >= 1 ? [j] : []).concat(band.map(c => c.j));
+        _corrModule = module.filter(g => !calls.reasons[g].length);
+        _corrListed = _corrModule.length ? [] : module.filter(g => calls.reasons[g].includes("manual"));
         const blackModule = document.getElementById("corr-black-module");
-        blackModule.classList.toggle("hidden", !band.length || !_corrModule.length);
-        blackModule.textContent = `Blacklist ${count(_corrModule.length, "gene")}`;
-        blackModule.title = `${_corrMax >= 1 ? `${geneLabel(U, j)} and the genes` : "The genes"} with ${bandText()} ` +
-                            `that no setting excludes yet`;
+        const who = `${_corrMax >= 1 ? `${geneLabel(U, j)} and the genes` : "The genes"} with ${bandText()}`;
+        blackModule.classList.toggle("hidden", !band.length || (!_corrModule.length && !_corrListed.length));
+        blackModule.textContent = _corrModule.length ? `Blacklist ${count(_corrModule.length, "gene")}`
+            : `Remove ${count(_corrListed.length, "gene")} from blacklist`;
+        blackModule.title = _corrModule.length ? `${who} that no setting excludes yet` : `${who} on the blacklist`;
         document.getElementById("corr-note").textContent =
             `${count(band.length, "gene")} with ${bandText()}, over ${count(cm.idx.length, "metacell")}` +
             (cm.fallback ? ` (all: fewer than ${MIN_CORR_METACELLS} are kept)` : "") +
@@ -4617,11 +5258,14 @@
         const j = selectedGene(s);
         const show = !!(corr && corr.length);
         el.classList.toggle("hidden", !show);
-        document.getElementById("corr-empty").textContent =
+        // Why there is no curve; the co-expressed genes below it say the same
+        const why =
             !cm ? "This sample's summary holds no metacell profiles." :
             j == null ? "Click a gene in the top genes or the table, or find one by name above, to see what it is co-expressed with." :
             !corr ? noProfileNote(U, j) :
             !corr.length ? `${geneLabel(U, j)} is the same in every metacell correlated over.` : "";
+        document.getElementById("corr-empty").textContent = why;
+        document.getElementById("corr-list-empty").textContent = why;
         if (!show) { purgePlot(el); return; }
 
         const inside = corr.map(c => inBand(c.r));
@@ -4638,7 +5282,7 @@
             showlegend: false,
             margin: { l: 50, r: 10, t: 10, b: 45 },
             // Ranks on a log axis: the genes at the top, where a module is, spread out
-            xaxis: { type: "log", title: { text: "genes ranked by r (log scale)" }, automargin: true },
+            xaxis: { type: "log", title: { text: "Genes ranked by Pearson r, log scale" }, automargin: true },
             yaxis: { title: { text: "Pearson r" }, range: [-1.05, 1.05], zeroline: true },
             // The band's ends: the lower first (index 0), then the upper
             shapes: [hline(_corrMin), hline(_corrMax)],
@@ -4706,7 +5350,7 @@
         const excludedBy = (j) => calls.reasons[j].length ? `<br>excluded: ${esc(calls.reasons[j].map(x => geneReason(x).label).join(", "))}` : "";
         // The selected gene's label bold in the selection colour; an excluded gene's in its colour
         const label = (j) => {
-            const text = esc(geneLabel(U, j) + geneFlag(U, j));
+            const text = esc(shortGeneLabel(U, j) + geneFlag(U, j));
             if (j === jSel) return `<span style="color:${COLORS.selected}"><b>${text}</b></span>`;
             return calls.reasons[j].length ? `<span style="color:${geneColour(calls.reasons[j])}">${text}</span>` : text;
         };
@@ -4753,7 +5397,7 @@
             // The r key above the plot: Plotly makes room for it on top of this margin
             margin: { l: 10, r: 10, t: 6, b: 10 },
             xaxis: { domain: [0, 0.2], rangemode: "tozero", fixedrange: true, nticks: 3, tickfont: { size: 9 },
-                     title: { text: "% of UMIs", font: { size: 11 } }, automargin: true },
+                     title: { text: "Percentage of UMIs", font: { size: 11 } }, automargin: true },
             xaxis2: { domain: [0.24, 1], tickvals: idx, ticktext: g.map(label), tickangle: -90, tickfont: font,
                       showgrid: false, zeroline: false, fixedrange: true, automargin: true },
             yaxis: { tickvals: idx, ticktext: g.map(label), tickfont: font, autorange: "reversed",
@@ -4816,35 +5460,151 @@
 
     /*
      * Each profiled gene's TOP_COEXP most correlated genes over the metacells idx, for the gene
-     * table: every pair once, so about n^2 / 2 dot products; cached for the last sample and
-     * metacells, as the profiles' z-scores are.
+     * table: every pair once, so about n^2 / 2 dot products over the metacells, billions for a
+     * few thousand profiled genes. The table asks for it with topCoexpressedLater, which splits
+     * the pairs over background workers and draws the table again when they are done, so the
+     * tab opens at once; topCoexpressed computes it here and now (no workers, as in the tests).
+     * Cached for the last sample and metacells, as the profiles' z-scores are.
      */
     const TOP_COEXP = 3;
+    // Up to 6 workers, a core left for the page: each holds a copy of the z-scores (tens of MB)
+    const COEXP_WORKERS = Math.max(1, Math.min(6,
+        ((typeof navigator !== "undefined" && navigator.hardwareConcurrency) || 2) - 1));
     let _topCoexp = { key: null, value: null };
+    let _coexpJob = null;           // the workers running: { key, workers }
+    let _coexpWorkerUrl = null;     // the workers' script; "" where workers cannot run
+
+    /*
+     * The kernel, run by every worker (as source text) and by topCoexpressed: of the n rows of m
+     * z-scores in Z, rows w, w + W, w + 2W, ... each against every later row, so W workers share
+     * the pairs evenly. Each row's K best (r, row) are kept in place, most correlated first.
+     * Self-contained: a worker sees nothing else of the page.
+     */
+    function coexpKernel(Z, n, m, K, w, W) {
+        const topR = new Float64Array(n * K).fill(-Infinity);
+        const topJ = new Int32Array(n * K).fill(-1);
+        const last = K - 1;
+        const insert = (a, b, r) => {
+            const o = a * K;
+            let p = last;
+            while (p > 0 && topR[o + p - 1] < r) { topR[o + p] = topR[o + p - 1]; topJ[o + p] = topJ[o + p - 1]; p--; }
+            topR[o + p] = r;
+            topJ[o + p] = b;
+        };
+        for (let a = w; a < n; a += W) {
+            const oa = a * m;
+            for (let b = a + 1; b < n; b++) {
+                const ob = b * m;
+                let r = 0;
+                for (let t = 0; t < m; t++) r += Z[oa + t] * Z[ob + t];
+                if (r > topR[a * K + last]) insert(a, b, r);
+                if (r > topR[b * K + last]) insert(b, a, r);
+            }
+        }
+        return { topR, topJ };
+    }
+
+    // The profiled genes that vary over the metacells idx, and their z-scores packed row by row
+    function coexpInputs(s, idx) {
+        const z = zProfiles(s, idx);
+        const genes = [...logProfiles(s).index.entries()].filter(([, k]) => z[k]).map(([j, k]) => ({ j, k }));
+        const m = idx.length;
+        const Z = new Float32Array(genes.length * m);
+        genes.forEach((g, a) => Z.set(z[g.k], a * m));
+        return { genes, Z, n: genes.length, m };
+    }
+
+    // The workers' results, each a part of the pairs, as gene -> its K best [{ j, r }]
+    function mergeCoexp(genes, parts) {
+        const K = TOP_COEXP;
+        return new Map(genes.map((g, a) => {
+            const cand = [];
+            for (const p of parts) {
+                for (let q = a * K; q < a * K + K; q++) if (p.topJ[q] >= 0) cand.push({ j: genes[p.topJ[q]].j, r: p.topR[q] });
+            }
+            return [g.j, cand.sort((x, y) => y.r - x.r).slice(0, K)];
+        }));
+    }
+
     function topCoexpressed(s, idx) {
         const key = s.id + ":" + idx.join(",");
         if (_topCoexp.key !== key) {
-            const z = zProfiles(s, idx);
-            const genes = [...logProfiles(s).index.entries()].filter(([, k]) => z[k]);
-            const best = new Map(genes.map(([j]) => [j, []]));
-            const offer = (list, j, r) => {
-                if (list.length === TOP_COEXP && r <= list[TOP_COEXP - 1].r) return;
-                list.push({ j, r });
-                list.sort((a, b) => b.r - a.r);
-                if (list.length > TOP_COEXP) list.pop();
-            };
-            for (let a = 0; a < genes.length; a++) {
-                const [ja, ka] = genes[a];
-                for (let b = a + 1; b < genes.length; b++) {
-                    const [jb, kb] = genes[b];
-                    const r = dot(z[ka], z[kb]);
-                    offer(best.get(ja), jb, r);
-                    offer(best.get(jb), ja, r);
-                }
-            }
-            _topCoexp = { key, value: best };
+            const inp = coexpInputs(s, idx);
+            _topCoexp = { key, value: mergeCoexp(inp.genes, [coexpKernel(inp.Z, inp.n, inp.m, TOP_COEXP, 0, 1)]) };
         }
         return _topCoexp.value;
+    }
+
+    function coexpWorkerUrl() {
+        if (_coexpWorkerUrl == null) {
+            try {
+                const src = `${coexpKernel.toString()}\n` +
+                    `onmessage = (e) => { const d = e.data; const r = coexpKernel(d.Z, d.n, d.m, d.K, d.w, d.W); ` +
+                    `postMessage(r, [r.topR.buffer, r.topJ.buffer]); };`;
+                _coexpWorkerUrl = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+            } catch (e) {
+                _coexpWorkerUrl = "";
+            }
+        }
+        return _coexpWorkerUrl;
+    }
+
+    function cancelCoexpJob() {
+        if (_coexpJob) _coexpJob.workers.forEach(wk => wk.terminate());
+        _coexpJob = null;
+    }
+
+    // The gene table, drawn again once the workers are done, if it still shows that sample
+    function redrawGeneTable(sampleId) {
+        const s = current();
+        if (state.tab === "genes" && s && s.id === sampleId) renderGeneTable(s, geneCalls(s));
+    }
+
+    // The result when it is ready; otherwise null, and the workers start (or keep going) on it.
+    // Without workers, or once they failed, it is computed here and now.
+    function topCoexpressedLater(s, idx) {
+        const key = s.id + ":" + idx.join(",");
+        if (_topCoexp.key === key) return _topCoexp.value;
+        if (_coexpJob && _coexpJob.key === key) return null;
+        const url = typeof Worker === "function" ? coexpWorkerUrl() : "";
+        if (!url) return topCoexpressed(s, idx);
+        cancelCoexpJob();
+        const inp = coexpInputs(s, idx);
+        // A few hundred genes are quick on one worker
+        const W = Math.max(1, Math.min(COEXP_WORKERS, Math.floor(inp.n / 250)));
+        const job = { key, workers: [] };
+        const parts = new Array(W);
+        let left = W;
+        const fail = () => {
+            if (_coexpJob !== job) return;
+            cancelCoexpJob();
+            _coexpWorkerUrl = "";
+            redrawGeneTable(s.id);
+        };
+        try {
+            for (let w = 0; w < W; w++) {
+                const wk = new Worker(url);
+                job.workers.push(wk);
+                wk.onmessage = (e) => {
+                    if (_coexpJob !== job) return;
+                    parts[w] = e.data;
+                    wk.terminate();
+                    if (--left > 0) return;
+                    _coexpJob = null;
+                    _topCoexp = { key, value: mergeCoexp(inp.genes, parts) };
+                    redrawGeneTable(s.id);
+                };
+                wk.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); fail(); };
+                // Each worker its own copy: the rows of the other workers' genes are needed too
+                wk.postMessage({ Z: inp.Z, n: inp.n, m: inp.m, K: TOP_COEXP, w, W });
+            }
+        } catch (e) {
+            job.workers.forEach(wk => wk.terminate());
+            _coexpWorkerUrl = "";
+            return topCoexpressed(s, idx);
+        }
+        _coexpJob = job;
+        return null;
     }
 
     // Every gene, as the metacell table lists every metacell: tick a gene to blacklist it
@@ -4862,15 +5622,20 @@
         const filter = !!matcher;
         const n = U.ids.length;
         const statusText = (j) => calls.reasons[j].length ? calls.reasons[j].map(r => geneReason(r).label).join(" ")
+            : calls.overridden[j] ? "kept anyway " + calls.overridden[j].map(r => geneReason(r).label).join(" ")
             : calls.waived[j] ? `kept despite domain ${calls.waived[j]}` : "kept";
         // Each field on its own, so ^ and $ anchor on a name or an id
         const fields = (j) => [U.ids[j], U.names[j] || "", ...U.pfam[j].map(d => D.domains[d]), statusText(j)];
-        // The genes most correlated with each, over the metacells the co-expression views count
-        const top = logProfiles(s) ? topCoexpressed(s, corrMetacells(s, metacellCalls(s, sstate())).idx) : null;
+        // The genes most correlated with each, over the metacells the co-expression views count:
+        // worked out in the background, "computing" until then
+        const P = logProfiles(s);
+        const top = P ? topCoexpressedLater(s, corrMetacells(s, metacellCalls(s, sstate())).idx) : null;
+        const pending = !!P && !top;
         const topOf = (j) => top && top.get(j) && top.get(j).length ? top.get(j) : null;
 
         let rows = [...Array(n).keys()];
-        if (_geneExclOnly) rows = rows.filter(j => calls.reasons[j].length);
+        // Those kept anyway stay in the excluded view, to be ticked again there
+        if (_geneExclOnly) rows = rows.filter(j => calls.reasons[j].length || calls.overridden[j]);
         if (matcher) rows = rows.filter(j => fields(j).some(f => matcher.test(f)));
 
         // Blacklisting what the search matches: the kept genes among them, as a setting may
@@ -4908,39 +5673,52 @@
         const cols = [["id", "Gene ID"], ["status", "Status"], ["name", "Name"], ["total_umi", "Total UMIs", true],
                       ["n_cells", "Cells", true]].concat(tau ? [["tau", "Specificity τ", true]] : [],
                                                          ambient ? [["ambient", "Ambient (CellSweep)", true]] : [],
-                                                         top ? [["coexp", "Top co-expressed (r)"]] : [],
+                                                         P ? [["coexp", "Top co-expressed (r)"]] : [],
                                                          [["domains", "Domains"]]);
         const head = `<thead><tr><th class="check">Blacklist</th>` +
             cols.map(([key, label, isNum]) => sortHeader(key, label, isNum, _geneSort)).join("") + `</tr></thead>`;
-        const link = (j, v) => `<button class="gene-link" data-pick="${j}" title="See what it is co-expressed with">${esc(v)}</button>`;
+        // v the whole text, cut what is shown (v cut from the end without it)
+        const link = (j, v, cut = shortName(v)) => {
+            return `<button class="gene-link" data-pick="${j}" title="${cut !== String(v) ? esc(v) + ": s" : "S"}ee what it is ` +
+                   `co-expressed with">${esc(cut)}</button>`;
+        };
         const body = rows.slice(0, MAX_GENE_ROWS).map(j => {
             const r = calls.reasons[j];
-            // A ticked domain blacklists the gene too: shown ticked, and unticking keeps this gene
-            // only, the domain's others still excluded; ticking it again excludes it with them.
-            // A gene another setting excludes cannot be blacklisted too; one on the blacklist can be taken off.
+            // Every gene left out is ticked. One on the blacklist unticks off it. One a threshold
+            // (total UMIs, ambient) excludes unticks to keep it anyway, and ticks again to let the
+            // threshold exclude it. A ticked domain blacklists the gene too: unticking keeps this
+            // gene only, the domain's others still excluded; ticking it again excludes it with them.
             const listed = r.includes("manual");
+            const ruled = r.filter(x => GENE_RULE_REASONS.includes(x));
             const viaDomain = !listed && r.find(x => x.startsWith("pfam:"));
             const waived = !listed && calls.waived[j];
-            const by = r.filter(x => x !== "manual");
-            const box = viaDomain
+            const over = !listed && calls.overridden[j];
+            const ruleText = (rs) => esc(rs.map(x => geneReason(x).label).join(", "));
+            const box = !listed && ruled.length
+                ? `<input type="checkbox" checked data-rule-keep="${j}" aria-label="keep ${esc(U.ids[j])} anyway" ` +
+                  `title="Excluded: ${ruleText(ruled)}; untick to keep it anyway">`
+                : viaDomain
                 ? `<input type="checkbox" checked data-domain-keep="${j}" aria-label="keep ${esc(U.ids[j])} despite its domain" ` +
                   `title="Blacklisted through the domain ${esc(viaDomain.slice(5))}; untick to keep this gene">`
                 : waived
                 ? `<input type="checkbox" data-domain-keep="${j}" aria-label="exclude ${esc(U.ids[j])} with its domain" ` +
                   `title="Kept despite the excluded domain ${esc(waived)}; tick to exclude it with the domain again">`
-                : by.length && !listed
-                ? `<input type="checkbox" disabled aria-label="${esc(U.ids[j])} is excluded already" ` +
-                  `title="Excluded already: ${esc(by.map(x => geneReason(x).label).join(", "))}">`
+                : over
+                ? `<input type="checkbox" data-rule-keep="${j}" aria-label="exclude ${esc(U.ids[j])} again" ` +
+                  `title="Kept anyway, despite: ${ruleText(over)}; tick to exclude it again">`
                 : `<input type="checkbox" data-gene-idx="${j}" aria-label="blacklist ${esc(U.ids[j])}" ${listed ? "checked" : ""}>`;
             return `<tr><td class="check">${box}</td>` +
-                `<td>${link(j, U.ids[j])}</td><td>${r.length ? r.map(geneReasonTag).join("") : keptTag() +
-                    (calls.waived[j] ? ` <span class="muted">despite domain ${esc(calls.waived[j])}</span>` : "")}</td>` +
+                `<td>${link(j, U.ids[j], shortName(U.ids[j], GENE_LABEL_MAX, true))}</td><td>${r.length ? r.map(geneReasonTag).join("")
+                    : calls.overridden[j] ? tag(KEPT, "kept anyway") +
+                      `<span class="overridden">${calls.overridden[j].map(geneReasonTag).join("")}</span>`
+                    : keptTag() + (calls.waived[j] ? ` <span class="muted">despite domain ${esc(calls.waived[j])}</span>` : "")}</td>` +
                 `<td>${U.names[j] ? link(j, U.names[j]) : ""}</td>` +
                 `<td class="num">${fmt(G.total_umi[j], 0)}</td><td class="num">${fmt(G.n_cells[j], 0)}</td>` +
                 (tau ? `<td class="num">${fmt(tau[j], 3)}</td>` : "") +
                 (ambient ? `<td class="num">${fmt(ambient[j], 4)}</td>` : "") +
-                (top ? `<td class="coexp">${topOf(j) ? topOf(j).map(c => `${link(c.j, geneLabel(U, c.j))} ` +
-                                                       `<span class="muted">(${fmt(c.r, 2)})</span>`).join(", ") : ""}</td>` : "") +
+                (P ? `<td class="coexp">${topOf(j) ? topOf(j).map(c => `${link(c.j, geneLabel(U, c.j), shortGeneLabel(U, c.j))} ` +
+                                                     `<span class="muted">(${fmt(c.r, 2)})</span>`).join(", ")
+                                       : pending && P.index.has(j) ? `<span class="muted">computing…</span>` : ""}</td>` : "") +
                 `<td>${esc(U.pfam[j].map(d => D.domains[d]).join(", "))}</td></tr>`;
         }).join("");
         document.getElementById("gene-table").innerHTML = head + `<tbody>${body}</tbody>`;
@@ -4977,11 +5755,29 @@
             if (e.target.closest("[data-clear-domain]")) { _domain = null; scheduleRender(); }
             if (e.target.closest("[data-clear-gene]")) { _gene = { u: current().universe, j: null }; scheduleRender(); }
         });
-        document.getElementById("gene-pick").onchange = (e) => {
+        // The finder: typing filters the domains; Enter (or a pick from the list) opens a gene by
+        // its name or id, or selects a domain by its name, or the only domain of the sample the
+        // text matches. Anything else stays a filter, whose matches "Blacklist matching" blacklists.
+        const pick = document.getElementById("gene-pick");
+        pick.oninput = () => scheduleRender();
+        pick.onchange = (e) => {
             const s = current();
-            const j = universeLookup(s.universe).get(e.target.value.trim());
-            if (j == null) return;
-            _gene = { u: s.universe, j };
+            const t = e.target.value.trim();
+            if (!t || s.universe == null) return;
+            const j = universeLookup(s.universe).get(t);
+            if (j != null) {
+                _gene = { u: s.universe, j };
+                e.target.value = "";
+                scheduleRender();
+                return;
+            }
+            const stats = cachedDomainStats(s).stats;
+            const exact = D.domains.indexOf(t);
+            const matcher = domainMatcher(t);
+            const hits = exact >= 0 && stats.has(exact) ? [exact]
+                : [...stats.entries()].filter(([d, en]) => en.umis > 0 && matcher.test(D.domains[d])).map(([d]) => d);
+            if (hits.length !== 1) return;
+            _domain = { u: s.universe, d: hits[0] };
             e.target.value = "";
             scheduleRender();
         };
@@ -4992,15 +5788,22 @@
             if (j == null) return;
             markGene(j, !geneCalls(s).reasons[j].includes("manual"));
         };
-        // The co-expressed module onto the blacklist, by id: the gene and its kept genes above the cut-off
+        // The co-expressed module onto the blacklist, by id: the gene and its kept genes in the band;
+        // with none of them kept, the ones on the blacklist off it, every id or name that means them
         document.getElementById("corr-black-module").onclick = () => {
             const s = current();
-            if (!sstate() || !_corrModule.length) return;
+            if (!sstate() || (!_corrModule.length && !_corrListed.length)) return;
             const U = D.universes[s.universe];
+            const lookup = universeLookup(s.universe);
             change(gs => {
                 const listed = splitList(gs.manual);
-                for (const j of _corrModule) if (!listed.includes(U.ids[j])) listed.push(U.ids[j]);
-                gs.manual = listed.join("\n");
+                if (_corrModule.length) {
+                    for (const j of _corrModule) if (!listed.includes(U.ids[j])) listed.push(U.ids[j]);
+                    gs.manual = listed.join("\n");
+                } else {
+                    const off = new Set(_corrListed);
+                    gs.manual = listed.filter(k => !off.has(lookup.get(k))).join("\n");
+                }
             });
         };
         // The cut-off and the metacells are how the genes are viewed, not settings: no edit
@@ -5037,6 +5840,12 @@
                 change(gs => { if (t.checked) gs.pfamKeep.delete(id); else gs.pfamKeep.add(id); });
                 return;
             }
+            if (t.dataset.ruleKeep != null) {
+                // Unticked: kept anyway, despite the thresholds; ticked: they exclude it again
+                const id = D.universes[current().universe].ids[Number(t.dataset.ruleKeep)];
+                change(gs => { if (t.checked) gs.keepAnyway.delete(id); else gs.keepAnyway.add(id); });
+                return;
+            }
             if (t.dataset.geneIdx == null) return;
             markGene(Number(t.dataset.geneIdx), t.checked);
         });
@@ -5055,17 +5864,17 @@
             _geneSort = { key, dir: _geneSort.key === key ? -_geneSort.dir : (textual ? 1 : -1) };
             scheduleRender();
         });
-        // The domain field: typing narrows the chart, Enter or the button excludes every matching domain
-        const search = document.getElementById("pfam-search");
-        const tickMatching = () => {
-            const matcher = domainMatcher(search.value);
+        // "Blacklist matching": every domain of the run the finder's text matches onto the blacklist,
+        // or off it when all are on it already. The search stays, so the button can undo it.
+        document.getElementById("pfam-add").onclick = () => {
+            const matcher = domainMatcher(pick.value);
             if (!matcher) return;
-            search.value = "";
-            change(gs => { for (const name of D.domains) if (matcher.test(name)) gs.pfam.add(name); });
+            const names = D.domains.filter(matcher.test);
+            change(gs => {
+                if (names.every(name => gs.pfam.has(name))) names.forEach(name => gs.pfam.delete(name));
+                else names.forEach(name => gs.pfam.add(name));
+            });
         };
-        search.oninput = () => scheduleRender();
-        search.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); tickMatching(); } };
-        document.getElementById("pfam-add").onclick = tickMatching;
     }
 
     /**********************************************************************
@@ -5112,8 +5921,12 @@
                     max_mito_pct: r.maxMito,
                     max_rrna_pct: r.maxRrna,
                     max_alpha_hat: r.maxAlpha,
-                    min_reads: r.minReads,
-                    exclude_doublets: r.excludeDoublets,
+                    min_saturation_pct: r.minSaturation,
+                    // The mitochondrial and rRNA percentages' denominator: mapped reads or UMIs
+                    share_of: shareSource(s) === "reads" ? "mapped_reads" : "umis",
+                    exclude_doublets: excludedDoubletGroups(r) ? excludedDoubletGroups(r).length > 0 : r.excludeDoublets,
+                    // null: the consensus calls; a list: the groups of callers excluded instead
+                    exclude_doublet_groups: excludedDoubletGroups(r) ? excludedDoubletGroups(r).map(b => DOUBLET_GROUP_NAMES[b]) : null,
                 },
                 metacell_rules: {
                     max_mito_pct: st.maxMito,
@@ -5125,6 +5938,8 @@
                     min_max_log2fc: st.minMaxLfc,
                     min_fc_genes: st.minFcGenes,
                     blacklist: [...st.blacklist].sort(),
+                    // Only those a threshold would exclude: a stale override never leaves the page
+                    keep_anyway: s.metacells.id.filter((_, i) => calls.overridden[i]).sort(),
                 },
                 gene_rules: {
                     min_total_umis: gs.minUmis,
@@ -5133,6 +5948,8 @@
                     pfam_exclude: [...gs.pfam].sort(),
                     // Only the genes a ticked domain would exclude: a stale exception never leaves the page
                     pfam_keep: U.ids.filter((_, j) => gcalls.waived[j] != null).sort(),
+                    // Likewise only the genes a threshold would exclude
+                    keep_anyway: U.ids.filter((_, j) => gcalls.overridden[j] != null).sort(),
                     blacklist: splitList(gs.manual),
                 },
             };
@@ -5218,9 +6035,10 @@
                 problems.push(`${id}: made on a different metacell assignment; its settings were not restored`);
                 continue;
             }
-            // Earlier selections could also whitelist metacells; this report has a blacklist only
-            if (Array.isArray(e.whitelist) && e.whitelist.length) {
-                problems.push(`${id}: ${e.whitelist.length} whitelisted metacell(s) were dropped, as this report has a blacklist only`);
+            // Earlier selections could whitelist metacells: now they are kept anyway
+            const legacyWhite = Array.isArray(e.whitelist) ? e.whitelist : [];
+            if (legacyWhite.length) {
+                problems.push(`${id}: ${legacyWhite.length} whitelisted metacell(s) are now kept anyway, whatever the thresholds say`);
             }
             const mr = e.metacell_rules || {};
             const cr = e.cell_rules || {};
@@ -5236,6 +6054,7 @@
                 minMaxLfc: num(mr.min_max_log2fc),
                 minFcGenes: num(mr.min_fc_genes),
                 blacklist: new Set(mr.blacklist || []),
+                keepAnyway: new Set((Array.isArray(mr.keep_anyway) ? mr.keep_anyway : []).concat(legacyWhite)),
                 cells: defaultCellState(),
                 set: { cells: true, metacells: true, genes: true },
             });
@@ -5243,11 +6062,17 @@
             // now they are blacklist entries
             const pseudo = "include_outliers" in mr ? mr : "include_outliers" in cr ? cr : null;
             if (pseudo) absorbPseudoSwitches(st.blacklist, !!pseudo.include_outliers, !!pseudo.include_excluded, s);
+            const groupBits = Object.fromEntries(Object.entries(DOUBLET_GROUP_NAMES).map(([b, n]) => [n, Number(b)]));
             restoreCells(st.cells, {
                 minUmis: cr.min_umis, maxUmis: cr.max_umis,
                 maxMito: cr.max_mito_pct, maxRrna: cr.max_rrna_pct, maxAlpha: cr.max_alpha_hat,
-                minReads: cr.min_reads, excludeDoublets: cr.exclude_doublets,
+                minSaturation: cr.min_saturation_pct, excludeDoublets: cr.exclude_doublets,
+                doubletGroups: Array.isArray(cr.exclude_doublet_groups)
+                    ? cr.exclude_doublet_groups.map(n => groupBits[n]).filter(b => b != null) : null,
             });
+            // Earlier selections set a minimum of reads per cell; the cell level now sets a saturation
+            if (cr.min_reads != null) problems.push(`${id}: min_reads ${cr.min_reads} is no longer a cell setting (the ` +
+                                                    `card sets a minimum sequencing saturation now), so it was ignored`);
             // Earlier selections could also exclude genes expressed in few cells
             if (gr.min_cells > 0) problems.push(`${id}: min_cells ${gr.min_cells} is no longer a gene setting, so it was ignored`);
             restoreGenes(st.genes, {
@@ -5255,6 +6080,7 @@
                 maxUmis: gr.max_total_umis,
                 pfam: gr.pfam_exclude,
                 pfamKeep: gr.pfam_keep,
+                keepAnyway: gr.keep_anyway,
                 pfamRegex: gr.pfam_regex,
                 manual: (gr.blacklist || []).join("\n"),
                 excludeMito: gr.exclude_mito,

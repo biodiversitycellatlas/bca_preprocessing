@@ -77,6 +77,11 @@ N_PCS = 50
 # that the log says why; the module's error_optional label skips the sample either way.
 EXIT_TOO_FEW_CELLS = 3
 
+# obs['celltype'] of a barcode without a Leiden cluster: an empty droplet, or a called cell
+# the clustering's gene or MT filter left out (fitted by CellSweep as a cell type of its own)
+EMPTY_LABEL = "empty"
+UNCLUSTERED_LABEL = "unclustered"
+
 
 class TooFewCellsError(Exception):
     pass
@@ -203,12 +208,22 @@ def assign_clusters(adata, min_genes, max_mt_percent, is_mito):
 
     sc.tl.leiden(adata_celltype, flavor="igraph", n_iterations=2, resolution=1.0, random_state=42)
 
-    adata.obs["celltype"] = (
-        adata_celltype.obs["leiden"]
-        .cat.add_categories(["empty"])
-        .reindex(adata.obs.index)
-        .fillna("empty")
+    # Every barcode without a cluster is labelled, apart: the empty droplets, and the called
+    # cells the filters above left out. CellSweep reads only is_empty to tell the two apart
+    # and fits the left-out cells as one more cell type, so their label must not read as empty.
+    leiden = adata_celltype.obs["leiden"]
+    labels = leiden.astype(object).reindex(adata.obs.index)
+    unlabelled = labels.isna().to_numpy()
+    is_empty = adata.obs["is_empty"].to_numpy(dtype=bool)
+    labels[unlabelled & is_empty] = EMPTY_LABEL
+    labels[unlabelled & ~is_empty] = UNCLUSTERED_LABEL
+    adata.obs["celltype"] = pd.Categorical(
+        labels, categories=list(leiden.cat.categories) + [UNCLUSTERED_LABEL, EMPTY_LABEL]
     )
+
+    n_unclustered = int((unlabelled & ~is_empty).sum())
+    if n_unclustered:
+        logger.info(f"{n_unclustered} called cells left out of the clustering are labelled '{UNCLUSTERED_LABEL}'")
 
     return adata
 
@@ -249,7 +264,7 @@ def compare_umaps(adata, image_prefix):
     consensus doublets onto the denoised embedding when they were annotated.
     """
     logger.info("Computing UMAPs for comparison...")
-    cell_mask = (adata.obs['celltype'] != 'empty')
+    cell_mask = ~adata.obs['celltype'].isin([EMPTY_LABEL, UNCLUSTERED_LABEL])
     ad_plot = adata[cell_mask].copy()
 
     # Raw Embedding (from raw layer)

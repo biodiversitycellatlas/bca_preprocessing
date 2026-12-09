@@ -452,7 +452,10 @@ carries not only the counts but everything that was called on them:
 | `obs["scrublet_call"]`, `obs["scdblfinder_call"]`, `obs["scrublet_score"]`, `obs["scdblfinder_score"]`, `uns["doublet_method"]`, `uns["doublet_callers"]` | as above — each tool's own call and score, the `doublet_consensus_method` that combined them into `doublet_status`, and the tools whose calls it holds. When one caller could not run, its columns are absent and `uns["doublet_callers"]` lists the other alone |
 | `uns["doublets_removed"]`, `uns["n_doublets_removed"]` | `perform_doublet_filtering` — the doublets were taken out of `X` before it was packed, so every cell left reads `singlet`; this records that, and how many went |
 | `layers["cellsweep"]` | `perform_cellsweep` — CellSweep's denoised counts, aligned to `X`. Every cell has its own row |
-| `obs["alpha_hat"]`, `obs["celltype"]`, `obs["is_empty"]` | as above — per-cell ambient fraction, CellSweep's Leiden grouping, and its empty-droplet call, which is `False` for every cell (CellSweep takes the pipeline's cell call as its cells; see [Ambient RNA removal](#ambient-rna-removal)) |
+| `obs["alpha_hat"]`, `obs["is_empty"]` | as above — per-cell ambient fraction, and CellSweep's empty-droplet call, which is `False` for every cell (CellSweep takes the pipeline's cell call as its cells; see [Ambient RNA removal](#ambient-rna-removal)) |
+| `obs["contamination_fraction"]`, `uns["cellsweep_beta"]` | as above — the share of each cell's counts CellSweep treats as noise, (1 − β)·`alpha_hat` + β, and β itself: a global background fraction (about 1 %) drawn from every barcode's counts |
+| `obs["celltype"]` | as above — the Leiden clusters CellSweep starts from. A called cell the clustering left out (fewer than 10 genes, or 25 % mitochondrial reads or more) reads `unclustered`; CellSweep fits those cells as one more cell type |
+| `obs["cellsweep_celltype"]` | as above — the cell type CellSweep fitted each cell to, and denoised it against. CellSweep may move a cell away from its input cluster, so it can differ from `celltype` |
 | `var["ambient_hat"]` | as above — per-gene ambient profile |
 
 Keep `X` as the counts you test on (differential expression, pseudobulk), and use
@@ -470,9 +473,9 @@ on unspliced counts. See [Intronic counts and RNA velocity](#intronic-counts-and
 > One exception: alevin-fry with a `cellfilter_method` that does not re-call cells
 > (`"star_solocellfilter"`). Its full matrix is then already the cell call, with no empty
 > droplets around it, so CellSweep draws its own line on it (a knee plot on
-> `expected_cells`). Cells it calls empty read `is_empty = True` and `celltype = "empty"`,
-> with `alpha_hat` `NaN` and an all-zero `layers["cellsweep"]` row — drop them before using the
-> layer.
+> `expected_cells`). Cells it calls empty read `is_empty = True` and `celltype` and
+> `cellsweep_celltype` `"empty"`, with `alpha_hat` and `contamination_fraction` `NaN` and an
+> all-zero `layers["cellsweep"]` row — drop them before using the layer.
 
 </details>
 
@@ -495,7 +498,8 @@ is denoised. The denoised counts and annotations are published in `anndata/<id>/
 | `<id>_top_ambient_genes.csv` | Genes contributing most to the ambient profile — worth inspecting, since a dominant ambient gene often points at a specific problem. |
 | `<id>_umap_comparison.png` | UMAP before vs. after decontamination. |
 
-All four visual outputs are reproduced in the dashboard's Cell Filtering tab.
+The dashboard's Cell Filtering tab reproduces the histogram, the top ambient genes and the UMAP
+comparison; the per-cluster plot is only here.
 
 </details>
 
@@ -569,7 +573,7 @@ The group's `_mc2_cells.h5ad` holds the samples' cell-called objects, pooled. Ce
 `<sample>:<barcode>`; `obs["sample"]` gives each cell's sample and `obs["sample_id"]` its
 analytical run. Each sample keeps its own CellSweep values. `var["ambient_hat"]` is the
 samples' mean weighted by their cells, and `var["ambient_hat:<sample>"]` keeps each sample's
-own. `uns["group_members"]` lists the samples. Its `_mc_summary.json` adds the samples
+own; `uns["cellsweep_beta"]` and `uns["cellsweep_beta:<sample>"]` likewise. `uns["group_members"]` lists the samples. Its `_mc_summary.json` adds the samples
 (`sample.members`), each cell's sample (`cells.member`) and each metacell's cells per sample
 (`member_counts`).
 
@@ -583,9 +587,9 @@ its CDN, so the first view needs an internet connection.
 
 | Tab | Contents |
 | --- | -------- |
-| Cell-level filtering | Per-cell histograms with draggable thresholds: UMIs and genes detected (a minimum and a maximum each, with Metacell2's UMI range marked), mitochondrial and rRNA %, CellSweep α, and reads per cell (STARsolo). UMIs against genes detected, and sequencing depth against UMIs per cell, shaded by saturation band (0–50, 50–80, 80–90, > 90 %) with rays at 0, 50, 80 and 90 %, axes to the 99th percentile, and a toggle for doublet-called cells. |
-| Metacell-level filtering | A scatterplot of two QC metrics per metacell, picked from eight: median UMIs per cell, rRNA %, doublet %, max log2 fold change, genes above log2 FC 1, ambient RNA % (mean CellSweep α), mito % and cells. Each is over the cells the cell level keeps, except the two fold changes (all cells). Every metric has a threshold (a maximum for the percentages, a minimum for the others), switched on and set in the plot's bar for the axis that shows it and drawn there as a dashed line to drag; thresholds still on for metrics not plotted are listed, each a button that plots it. Click or lasso a metacell to blacklist it. A metric the sample lacks is left out, with the reason. Beside it, Metacell2's UMAP (click or lasso to blacklist), coloured by either of the plot's two metrics, by status or by a gene. Below, a static heatmap of each metacell's markers, whose status strip on top blacklists a metacell when clicked. A sortable metacell table with each metacell's status (Metacell2's two pseudo-groups, `__outliers__` and `__excluded__`, are on the blacklist by default; untick one to keep its cells); clicking a marker there colours the UMAP by it. |
-| Gene-level filtering | Ranked total UMIs per gene and their histogram, with a draggable minimum and/or maximum. Beside them, CellSweep's ambient share per gene, with a maximum. Every PFAM domain by its share of UMIs, with its number of genes: a search field narrows the chart and excludes the domains a name or regular expression matches, and a click selects a domain and lists its genes beside it, under a head with the domain's status and a button that blacklists it or removes it from the blacklist. Domains, top genes and the selected gene sit in three numbered columns, under a strip that shows the domain the genes are narrowed to (cleared there) and the gene open, with a finder that opens any gene by name or ID. Co-expression across metacells is Pearson r of log(1 + CP10k), over the kept metacells (all of them when fewer than 5 are kept). Beside the domains, the 50 genes (or the selected domain's genes) with most UMIs in those metacells: their share of those UMIs as bars, next to a clustered heatmap of their correlations, each bar beside its row; a click on either selects a gene. Beside that, the selected gene's correlation curve (every profiled gene ranked by r with it, where a module shows as a plateau before the drop) over the genes most correlated with it, with a cut-off, draggable on either, above which the kept genes can be blacklisted at once (e.g. a mitochondrial, ribosomal or stress module). The bar charts scroll under a fixed axis. A sortable table of all genes with their status, τ and three most co-expressed genes (or why a gene has none: most are too sparse to correlate, with fewer UMIs than one per metacell; the heatmap shows such genes in a grey band), searched with text or a regular expression (e.g. `^mt-`), whose kept matches can be blacklisted at once; a gene an excluded domain carries can be unticked to keep it alone (`gene_rules.pfam_keep` in the selection). |
+| Cell-level filtering | Per-cell histograms with draggable thresholds: UMIs per cell (a minimum and a maximum, with Metacell2's UMI range marked), mitochondrial and rRNA reads (% of each cell's mapped reads, as in the QC dashboard; % of UMIs without per-cell read counts) and CellSweep's ambient RNA fraction α. Doublets: one bar per group of callers (Scrublet only, scDblFinder only, both); click a bar to exclude that group, or tick the box to exclude the consensus calls. Sequencing depth against UMIs per cell, shaded by saturation band (0–50, 50–80, 80–90, > 90 %) with rays at 0, 50, 80 and 90 %, and a minimum sequencing saturation drawn as a ray to drag. Below, one scatterplot of any two per-cell metrics (UMIs, genes, mitochondrial and rRNA %, α, reads, saturation, both doublet scores), with quick views of the usual pairs (genes, mitochondrial, rRNA and ambient RNA against UMIs; UMIs against reads; the two doublet scores), coloured by filter status, member sample (the default for a pooled group), doublet calls or a third metric, with kept and excluded cells along each axis (a group hidden from the legend leaves these histograms too); counts are on log axes, the others clipped at the 99.5th percentile. When no gene and no read lies on `mt_contig`, the mitochondrial card says so, naming the contigs it looked for. |
+| Metacell-level filtering | A scatterplot of two QC metrics per metacell, picked from eight: median UMIs per cell, rRNA %, doublet %, max log2 fold change, genes above log2 FC 1, ambient RNA % (mean CellSweep α), mito % and cells. Each is over the cells the cell level keeps, except the two fold changes (all cells). Every metric has a threshold (a maximum for the percentages, a minimum for the others), switched on and set in the plot's bar for the axis that shows it and drawn there as a dashed line to drag; thresholds still on for metrics not plotted are listed, each a button that plots it. Click or lasso a metacell to blacklist it. A metric the sample lacks is left out, with the reason. Beside it, Metacell2's UMAP (click or lasso to blacklist), coloured by either of the plot's two metrics, by status or by a gene. Below, a static heatmap of each metacell's markers, whose status strip on top blacklists a metacell when clicked. A sortable metacell table with each metacell's status (Metacell2's two pseudo-groups, `__outliers__` and `__excluded__`, are on the blacklist by default; untick one to keep its cells); clicking a marker there colours the UMAP by it. Its blacklist box is ticked for every metacell left out: a metacell a threshold excludes can be unticked to keep it anyway (its reasons shown struck through; ticked again, the threshold excludes it; `metacell_rules.keep_anyway` in the selection), except one the cell level left without cells. |
+| Gene-level filtering | Gene names longer than 20 characters are cut short in the heatmap and the gene table (the whole name is in the hover). Ranked total UMIs per gene and their histogram, with a draggable minimum and/or maximum. Beside them, CellSweep's ambient share per gene, with a maximum. Every PFAM domain by its share of UMIs, with its number of genes: the finder above the columns narrows the chart to the domains its text or regular expression matches, shown in a head on top of the chart whose *Blacklist N matching domains* button blacklists them (and, once all are, *Remove N matching domains from blacklist* takes them off; the search stays), and a click selects a domain and lists its genes beside it, under a head with the domain's genes and a button that blacklists it or removes it from the blacklist (its label says which the domain is). Domains, top genes and the selected gene sit in three numbered columns, under a strip that shows the domain the genes are narrowed to (cleared there) and the gene open, with a finder that opens any gene by name or ID, or selects a domain by its name or by an expression only one domain matches (a list suggests both). Co-expression across metacells is Pearson r of log(1 + CP10k), over the kept metacells (all of them when fewer than 5 are kept). Beside the domains, the 50 genes (or the selected domain's genes) with most UMIs in those metacells: their share of those UMIs as bars, next to a clustered heatmap of their correlations, each bar beside its row; a click on either selects a gene. Beside that, the selected gene's correlation curve (every profiled gene ranked by r with it, where a module shows as a plateau before the drop) over the genes most correlated with it, with a cut-off, draggable on either, above which the kept genes can be blacklisted at once (e.g. a mitochondrial, ribosomal or stress module), and taken off the blacklist again at once. The bar charts scroll under a fixed axis. A sortable table of all genes with their status, τ and three most co-expressed genes (worked out in background workers, one per core up to 6, so the tab opens at once and the column reads "computing…" until they are done) (or why a gene has none: most are too sparse to correlate, with fewer UMIs than one per metacell; the heatmap shows such genes in a grey band), searched with text or a regular expression (e.g. `^mt-`), whose kept matches can be blacklisted at once; a gene an excluded domain carries can be unticked to keep it alone (`gene_rules.pfam_keep` in the selection), and a gene the total-UMI or ambient threshold excludes, ticked through it, can be unticked to keep it anyway (`gene_rules.keep_anyway`). |
 
 Every plot and table shows what the current settings exclude, and the summary at the top lists the settings in force and the running totals; there is no separate list of excluded items.
 | Export selection | *Apply settings to all samples* and *Reset all samples to defaults*, then three steps: a table of every sample with the status of its three levels (*Applied* or *Pending*) and what it keeps, the download of `metacell_selection.json`, and the rerun that applies it. Below them, *Load selection* continues from an earlier export. |
@@ -593,9 +597,11 @@ Every plot and table shows what the current settings exclude, and the summary at
 The levels act in the pipeline's order. The cell level removes single cells. The metacell level
 judges each metacell on the cells left (Metacell2 is not rerun; its numbers are summed again).
 A cell is kept when it passes the cell level and its metacell is kept. Gene totals are over all
-called cells. Per-cell reads and saturation come from STARsolo's `CellReads.stats`. An
-alevin-fry run borrows the STARsolo run's of the same sample when at least 90 % of its barcodes
-match.
+called cells. Per-cell reads and saturation come from STARsolo's `CellReads.stats`, and per-cell
+mitochondrial and rRNA reads from `rRNA_mtDNA/<id>_barcode_reads.tsv.gz`. rRNA regions
+(`ref_gtf_addfeature`, `ref_fasta_addfeature`) are counted from reads only, never as genes, so a
+cell's rRNA share needs those read counts. An alevin-fry run borrows the STARsolo run's of the
+same sample when at least 90 % of its barcodes match.
 
 Each sample has its own settings at each level. A level is *pending* until you open its tab
 with the sample selected, which applies it, or copy another sample's settings with *Apply
@@ -851,7 +857,7 @@ bin/generate_dashboard.py --result-dir /path/to/output_directory --output dashbo
 
 | Path | Description |
 | ---- | ----------- |
-| `mapping_stats.tsv` | One row per analytical run with the headline mapping and quantification statistics. The read-region columns (exonic, intronic, intergenic, antisense, mtDNA) are percentages of uniquely mapped reads. For STARsolo they are summed over the called cells from `CellReads.stats`; for sci-rocket they come from its per-sample totals. |
+| `mapping_stats.tsv` | One row per analytical run with the headline mapping and quantification statistics. The read-region columns (exonic, intronic, intergenic, antisense, mtDNA) are percentages of mapped reads. For STARsolo they are summed over the called cells from `CellReads.stats`, over unique and multimapping reads alike (`genomeU + genomeM`), as STARsolo flags the regions of both; for sci-rocket they come from its per-sample totals. |
 | `multiqc_report.html` | MultiQC report aggregating FastQC, STAR (`Log.final.out`), Kraken2 and Salmon (alevin-fry mapping) outputs. |
 | `multiqc_data/` | The underlying MultiQC data tables. |
 | `R_images/UMI_dist_*.png` | UMI distribution plots (runs that mapped with STARsolo). |
@@ -869,7 +875,7 @@ run from 0 to 100.
 | `MappedReads` | Reads with this barcode, each counted once at its primary alignment. |
 | `MTPercent` | mtDNA reads, as a % of `MappedReads`. |
 | `rRNAPercent` | rRNA reads, as a % of `MappedReads`. |
-| `IntronicPercent` | Reads STARsolo flags intronic, as a % of the barcode's uniquely mapped reads (`CellReads.stats`, `intronic / genomeU`). This is the same classification as the dashboard's library-level intronic percentage. |
+| `IntronicPercent` | Reads STARsolo flags intronic, as a % of the barcode's mapped reads (`CellReads.stats`, `intronic / (genomeU + genomeM)`). STARsolo flags a read intronic from all its alignments, multimapping reads included, so the denominator counts those too. This is the same classification as the dashboard's library-level intronic percentage. |
 | `UnsplicedPercent` | Only with `perform_velocity`. Unspliced UMIs as a % of all Velocyto UMIs (spliced + unspliced + ambiguous). Velocyto classifies each UMI once against the transcript models of the `Gene` feature, so this is a UMI-level cross-check of `IntronicPercent`, not expected to equal it. |
 | `IsCell` | 1 for a barcode of the filtered matrix. |
 

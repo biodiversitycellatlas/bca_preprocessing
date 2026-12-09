@@ -212,6 +212,10 @@ def alpha_hat():
     return [ALPHA[g] for g in groups()]
 
 
+# CellSweep's global contamination fraction, as MTX_TO_H5AD carries it in uns
+CS_BETA = 0.01
+
+
 def ambient_hat(j):
     return round(0.001 * (j + 1), 6)
 
@@ -385,6 +389,27 @@ def write_cellreads(path):
             fh.write(f"EMPTY{i:03d}\t2\t2\t2\t0\t0\t0\t2\t0\t1\t0\t1\t0\n")
 
 
+def cell_mt_rrna_reads():
+    """
+    (mapped, mtDNA, rRNA) reads per called cell, as CALC_READ_METRICS' barcode reads give
+    them: twice the counted reads mapped, and a share of them, different for every cell, on
+    the mitochondrial contig and in the rRNA regions.
+    """
+    return [(2 * r, i % 7 * r // 50, (i % 5 + 1) * r // 20) for i, r in enumerate(cell_reads())]
+
+
+def write_barcode_reads(path):
+    """A CALC_READ_METRICS <id>_barcode_reads.tsv.gz: the unassigned row, every called cell, empty droplets."""
+    import gzip
+    with gzip.open(path, "wt") as fh:
+        fh.write("CB\tMappedReads\tMTReads\trRNAReads\n")
+        fh.write("-\t9000\t0\t300\n")
+        for bc, (mapped, mt, rrna) in zip(barcodes(), cell_mt_rrna_reads()):
+            fh.write(f"{bc}\t{mapped}\t{mt}\t{rrna}\n")
+        for i in range(N_EMPTY):
+            fh.write(f"EMPTY{i:03d}\t3\t0\t1\n")
+
+
 SMOKE_TYPES = 4
 SMOKE_CELLS_PER_TYPE = 150
 SMOKE_GENES = 300
@@ -434,6 +459,7 @@ def main(outdir):
     write_annotation_pfamscan(os.path.join(outdir, "annot_pfamscan.txt"))
     write_metrics(outdir, "S1_starsolo")
     write_cellreads(os.path.join(outdir, "S1_starsolo_CellReads.stats"))
+    write_barcode_reads(os.path.join(outdir, "S1_starsolo_barcode_reads.tsv.gz"))
 
     X = counts()
     bcs = barcodes()
@@ -463,7 +489,10 @@ def main(outdir):
     cs.obs["is_empty"] = False
     cs.obs["celltype"] = "fixture"
     cs.obs["alpha_hat"] = alpha_hat()
+    cs.obs["contamination_fraction"] = [(1 - CS_BETA) * a + CS_BETA for a in alpha_hat()]
+    cs.obs["cellsweep_celltype"] = "fixture"
     cs.var["ambient_hat"] = [ambient_hat(j) for j in range(len(GENE_IDS))]
+    cs.uns["cellsweep_beta"] = CS_BETA
     cs.layers["cellsweep"] = sp.csr_matrix(denoised(X))
     cs.write_h5ad(os.path.join(outdir, "cells_cs.h5ad"))
 

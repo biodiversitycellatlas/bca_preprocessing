@@ -302,6 +302,18 @@ const selection = vm.runInContext(
         pick.value = "Gapdh";
         pick.onchange({ target: pick });
         coexp.pick = D.universes[s1.universe].ids[selectedGene(s1)] === "GENE002" && pick.value === "";
+        // ... and selects a domain by its name, or by an expression only one domain matches; one
+        // several match stays in the field as the domains' filter
+        const domainPick = (text) => {
+            _domain = null;
+            pick.value = text;
+            pick.onchange({ target: pick });
+            return _domain ? D.domains[_domain.d] : pick.value;
+        };
+        coexp.pick = coexp.pick && domainPick("Ribosomal_L3") === "Ribosomal_L3" &&
+                     domainPick("^riboso") === "Ribosomal_L3" && domainPick(".") === ".";
+        pick.value = "";
+        _domain = null;
         // The gene table's top co-expressed genes are the curve's first ones, in a column of their own
         const tableTop = topCoexpressed(s1, idx);
         coexp.table = [...tableTop.keys()].every(j => {
@@ -330,12 +342,18 @@ const selection = vm.runInContext(
         document.getElementById("corr-black-module").onclick();
         const added = splitList(gstate().manual).filter(id => !splitList(manualBefore).includes(id));
         coexp.module = added.length > 0 && added.every(id => keptBefore.includes(id));
+        // ... and, with none of them kept any more, the button takes them off the blacklist again
+        renderActive();
+        const removeText = document.getElementById("corr-black-module").textContent;
+        document.getElementById("corr-black-module").onclick();
+        coexp.module = coexp.module && removeText.startsWith("Remove") &&
+            added.every(id => !splitList(gstate().manual).includes(id));
         gstate().manual = manualBefore;
         // A gene let go from the strip stays let go, a domain selected or not: the card asks for
         // one, nothing is offered for blacklisting, and the metacell map still draws
         _gene = { u: s1.universe, j: null };
         renderActive();
-        const none = selectedGene(s1) === null && document.getElementById("nav-gene").innerHTML === "none" &&
+        const none = selectedGene(s1) === null && document.getElementById("nav-gene").innerHTML === "top genes" &&
             !_corrModule.length && document.getElementById("corr-empty").textContent.startsWith("Click a gene");
         _domain = { u: s1.universe, d: D.domains.indexOf("PF00125") };
         renderActive();

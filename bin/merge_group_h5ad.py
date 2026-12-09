@@ -12,10 +12,12 @@ ambient profile and the doublets belong to one capture. Pooling only follows tha
     obs['sample']   the member's samplesheet name; obs['sample_id'] keeps its analytical
                     run id, as MTX_TO_H5AD wrote it
     CellSweep       each member's own, as its cell-called h5ad carries it: alpha_hat,
-                    is_empty and celltype in obs, the denoised counts in
-                    layers['cellsweep']
+                    contamination_fraction, is_empty, celltype and cellsweep_celltype
+                    in obs, the denoised counts in layers['cellsweep']
     ambient_hat     per gene, the members' mean weighted by their cells, with each
                     member's own value kept as var['ambient_hat:<sample>']
+    cellsweep_beta  likewise in uns: the cell-weighted mean, and each member's own as
+                    uns['cellsweep_beta:<sample>']
 
 The members must be counted against the same genes; a group mixing annotations is
 refused rather than reconciled.
@@ -48,6 +50,9 @@ SEPARATOR = ":"
 # Unrelated captures overlap far less, even on a split-pool protocol restricted to a few
 # RT wells (a few percent).
 SHARED_BARCODES_WARN = 0.5
+
+# CellSweep's global contamination fraction, one per member (bin/mtx_to_h5ad.py)
+BETA_UNS = "cellsweep_beta"
 
 
 def plain_strings(adata):
@@ -156,6 +161,20 @@ def pool_ambient(objs, samples):
     return pooled, per_member
 
 
+def pool_beta(objs, samples):
+    """
+    ``(pooled, per_member)``: the cell-weighted mean of the members' CellSweep beta and
+    each member's own, or ``(None, {})`` when no member carries one. Each member's differs,
+    so concat (uns_merge='same') would drop the key.
+    """
+    per_member = {s: float(o.uns[BETA_UNS]) for o, s in zip(objs, samples) if BETA_UNS in o.uns}
+    if not per_member:
+        return None, {}
+    weights = {s: o.n_obs for o, s in zip(objs, samples) if s in per_member}
+    pooled = sum(per_member[s] * w for s, w in weights.items()) / max(1, sum(weights.values()))
+    return float(pooled), per_member
+
+
 def merge(objs, member_ids, samples):
     import anndata as ad
 
@@ -182,6 +201,7 @@ def merge(objs, member_ids, samples):
                 del o.layers[CS_LAYER]
 
     pooled_ambient, per_member_ambient = pool_ambient(objs, samples)
+    pooled_beta, per_member_beta = pool_beta(objs, samples)
 
     for adata, member_id, sample in zip(objs, member_ids, samples):
         adata.obs_names = [f"{sample}{SEPARATOR}{b}" for b in adata.obs_names]
@@ -199,6 +219,11 @@ def merge(objs, member_ids, samples):
         pooled.var[qcs.AMBIENT_VAR_COL] = pooled_ambient
         for sample, values in per_member_ambient.items():
             pooled.var[f"{qcs.AMBIENT_VAR_COL}:{sample}"] = values
+
+    if pooled_beta is not None:
+        pooled.uns[BETA_UNS] = pooled_beta
+        for sample, value in per_member_beta.items():
+            pooled.uns[f"{BETA_UNS}:{sample}"] = value
 
     pooled.uns["group_members"] = {
         "sample": np.asarray(samples, dtype=str),

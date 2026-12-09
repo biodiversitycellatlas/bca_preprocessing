@@ -41,6 +41,7 @@ workflow metacell_workflow {
         mt_rrna_metrics
         antisense_metrics
         cellreads_stats
+        barcode_reads       // [meta, <id>_barcode_reads.tsv.gz]: each cell's mtDNA and rRNA reads
         filter_groups       // value: [sample: group] from the samplesheet's 'filtering_report'
 
     main:
@@ -132,12 +133,20 @@ workflow metacell_workflow {
             .map { meta, f -> [meta.id, f] }
             .toSortedList { a, b -> a[0] <=> b[0] }
 
+        // The same for CALC_READ_METRICS' per-barcode reads: rRNA regions are counted from
+        // reads only, so these are the report's only source of a cell's rRNA share
+        def ch_barcode_reads = barcode_reads
+            .map { meta, f -> [meta.id, f] }
+            .toSortedList { a, b -> a[0] <=> b[0] }
+
         GENERATE_FILTERING_REPORT(
             METACELL2.out.summary.map { _meta, summary -> summary }.collect(sort: true).ifEmpty([]),
             mt_rrna_metrics.collect(sort: true).ifEmpty([]),
             antisense_metrics.collect(sort: true).ifEmpty([]),
             ch_cellreads.map { pairs -> pairs.collect { p -> p[0] } },
             ch_cellreads.map { pairs -> pairs.collect { p -> p[1] } },
+            ch_barcode_reads.map { pairs -> pairs.collect { p -> p[0] } },
+            ch_barcode_reads.map { pairs -> pairs.collect { p -> p[1] } },
             file("${projectDir}/bin/filtering_report.html", checkIfExists: true),
             file("${projectDir}/assets/bca_logo.svg", checkIfExists: true),
             METACELL2.out.summary

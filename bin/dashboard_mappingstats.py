@@ -80,12 +80,12 @@ def parse_command_line_arguments(
 # they are summed over the called cells (CellReads.stats rows of the filtered
 # barcodes); sci-rocket writes the same columns from its own per-sample totals.
 # "mtDNA" names where the read maps -- the mitochondrial genome -- not the molecule.
-COL_EXONIC = "% exonic reads (of uniquely mapped reads, called cells)"
-COL_INTRONIC = "% intronic reads (of uniquely mapped reads, called cells)"
-COL_INTERGENIC = "% intergenic reads (of uniquely mapped reads, called cells)"
-COL_MTDNA = "% mtDNA reads (of uniquely mapped reads, called cells)"
-COL_EXONIC_AS = "% exonic antisense reads (of uniquely mapped reads, called cells)"
-COL_INTRONIC_AS = "% intronic antisense reads (of uniquely mapped reads, called cells)"
+COL_EXONIC = "% exonic reads (of mapped reads, called cells)"
+COL_INTRONIC = "% intronic reads (of mapped reads, called cells)"
+COL_INTERGENIC = "% intergenic reads (of mapped reads, called cells)"
+COL_MTDNA = "% mtDNA reads (of mapped reads, called cells)"
+COL_EXONIC_AS = "% exonic antisense reads (of mapped reads, called cells)"
+COL_INTRONIC_AS = "% intronic antisense reads (of mapped reads, called cells)"
 
 
 # ---------------------------------------------------------------------------
@@ -339,7 +339,7 @@ def add_cellreads_metrics(read_stats: Path, barcodes: Path) -> Dict[str, str]:
     Compute CellReads-derived percentages as strings with '%' suffix.
 
     Percentages are computed over the called cells only (the barcodes in
-    *barcodes*), against ``genomeU`` as the denominator. Note that ``mito``
+    *barcodes*), against ``genomeU + genomeM`` as the denominator. Note that ``mito``
     overlaps ``exonic``/``intronic`` -- it is a chromosome-level flag, not a
     separate region category -- so it is reported alongside them rather than
     summed into a total.
@@ -371,12 +371,13 @@ def add_cellreads_metrics(read_stats: Path, barcodes: Path) -> Dict[str, str]:
         filtered_df = stats_df.loc[stats_df.index.intersection(filtered_cbs)]
         summed = filtered_df.sum(numeric_only=True)
 
-        # STARsolo records the region flags (exonic / intronic / exonicAS /
-        # intronicAS / mito) only for reads with a unique genomic alignment, so
-        # genomeU is the denominator. Including genomeM would add multimapped
-        # reads that can never appear in any numerator, deflating every
-        # percentage and inflating the intergenic residual below.
-        genome_total = summed.get("genomeU", 0) or None
+        # STARsolo sets the region flags (exonic / intronic / exonicAS /
+        # intronicAS / mito) from all of a read's alignments, so multimapping
+        # reads are flagged too, and the denominator is every mapped read:
+        # genomeU (unique) plus genomeM (multimapping). Over genomeU alone every
+        # percentage was inflated, and the intergenic residual below could go
+        # negative. The four region flags are exclusive, so it cannot now.
+        genome_total = (summed.get("genomeU", 0) + summed.get("genomeM", 0)) or None
 
         out: Dict[str, str] = {}
 
@@ -484,8 +485,8 @@ def parse_scirocket_run(js_path: Path) -> List[Dict[str, object]]:
         intronic_as = stats.get("total_intronicAS_reads", 0)
 
         # exonic / intronic / intergenic / exonicAS / intronicAS are mutually
-        # exclusive region categories that partition the uniquely-mapped genomic
-        # reads, so together they are the denominator. mito is a chromosome-level
+        # exclusive region categories that partition the mapped genomic reads,
+        # so together they are the denominator. mito is a chromosome-level
         # flag that overlaps them -- a mitochondrial read is also exonic or
         # intronic -- so including it would count those reads twice and deflate
         # every percentage. It is reported against the same denominator instead.

@@ -1294,7 +1294,7 @@
                     credit: { name: "Michael Schiffer", url: "https://unsplash.com/michael_schiffer_design" },
                     stats: [
                         { label: "Noise (% UMIs in non-cell barcodes)", value: m.noise_pct },
-                        { label: "% intronic reads (of uniquely mapped reads)", value: m.intronic_pct },
+                        { label: "% intronic reads (of mapped reads)", value: m.intronic_pct },
                         { label: "% rRNA reads (of mapped reads, primary alignment)", value: m.rrna_mapped_pct },
                         { label: "% rRNA reads (of multimapped reads, primary alignment)", value: m.rrna_multi_primary_pct },
                         { label: "% mtDNA reads (of mapped reads, primary alignment)", value: m.mtdna_mapped_pct },
@@ -1946,19 +1946,19 @@
             const combos = [
                 {
                     id: "plot1",
-                    x: "IntronicPercent", xLabel: "% intronic reads (of uniquely mapped)",
+                    x: "IntronicPercent", xLabel: "% intronic reads (of mapped reads)",
                     y: "MTPercent", yLabel: "% mtDNA reads (of mapped)",
                     title: "% Intronic vs % mtDNA Reads"
                 },
                 {
                     id: "plot2",
-                    x: "IntronicPercent", xLabel: "% intronic reads (of uniquely mapped)",
+                    x: "IntronicPercent", xLabel: "% intronic reads (of mapped reads)",
                     y: "rRNAPercent", yLabel: "% rRNA reads (of mapped)",
                     title: "% Intronic vs % rRNA Reads"
                 },
                 {
                     id: "plot3",
-                    x: "IntronicPercent", xLabel: "% intronic reads (of uniquely mapped)",
+                    x: "IntronicPercent", xLabel: "% intronic reads (of mapped reads)",
                     y: "MappedReads", yLabel: "Mapped reads",
                     title: "% Intronic Reads vs Mapped Reads"
                 },

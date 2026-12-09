@@ -41,7 +41,7 @@ Options:
 
 Cases:
   merge_cells           cells named '<sample>:<barcode>', obs['sample'], members in uns
-  merge_cellsweep       each sample's CellSweep values carried in its own object;
+  merge_cellsweep       each sample's CellSweep values carried in its own object (beta too);
                         ambient_hat averaged over the cells, each sample's kept
   merge_genes           a sample counted against other genes is refused
   merge_shared          one library under two names is warned about
@@ -176,9 +176,13 @@ assert "merge_cellsweep" \
                               F.alpha_hat() + [x + G.ALPHA_SHIFT for x in F.alpha_hat()])
                   and np.array_equal(dense(a.layers['cellsweep']), np.vstack([F.denoised(F.counts())] * 2))
                   and np.allclose(a.var['ambient_hat'], [F.ambient_hat(j) * (1 + G.AMBIENT_SCALE) / 2 for j in range(len(F.GENE_IDS))])
-                  and np.allclose(a.var['ambient_hat:S2'], [F.ambient_hat(j) * G.AMBIENT_SCALE for j in range(len(F.GENE_IDS))]),
-                  'alpha_hat, the denoised layer and ambient_hat per sample'))(read_h5ad(A[0])))" \
-    "each sample's CellSweep values from its own object; ambient_hat averaged over cells" \
+                  and np.allclose(a.var['ambient_hat:S2'], [F.ambient_hat(j) * G.AMBIENT_SCALE for j in range(len(F.GENE_IDS))])
+                  and np.isclose(a.uns['cellsweep_beta'], F.CS_BETA + G.BETA_SHIFT / 2)
+                  and np.isclose(a.uns['cellsweep_beta:S1'], F.CS_BETA)
+                  and np.isclose(a.uns['cellsweep_beta:S2'], F.CS_BETA + G.BETA_SHIFT)
+                  and list(a.obs['cellsweep_celltype'].astype(str)) == ['fixture'] * a.n_obs,
+                  f\"alpha_hat, the denoised layer, ambient_hat and beta per sample; uns {sorted(a.uns.keys())}\"))(read_h5ad(A[0])))" \
+    "each sample's CellSweep values from its own object; ambient_hat and beta averaged over cells" \
     "$POOLED"
 
 if run_logged "$BCA_TEST_LOGDIR/sample_groups_merge_genes.log" "$PYTHON" "$MERGE_TOOL" --group_id BAD \

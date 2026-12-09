@@ -22,7 +22,12 @@ them instead of a succession of partial h5ads.
                                          left reads 'singlet'; how many went
     layers['cellsweep']                  --cellsweep_h5ad, CellSweep's denoised counts
     obs['is_empty' / 'celltype' /        --cellsweep_h5ad; a barcode CellSweep called
-        'alpha_hat']                     empty is absent from it and reads empty here
+        'alpha_hat' /                    empty is absent from it and reads empty here.
+        'contamination_fraction']        celltype is the Leiden input ('unclustered' for
+                                         a cell the clustering's filters left out)
+    obs['cellsweep_celltype']            --cellsweep_h5ad, the cell type CellSweep fitted
+                                         the cell to (its z_hat, by name)
+    uns['cellsweep_beta']                --cellsweep_h5ad, its global contamination beta
     var['ambient_hat']                   --cellsweep_h5ad
 
 Both annotation inputs are optional; without either, this is the plain triplet ->
@@ -54,8 +59,20 @@ logging.basicConfig(
 logger = logging.getLogger("MtxToH5ad")
 
 # CellSweep's per-cell and per-gene results, as they are named in its own output
-CS_OBS_COLS = ["is_empty", "celltype", "alpha_hat"]
+CS_OBS_COLS = ["is_empty", "celltype", "alpha_hat", "contamination_fraction"]
 CS_VAR_COLS = ["ambient_hat"]
+
+# Its fitted cell type (1-based rows of the names in uns), carried as a label
+CS_Z_COL = "z_hat"
+CS_NAMES_KEY = "celltype_names"
+CS_FINAL_CELLTYPE_COL = "cellsweep_celltype"
+
+# Its global (bulk) contamination fraction, beta, renamed into the pipeline's namespace
+CS_BETA_KEY = "beta_hat"
+CS_BETA_UNS = "cellsweep_beta"
+
+# The celltype of a barcode CellSweep called empty, as run_cellsweep.py labels it
+EMPTY_LABEL = "empty"
 
 
 def denoised_layer(adata, cs):
@@ -112,7 +129,8 @@ def merge_cellsweep(adata, cellsweep_h5ad):
     # CellSweep returns only the barcodes it did not call empty (run_cellsweep.py passes
     # keep_empties=False), so every other barcode was called empty: is_empty True and
     # celltype 'empty', as run_cellsweep.py labels it. No ambient fraction was estimated
-    # for them, so alpha_hat stays NaN rather than a value a mean would pick up.
+    # for them, so alpha_hat and contamination_fraction stay NaN rather than a value a
+    # mean would pick up.
     for col in CS_OBS_COLS:
         if col not in cs.obs:
             logger.warning(f"CellSweep output carries no obs['{col}']; skipped")
@@ -123,9 +141,9 @@ def merge_cellsweep(adata, cellsweep_h5ad):
             s = s.reindex(adata.obs_names, fill_value=True)
         elif col == "celltype":
             s = s.astype("category")
-            if "empty" not in s.cat.categories:
-                s = s.cat.add_categories(["empty"])
-            s = s.reindex(adata.obs_names).fillna("empty")
+            if EMPTY_LABEL not in s.cat.categories:
+                s = s.cat.add_categories([EMPTY_LABEL])
+            s = s.reindex(adata.obs_names).fillna(EMPTY_LABEL)
         else:
             s = s.reindex(adata.obs_names)
         adata.obs[col] = s
@@ -136,7 +154,51 @@ def merge_cellsweep(adata, cellsweep_h5ad):
         else:
             logger.warning(f"CellSweep output carries no var['{col}']; skipped")
 
+    final = fitted_celltype(cs)
+    if final is not None:
+        final = final.reindex(adata.obs_names).fillna(EMPTY_LABEL)
+        adata.obs[CS_FINAL_CELLTYPE_COL] = final
+        if "celltype" in adata.obs:
+            called = ~adata.obs["is_empty"].astype(bool) if "is_empty" in adata.obs else slice(None)
+            moved = (adata.obs.loc[called, "celltype"].astype(str) != final[called].astype(str)).sum()
+            logger.info(f"CellSweep fitted {int(moved)} cells to another cell type than their Leiden cluster")
+
+    if CS_BETA_KEY in cs.uns:
+        adata.uns[CS_BETA_UNS] = float(cs.uns[CS_BETA_KEY])
+    else:
+        logger.warning(f"CellSweep output carries no uns['{CS_BETA_KEY}']; skipped")
+
     return adata
+
+
+def fitted_celltype(cs):
+    """
+    The cell type CellSweep fitted each of its barcodes to, by name: its ``obs['z_hat']``
+    is the 1-based row of ``uns['celltype_names']`` (-1 for an empty droplet). Its burn-in
+    may move a cell away from its input cluster, and the denoised counts were computed
+    against this one. None when either half is missing.
+    """
+    import numpy as np
+    import pandas as pd
+
+    if CS_Z_COL not in cs.obs or CS_NAMES_KEY not in cs.uns:
+        logger.warning(f"CellSweep output carries no obs['{CS_Z_COL}'] or uns['{CS_NAMES_KEY}']; "
+                       f"obs['{CS_FINAL_CELLTYPE_COL}'] skipped")
+        return None
+
+    names = [str(n) for n in np.asarray(cs.uns[CS_NAMES_KEY]).ravel()]
+    z = pd.to_numeric(cs.obs[CS_Z_COL], errors="coerce").to_numpy()
+    valid = np.isfinite(z) & (z >= 1)
+    if (z[valid] > len(names)).any():
+        raise ValueError(
+            f"CellSweep's obs['{CS_Z_COL}'] reaches {int(z[valid].max())}, but uns['{CS_NAMES_KEY}'] "
+            f"names only {len(names)} cell types"
+        )
+
+    labels = np.full(len(z), EMPTY_LABEL, dtype=object)
+    labels[valid] = [names[int(k) - 1] for k in z[valid]]
+    categories = list(dict.fromkeys(names + [EMPTY_LABEL]))
+    return pd.Series(pd.Categorical(labels, categories=categories), index=cs.obs_names)
 
 
 def write_versions(path, process):

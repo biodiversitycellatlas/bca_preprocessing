@@ -606,10 +606,12 @@ def mt_rrna_values(stats: Dict[str, str]) -> Dict[str, Optional[str]]:
 def parse_starsolo_intronic(path: Optional[str]) -> Any:
     """Compute intronic fraction from a STARsolo ``CellReads.stats`` file.
 
-    STARsolo records the region flags (``exonic``, ``intronic``, ``exonicAS``,
-    ``intronicAS``, ``mito``) only for reads with a unique genomic alignment, so
-    ``genomeU`` is the denominator; ``genomeM`` reads can never appear in the
-    numerator and would deflate the fraction.  The ``CBnotInPasslist`` summary
+    STARsolo sets the region flags (``exonic``, ``intronic``, ``exonicAS``,
+    ``intronicAS``, ``mito``) from all of a read's alignments, so multimapping
+    reads are flagged too; ``genomeU`` counts the uniquely mapped reads and
+    ``genomeM`` the multimapping ones, and the denominator is both. Over
+    ``genomeU`` alone the fraction is inflated, and for a barcode of mostly
+    multimapping reads goes above 1.  The ``CBnotInPasslist`` summary
     row aggregates reads whose barcode was not in the passlist and is skipped.
 
     Columns are resolved by header name rather than position, since the column
@@ -634,19 +636,27 @@ def parse_starsolo_intronic(path: Optional[str]) -> Any:
                 return "N/A"
 
             i_intronic, i_genome_u = idx["intronic"], idx["genomeU"]
-            needed = max(i_intronic, i_genome_u)
+            i_genome_m = idx.get("genomeM")
+            if i_genome_m is None:
+                sys.stderr.write(
+                    f"Warning: no 'genomeM' column in {path}; the intronic fraction is "
+                    "over uniquely mapped reads only\n"
+                )
+            needed = max(i_intronic, i_genome_u, i_genome_m if i_genome_m is not None else 0)
 
             intronic_sum = 0
-            genome_unique = 0
+            genome_mapped = 0
             for line in fh:
                 parts = line.rstrip("\n").split("\t")
                 if len(parts) <= needed or parts[0] == "CBnotInPasslist":
                     continue
                 intronic_sum += int(parts[i_intronic])
-                genome_unique += int(parts[i_genome_u])
+                genome_mapped += int(parts[i_genome_u])
+                if i_genome_m is not None:
+                    genome_mapped += int(parts[i_genome_m])
 
-        if genome_unique > 0:
-            return intronic_sum / genome_unique
+        if genome_mapped > 0:
+            return intronic_sum / genome_mapped
     except Exception:
         pass
     return "N/A"
@@ -1785,7 +1795,7 @@ def main() -> None:
     global_cols = [
         "Sample", "Mapper", "% Mapped Reads", "N cells", "Saturation",
         "Reads Needed for Target Saturation", "Noise (% UMIs non-cell barcodes)",
-        "Median Transcripts Per Cell", "% intronic reads (of uniquely mapped reads)",
+        "Median Transcripts Per Cell", "% intronic reads (of mapped reads)",
         "% rRNA reads (of mapped reads)", "% rRNA reads (of uniquely mapped reads)",
         "% mtDNA reads (of mapped reads)", "% mtDNA reads (of mapped reads, called cells)",
     ]

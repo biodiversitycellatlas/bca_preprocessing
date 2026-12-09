@@ -172,6 +172,7 @@ workflow BCA_PREPROCESSING {
                     mapping_out.featurecount_txt,
                     mapping_out.antisense_txt,
                     mapping_out.star_cellreads,
+                    mapping_out.barcode_reads,
                     sample_groups.map { groups -> groups.filtering_report }
                 )
                 ch_versions = ch_versions.mix(metacell_workflow.out.versions)
