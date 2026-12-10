@@ -1412,6 +1412,15 @@
                 ? ""
                 : `<tr><td>UMI cutoff from STARsolo</td><td>${starCutoff.toLocaleString()}</td></tr>`;
 
+            // cellfilter_method = "published_barcodes": the cells are those of a publication's list
+            const pub = c.published_list;
+            const pubRow = !pub
+                ? ""
+                : `<tr><td>Cells from the published list</td><td>${Number(String(c.num_cells).replace(/,/g, "")).toLocaleString()} of ${pub.n_listed == null ? "?" : pub.n_listed.toLocaleString()} listed` +
+                  [pub.n_not_found ? `${pub.n_not_found.toLocaleString()} not among the sample's barcodes` : "",
+                   pub.n_without_counts ? `${pub.n_without_counts.toLocaleString()} without a UMI left out` : ""]
+                      .filter(Boolean).map((t, i, a) => (i === 0 ? " (" : "") + t + (i === a.length - 1 ? ")" : "")).join("; ") + `</td></tr>`;
+
             document.getElementById("cellcalling").innerHTML = `
         <h3>Cell Calling</h3>
 
@@ -1424,6 +1433,7 @@
                   <tr><td>Expected Number of Cells</td><td>${c.expected_cells.toLocaleString()}</td></tr>
                   <tr><td>Number of Cells</td><td>${c.num_cells.toLocaleString()}</td></tr>
                   <tr><td>UMI cutoff for Cell Calling</td><td>${c.umi_threshold.toLocaleString()}</td></tr>
+                  ${pubRow}
                   ${sdRow}
                   ${starRow}
                 </tbody>

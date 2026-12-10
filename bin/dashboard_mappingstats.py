@@ -212,9 +212,18 @@ def load_secondderiv_stats(matrix_dir: Path) -> Dict[str, object]:
 
     Returns ``{}`` unless ``cellfilter_method = "second_derivative"`` was used, in
     which case the mapper's own cell set was replaced and these values describe
-    the cells that were actually retained.
+    the cells that were actually retained. ``"published_barcodes"`` replaces it as
+    well, with the cells of a published list, and writes the same statistics to
+    ``filtered_published`` instead (see ``cell_call_dir``).
     """
-    return _read_first_json(sorted((matrix_dir / "filtered_secondderiv").glob("*secondderiv_statistics.json")))
+    return _read_first_json(sorted((matrix_dir / "filtered_secondderiv").glob("*secondderiv_statistics.json"))
+                            + sorted((matrix_dir / "filtered_published").glob("*_published_statistics.json")))
+
+
+def cell_call_dir(matrix_dir: Path, stats: Dict[str, object]) -> Path:
+    """The directory holding the matrix of the cells *stats* describe (load_secondderiv_stats)."""
+    published = stats.get("cell_call") == "published_barcodes"
+    return matrix_dir / ("filtered_published" if published else "filtered_secondderiv")
 
 
 def load_matrix_stats(gene_dir: Path) -> Dict[str, object]:
@@ -1004,7 +1013,7 @@ def process_star_samples(
         # only, so the cell set comes from the matrix that FILTER_MATRICES wrote.
         sd_stats = load_secondderiv_stats(gene_dir)
         if sd_stats:
-            filt_barcodes = gene_dir / "filtered_secondderiv" / "filtered" / "barcodes.tsv.gz"
+            filt_barcodes = cell_call_dir(gene_dir, sd_stats) / "filtered" / "barcodes.tsv.gz"
         else:
             filt_barcodes = gene_dir / "filtered" / "barcodes.tsv.gz"
 
@@ -1017,9 +1026,9 @@ def process_star_samples(
             )
 
         if sd_stats:
-            row["UMI cutoff used for cell calling"] = sd_stats.get(
-                "umi_threshold_applied", row.get("UMI cutoff used for cell calling")
-            )
+            # None for a published cell list, which has no cutoff: STARsolo's own stays shown
+            if sd_stats.get("umi_threshold_applied") is not None:
+                row["UMI cutoff used for cell calling"] = sd_stats["umi_threshold_applied"]
             for key, col_name in (
                 ("estimated_cells", "N cells"),
                 ("median_umis_per_cell", "Median UMI Counts per Cell"),

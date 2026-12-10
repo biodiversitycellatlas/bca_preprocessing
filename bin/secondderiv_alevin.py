@@ -20,7 +20,9 @@ Two subcommands, so the USA-aware matrix loader has a single definition:
 ``filter``
     Keep the cells at or above a UMI cutoff and recompute the cell-level summary
     statistics, in the same JSON schema ``secondderiv_filter_matrices.py`` writes
-    for STARsolo, so the dashboard reads both through one code path.
+    for STARsolo, so the dashboard reads both through one code path. ``--cells``
+    keeps a given list of cells instead (``cellfilter_method =
+    "published_barcodes"``), as the STARsolo script does.
 
 Which blocks count towards a cell's UMI total is set by ``--counts``, and must be
 the same choice that is made for the downstream matrix (``collapse_alevin_usa.py``,
@@ -78,10 +80,14 @@ def parse_args() -> argparse.Namespace:
     add_counts(umis)
 
     filt = sub.add_parser(
-        "filter", help="Filter cells on a UMI cutoff and recompute cell-level statistics."
+        "filter", help="Filter cells on a UMI cutoff, or to a list of cells, and recompute cell-level statistics."
     )
     filt.add_argument("-d", "--dir", required=True, help="alevin-fry quant matrix directory")
-    filt.add_argument("-c", "--cutoff", required=True, type=int, help="UMI cutoff threshold for filtering cells")
+    keep = filt.add_mutually_exclusive_group(required=True)
+    keep.add_argument("-c", "--cutoff", type=int, help="UMI cutoff threshold for filtering cells")
+    keep.add_argument("--cells", default=None,
+                      help="Keep these cells instead, one barcode per line as quants_mat_rows.txt spells "
+                           "them (published_barcodes.py cells); those without a UMI are left out and counted")
     filt.add_argument("-o", "--outdir", required=True, help="Output directory for the filtered matrix")
     filt.add_argument("-s", "--stats", default="secondderiv_statistics.json", help="Output JSON file with the recomputed statistics")
     add_counts(filt)
@@ -168,7 +174,24 @@ def cmd_filter(args: argparse.Namespace) -> None:
     by_gene, _gene_names = gene_level(mat, columns, args.counts)
     totals = umis_per_cell(by_gene)
 
-    keep = np.where(totals >= args.cutoff)[0]
+    list_stats = {}
+    if args.cells:
+        wanted = set(_read_lines(args.cells))
+        on_axis = np.array([i for i, b in enumerate(barcodes) if b in wanted], dtype=np.int64)
+        keep = on_axis[totals[on_axis] > 0] if len(on_axis) else on_axis
+        if len(keep) == 0:
+            raise SystemExit(f"Error: none of the {len(wanted)} cells in {args.cells} has a UMI in this matrix.")
+        if len(keep) < len(on_axis):
+            print(f"Warning: {len(on_axis) - len(keep)} listed cells have no UMI in this matrix "
+                  f"and are left out", file=sys.stderr)
+        list_stats = {
+            "cell_call": "published_barcodes",
+            "n_listed_in_matrix": int(len(wanted)),
+            "n_listed_without_counts": int(len(on_axis) - len(keep)),
+            "n_listed_not_on_axis": int(len(wanted) - len(on_axis)),
+        }
+    else:
+        keep = np.where(totals >= args.cutoff)[0]
     if len(keep) == 0:
         raise SystemExit(
             f"Error: no cells found meeting the threshold of {args.cutoff} UMIs."
@@ -194,17 +217,19 @@ def cmd_filter(args: argparse.Namespace) -> None:
 
     json_data = {
         "estimated_cells": int(len(keep)),
-        "umi_threshold_applied": int(args.cutoff),
+        "umi_threshold_applied": None if args.cells else int(args.cutoff),
         "mean_umis_per_cell": float(np.mean(filtered_totals)),
         "median_umis_per_cell": float(np.median(filtered_totals)),
         "median_genes_per_cell": float(np.median(genes_per_cell)),
         "total_genes_detected": total_genes_detected,
+        **list_stats,
     }
 
     with open(args.stats, "w") as fh:
         json.dump(json_data, fh, indent=4)
 
-    print(f"Kept {len(keep)} of {len(barcodes)} barcodes at >= {args.cutoff} {args.counts} UMIs")
+    rule = f"listed in {args.cells}" if args.cells else f"at >= {args.cutoff} {args.counts} UMIs"
+    print(f"Kept {len(keep)} of {len(barcodes)} barcodes {rule}")
     print(f"Stats saved to: {args.stats}")
 
 

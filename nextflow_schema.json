@@ -191,10 +191,17 @@
                     "enum": ["starsolo", "alevin", "both", "alevin_starsolo", "alevin_subsampled_starsolo"]
                 },
                 "cellfilter_method": {
-                    "description": "How cells are called: 'star_solocellfilter' (each mapper's own filter: STARsolo's --soloCellFilter, alevin-fry's knee), 'second_derivative' or 'manual_cutoff'. The last two filter every mapper's matrix on a UMI cutoff.",
+                    "description": "How cells are called: 'star_solocellfilter' (each mapper's own filter: STARsolo's --soloCellFilter, alevin-fry's knee), 'second_derivative' or 'manual_cutoff', which filter every mapper's matrix on a UMI cutoff, or 'published_barcodes', which keeps exactly the cells of each sample's 'published_barcodes' list in the samplesheet. Under the other methods such a list only annotates the cells.",
                     "type": "string",
                     "default": "second_derivative",
-                    "enum": ["star_solocellfilter", "second_derivative", "manual_cutoff"]
+                    "enum": ["star_solocellfilter", "second_derivative", "manual_cutoff", "published_barcodes"]
+                },
+                "published_barcodes_min_match": {
+                    "description": "Least share of a sample's published cell list ('published_barcodes' samplesheet column) that must be found in its raw matrix under cellfilter_method = 'published_barcodes'. Below it the run stops with the likely reason (a library prefix left on the barcodes, another barcode form). Under the other methods the share of listed cells among the called ones is only warned about.",
+                    "type": "number",
+                    "default": 0.5,
+                    "minimum": 0,
+                    "maximum": 1
                 },
                 "alevin_usa_counts": {
                     "type": "string",

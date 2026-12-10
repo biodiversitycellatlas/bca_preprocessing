@@ -1466,6 +1466,18 @@
                                 <div class="plot" id="plot-csat"></div>
                                 <div class="plot-empty" id="creads-note"></div>
                             </div>
+                            <div class="panel hidden" id="panel-cpublished">
+                                <div class="panel-head">
+                                    <h4>Published cell list</h4>
+                                    <span class="badge push" id="cpublished-count"></span>
+                                </div>
+                                <div class="panel-sub" id="cpublished-sub">The cells a publication kept, from the samplesheet's 'published_barcodes'</div>
+                                <div class="control threshold-bar">
+                                    <label><input type="checkbox" id="cpublished"> Keep only cells in the published list</label>
+                                </div>
+                                <div class="plot" id="plot-cpublished"></div>
+                                <div class="plot-empty" id="cpublished-note"></div>
+                            </div>
                         </div>
 
                         <div class="section-head">
@@ -1851,6 +1863,7 @@
         ambient:      { label: "high ambient",     color: COLORS.excluded,  symbol: "square" },
         saturation:   { label: "low saturation",   color: COLORS.excluded,  symbol: "cross" },
         doublet:      { label: "doublet",          color: COLORS.excluded,  symbol: "diamond" },
+        not_published: { label: "not in the published list", color: COLORS.excluded, symbol: "x" },
     };
     const CELL_REASON_KEYS = Object.keys(CELL_REASONS);
     const CELL_BIT = Object.fromEntries(CELL_REASON_KEYS.map((k, i) => [k, 1 << i]));
@@ -2083,12 +2096,14 @@
      * minSaturation is a percentage. Doublets: excludeDoublets alone excludes the consensus
      * calls; doubletGroups, once a bar of the doublet card is clicked, lists the groups of
      * callers excluded instead (DOUBLET_GROUPS' bits), whatever the consensus says.
+     * onlyPublished keeps only the cells of the sample's published list (the samplesheet's
+     * 'published_barcodes'); a pooled member without a list is not judged by it.
      */
     function defaultCellState() {
         return {
             minUmis: null, maxUmis: null,
             maxMito: null, maxRrna: null, maxAlpha: null, minSaturation: null,
-            excludeDoublets: false, doubletGroups: null,
+            excludeDoublets: false, doubletGroups: null, onlyPublished: false,
         };
     }
     const CELL_RULE_KEYS = Object.keys(defaultCellState());
@@ -2181,7 +2196,7 @@
     function restoreCells(target, saved) {
         for (const k of CELL_RULE_KEYS) {
             if (!(k in saved)) continue;
-            if (k === "excludeDoublets") target[k] = !!saved[k];
+            if (k === "excludeDoublets" || k === "onlyPublished") target[k] = !!saved[k];
             else if (k === "doubletGroups") target[k] = Array.isArray(saved[k]) ? saved[k].map(Number).sort() : null;
             else target[k] = num(saved[k]);
             if (saved["_last_" + k] != null) target["_last_" + k] = Number(saved["_last_" + k]);
@@ -2239,6 +2254,7 @@
             cellSaturation: !!(C && C.saturation && C.saturation.some(v => v != null)),
             cellCallers: !!(C && C.doublet_callers),
             cellDoublets: !!(C && C.doublet),
+            cellPublished: !!(C && C.published),
             ambientGenes: !!(s.genes && s.genes.ambient_hat),
         };
     }
@@ -2279,6 +2295,7 @@
                 copyKeys(st.cells, src.cells, ["minUmis", "maxUmis", "maxMito", "maxRrna"]);
                 if (f.cellAlpha && c.cellAlpha) copyKeys(st.cells, src.cells, ["maxAlpha"]);
                 if (f.cellSaturation && c.cellSaturation) copyKeys(st.cells, src.cells, ["minSaturation"]);
+                if (f.cellPublished && c.cellPublished) st.cells.onlyPublished = src.cells.onlyPublished;
                 if (f.cellDoublets && c.cellDoublets) {
                     st.cells.excludeDoublets = src.cells.excludeDoublets;
                     // Groups of callers only mean the same where both callers' calls are there
@@ -2422,6 +2439,7 @@
             if (r.maxAlpha != null && C.alpha && C.alpha[i] != null && C.alpha[i] > r.maxAlpha) b |= B.ambient;
             if (r.minSaturation != null && sat[i] != null && sat[i] < r.minSaturation) b |= B.saturation;
             if (C.doublet && isDoublet(i)) b |= B.doublet;
+            if (r.onlyPublished && C.published && C.published[i] === 0) b |= B.not_published;
             mask[i] = b;
             totalUmis += u;
             if (!b) { nKept++; keptUmis += u; }
@@ -2908,7 +2926,10 @@
             settingRow("Sequencing saturation", cap.cellSaturation ? minText(r.minSaturation, 0, " %") : "not available",
                        cap.cellSaturation && r.minSaturation != null),
             settingRow("Doublets", doubletText, doubletOn),
-        ] : [settingRow("Per-cell data", "not in the summary", false)];
+        ].concat(cap.cellPublished || okSamples.some(o => capabilities(o).cellPublished)
+            ? [settingRow("Published cell list", !cap.cellPublished ? "not available"
+                          : r.onlyPublished ? "only listed cells kept" : "kept regardless", cap.cellPublished && r.onlyPublished)]
+            : []) : [settingRow("Per-cell data", "not in the summary", false)];
 
         // The blacklist counts its metacells and its pseudo-groups apart: the latter are there by default
         const nPseudo = PSEUDO_GROUPS.filter(id => st.blacklist.has(id)).length;
@@ -3272,6 +3293,7 @@
         }
 
         renderDoubletCard(s, cc);
+        renderPublishedCard(s, cc);
         renderSaturation(s, cc, dv);
         renderCellScatters(s, cc, dv);
     }
@@ -3307,6 +3329,67 @@
             r.excludeDoublets = next.length > 0;
         }
         edited("cells");
+    }
+
+    // A cell's place in the published list: 1 listed, 0 not, "none" a pooled member without a list
+    const publishedKey = (C, i) => C.published[i] == null ? "none" : C.published[i];
+    const PUBLISHED_CATS = [[1, "In the published list", "#17695f"], [0, "Not in the list", "#b9c4d0"],
+                            ["none", "No list (member sample)", "#e1e0d9"]];
+
+    /*
+     * The published cell list: the called cells in it and not in it, each split into those the
+     * cell level keeps and excludes, and the switch keeping only the listed ones. Shown once any
+     * sample of the report has a list.
+     */
+    function renderPublishedCard(s, cc) {
+        const C = s.cells;
+        const r = cstate();
+        const anyList = okSamples.some(o => o.cells && o.cells.published);
+        document.getElementById("panel-cpublished").classList.toggle("hidden", !anyList);
+        if (!anyList) return;
+        const has = !!C.published;
+        const box = document.getElementById("cpublished");
+        box.disabled = !has;
+        box.checked = has && !!r.onlyPublished;
+        availability("panel-cpublished", "plot-cpublished", "cpublished-note", has,
+                     "No published cell list for this sample: give one in the samplesheet's 'published_barcodes' column.");
+        const nNot = has ? cellsWith(cc, CELL_BIT.not_published) : 0;
+        setBadge("cpublished-count", [CELL_REASONS.not_published], nNot ? `${count(nNot, "cell")} excluded` : "");
+        const sub = document.getElementById("cpublished-sub");
+        if (!has) { sub.textContent = "The cells a publication kept, from the samplesheet's 'published_barcodes'"; return; }
+
+        const rows = PUBLISHED_CATS.map(([k, label]) => ({ k, label, kept: 0, excl: 0 }));
+        for (let i = 0; i < cc.n; i++) {
+            const row = rows.find(d => d.k === publishedKey(C, i));
+            if (cc.mask[i]) row.excl++; else row.kept++;
+        }
+        const shown = rows.filter(d => d.kept + d.excl > 0 || d.k !== "none");
+        const info = s.published_list;
+        const nIn = shown[0].kept + shown[0].excl;
+        sub.textContent = info && info.n_listed != null
+            ? `${fmt(nIn, 0)} of the ${fmt(info.n_listed, 0)} listed cells are among this sample's ${fmt(cc.n, 0)} cells`
+            : `${fmt(nIn, 0)} of this sample's ${fmt(cc.n, 0)} cells are in the published list`;
+
+        const ys = shown.map(d => d.label);
+        const bar = (name, color, xs) => ({
+            type: "bar", orientation: "h", name, y: ys, x: xs, marker: { color },
+            hovertemplate: `%{y}: <b>%{x:,} cells</b> ${name}<extra></extra>`,
+        });
+        const totals = shown.map(d => d.kept + d.excl);
+        Plotly.react(document.getElementById("plot-cpublished"), [
+            bar("kept", COLORS.kept, shown.map(d => d.kept)),
+            bar("excluded", COLORS.excluded, shown.map(d => d.excl)),
+        ], layout({
+            barmode: "stack",
+            margin: { l: 150, r: 15, t: 10, b: 45 },
+            xaxis: { title: { text: "Cells" }, range: [0, Math.max(1, ...totals) * 1.35], fixedrange: true },
+            yaxis: { autorange: "reversed", fixedrange: true },
+            dragmode: false,
+            annotations: shown.map((d, g) => ({
+                x: totals[g], y: d.label, xref: "x", yref: "y", xanchor: "left", showarrow: false, xshift: 4,
+                text: `${fmt(totals[g], 0)} (${fmt(pct(totals[g], cc.n), 1)} %)`, font: { size: 11, color: "#6b6b6b" },
+            })),
+        }), THRESHOLD_CONFIG);
     }
 
     function renderDoubletCard(s, cc) {
@@ -3584,7 +3667,11 @@
         ["status", "Filter status", () => true],
         ["member", "Member sample", (s) => !!(s.cells.member && s.members && s.members.length > 1)],
         ["doublet", "Doublet calls", (s) => !!s.cells.doublet],
+        ["published", "Published list", (s) => !!s.cells.published],
     ];
+    // ... and one per annotation the published list carries (cell type etc.), keyed "pub:<column>"
+    const publishedColourings = (s) => Object.keys(s.cells.published_annotations || {})
+        .map(col => ["pub:" + col, "Published: " + col.replace(/_/g, " "), () => true]);
 
     // What the scatter shows; kept across samples where the sample has it
     // c null: the member samples where the sample pools several, else the filter status
@@ -3676,7 +3763,7 @@
 
     function renderCellScatters(s, cc, dv) {
         const options = CELL_METRICS.filter(m => m.ok(s));
-        const colourings = CELL_COLOURINGS.filter(([, , ok]) => ok(s));
+        const colourings = CELL_COLOURINGS.filter(([, , ok]) => ok(s)).concat(publishedColourings(s));
         renderCellScatter(s, cc, dv, "a", options, colourings);
 
         // The quick views the sample has, the one shown marked
@@ -3738,6 +3825,17 @@
             traces = categoryTraces(ax.vals, ay.vals, hover,
                                     C.doublet_callers ? (i) => C.doublet_callers[i] == null ? "none" : C.doublet_callers[i]
                                                       : (i) => C.doublet[i] === 1 ? 1 : 0, cats);
+        } else if (pick.c === "published") {
+            groupOf = (i) => String(publishedKey(C, i));
+            traces = categoryTraces(ax.vals, ay.vals, hover, (i) => publishedKey(C, i), PUBLISHED_CATS);
+        } else if (pick.c.startsWith("pub:")) {
+            // The list's own categories, in its colours where it gives them; unlisted cells grey
+            const A = C.published_annotations[pick.c.slice(4)];
+            const key = (i) => A.codes[i] == null ? "none" : A.codes[i];
+            groupOf = (i) => String(key(i));
+            const cats = A.categories.map((c, k) => [k, c, A.colours ? A.colours[k] : CATEGORICAL[k % CATEGORICAL.length]])
+                .concat([["none", "Not in the list", "#e1e0d9"]]);
+            traces = categoryTraces(ax.vals, ay.vals, hover, key, cats);
         } else {
             // A third metric, continuously; cells without a value in grey beneath
             const mc = CELL_METRIC[pick.c];
@@ -3869,6 +3967,7 @@
             st.cells.excludeDoublets = e.target.checked;
             st.cells.doubletGroups = null;
         });
+        document.getElementById("cpublished").onchange = (e) => change(st => { st.cells.onlyPublished = e.target.checked; });
         document.getElementById("csat-log").onchange = (e) => { _satLog = e.target.checked; scheduleRender(); };
         document.getElementById("cxy-views").onclick = (e) => {
             const btn = e.target.closest ? e.target.closest("button[data-view]") : null;
@@ -5927,6 +6026,8 @@
                     exclude_doublets: excludedDoubletGroups(r) ? excludedDoubletGroups(r).length > 0 : r.excludeDoublets,
                     // null: the consensus calls; a list: the groups of callers excluded instead
                     exclude_doublet_groups: excludedDoubletGroups(r) ? excludedDoubletGroups(r).map(b => DOUBLET_GROUP_NAMES[b]) : null,
+                    // Only the cells of the sample's published list (reason 'not_published' for the others)
+                    only_published: !!r.onlyPublished,
                 },
                 metacell_rules: {
                     max_mito_pct: st.maxMito,
@@ -6067,6 +6168,7 @@
                 minUmis: cr.min_umis, maxUmis: cr.max_umis,
                 maxMito: cr.max_mito_pct, maxRrna: cr.max_rrna_pct, maxAlpha: cr.max_alpha_hat,
                 minSaturation: cr.min_saturation_pct, excludeDoublets: cr.exclude_doublets,
+                onlyPublished: !!cr.only_published,
                 doubletGroups: Array.isArray(cr.exclude_doublet_groups)
                     ? cr.exclude_doublet_groups.map(n => groupBits[n]).filter(b => b != null) : null,
             });

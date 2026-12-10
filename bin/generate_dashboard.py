@@ -47,6 +47,9 @@ _SOLO_GENE_DIRS: List[str] = ["GeneFull_Ex50pAS", "Gene"]
 # Subdirectory of a gene-model directory holding the second-derivative outputs.
 _SECONDDERIV_DIR: str = "filtered_secondderiv"
 
+# Subdirectory holding a published cell list's (cellfilter_method = "published_barcodes").
+_PUBLISHED_DIR: str = "filtered_published"
+
 # Candidate locations for optional cell-filtering outputs (checked in order).
 _CELLSWEEP_ROOTS:  List[str] = ["cell_filtering/cellsweep", "cellsweep"]
 
@@ -1210,6 +1213,10 @@ def _discover_starsolo_samples(
                 candidate = _probe(os.path.join(sd_path, fname))
                 if candidate:
                     files.setdefault(key, candidate)
+            # A published cell list as the cell call (cellfilter_method = "published_barcodes")
+            candidate = _probe(os.path.join(gene_path, _PUBLISHED_DIR, f"{analytical_id}_published_statistics.json"))
+            if candidate:
+                files.setdefault("sd_stats", candidate)
 
             # With a multi-gene matrix (star_soloMultiMappers EM etc.) the cutoff was read off
             # a curve derived from that matrix, <id>_<type>_UMIperCellSorted.txt; it replaces
@@ -1337,6 +1344,11 @@ def _discover_alevinfry_samples(
             candidate = _probe(os.path.join(sd_path, fname))
             if candidate:
                 files[key] = candidate
+        candidate = _probe(os.path.join(
+            sample_path, f"{analytical_id}_counts", "alevin", _PUBLISHED_DIR, f"{analytical_id}_published_statistics.json"
+        ))
+        if candidate:
+            files["sd_stats"] = candidate
 
         # Per-cell metrics JSON (same location as STARsolo)
         pc = _probe(os.path.join(
@@ -1940,6 +1952,15 @@ def main() -> None:
         # has to label differently.
         total_genes_scope = "reference" if using_alevin else "detected"
         sd_stats = _safe_read_json(files.get("sd_stats"))
+        # cellfilter_method = "published_barcodes" writes the same statistics for the cells of
+        # the sample's published list (SUBSET_PUBLISHED_CELLS), without a cutoff
+        published_list = None
+        if sd_stats and sd_stats.get("cell_call") == "published_barcodes":
+            published_list = {
+                "n_listed":         sd_stats.get("n_listed", sd_stats.get("n_listed_in_matrix")),
+                "n_without_counts": sd_stats.get("n_listed_without_counts"),
+                "n_not_found":      sd_stats.get("n_listed_not_on_axis"),
+            }
         if sd_stats:
             sd_cutoff     = sd_stats.get("umi_threshold_applied")
             umi_threshold = sd_cutoff if sd_cutoff is not None else umi_threshold
@@ -2106,6 +2127,7 @@ def main() -> None:
                 "umi_threshold":  umi_threshold,
                 "secondderiv_cutoff": sd_cutoff,
                 "starsolo_cutoff":    starsolo_cutoff,
+                "published_list":     published_list,
             },
             "taxonomy_sankey": extract_sankey_data(files.get("sankey")),
             "per_cell_sampling": per_cell_sampling,

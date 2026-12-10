@@ -68,6 +68,10 @@ AMBIENT_VAR_COL = "ambient_hat"
 # The member sample of each cell of a pooled filtering_report group, and the group's
 # members as merge_group_h5ad.py recorded them
 MEMBER_COL = "sample"
+# A publication's list of the sample's cells (published_barcodes.annotate): whether each
+# cell is in it, and the list's own annotations, obs['published_<column>']
+PUBLISHED_COL = "in_published_list"
+PUBLISHED_PREFIX = "published_"
 MEMBERS_UNS = "group_members"
 
 SUMMARY_SCHEMA = "bca_metacell_summary"
@@ -433,7 +437,10 @@ def summarize_cells(adata, qc, order, mode):
         alpha_hat, null without it), doublet_callers (which tools called the cell a
         doublet: 1 Scrublet, 2 scDblFinder, 3 both, 0 neither; null for a cell no tool
         evaluated, and the whole array null without the tools' calls), scrublet_score
-        and scdblfinder_score (each tool's score, null without it)
+        and scdblfinder_score (each tool's score, null without it), published (1 for a cell
+        of the sample's published list, 0 for one not in it, null for a pooled member
+        without a list; absent without any list) and published_annotations (the list's
+        annotations, see published_annotations)
 
     The report filters single cells on these and re-sums each metacell over the cells
     it keeps; ``apply_metacell_filter.py`` takes the barcodes it excludes as listed.
@@ -463,7 +470,7 @@ def summarize_cells(adata, qc, order, mode):
             if f"{name}_score" in adata.obs.columns:
                 scores[name] = [_r(v) for v in pd.to_numeric(adata.obs[f"{name}_score"], errors="coerce")]
 
-    return {
+    out = {
         "barcodes": [str(b) for b in adata.obs_names],
         "group": [position[g] for g in groups],
         "umis": [_r(v, 2) for v in qc["total_umis"]],
@@ -476,6 +483,49 @@ def summarize_cells(adata, qc, order, mode):
         "scrublet_score": scores.get("scrublet"),
         "scdblfinder_score": scores.get("scdblfinder"),
     }
+    if PUBLISHED_COL in adata.obs.columns:
+        out["published"] = [None if pd.isna(v) else int(bool(v)) for v in adata.obs[PUBLISHED_COL].astype(object)]
+        out["published_annotations"] = published_annotations(adata)
+    return out
+
+
+def published_annotations(adata):
+    """
+    The published list's annotations, coded to keep the report small:
+    ``{column: {categories: [...], codes: [index or null per cell], colours: [hex per
+    category] or null}}``, keyed by the list's own column name (cell_type, not
+    published_cell_type). Colours are the list's palette (uns['published_<column>_colors']).
+    """
+    out = {}
+    for name in adata.obs.columns:
+        if not name.startswith(PUBLISHED_PREFIX):
+            continue
+        values = adata.obs[name]
+        if not isinstance(values.dtype, pd.CategoricalDtype):
+            values = values.astype("category")
+        categories = [str(c) for c in values.cat.categories]
+        colours = adata.uns.get(f"{name}_colors")
+        colours = [str(c) for c in colours] if colours is not None and len(colours) == len(categories) else None
+        out[name[len(PUBLISHED_PREFIX):]] = {
+            "categories": categories,
+            "codes": [None if c < 0 else int(c) for c in values.cat.codes],
+            "colours": colours,
+        }
+    return out
+
+
+def published_list_info(uns):
+    """
+    How the published cell list matched (published_barcodes.annotate's uns entry), summed
+    over a pooled group's members (merge_group_h5ad.py keeps each as
+    'published_barcodes:<sample>'); None without a list.
+    """
+    infos = [v for k, v in uns.items() if k == "published_barcodes" or k.startswith("published_barcodes:")]
+    infos = [i for i in infos if isinstance(i, dict)]
+    if not infos:
+        return None
+    total = lambda key: int(sum(int(i.get(key, 0) or 0) for i in infos))
+    return {"n_listed": total("n_listed"), "n_in_object": total("n_in_object")}
 
 
 def expression_profiles(sums, order, marker_idx, total_umi, n_top=N_PROFILED_GENES,
@@ -627,6 +677,7 @@ def build_summary(adata, info, how, sample_id, mapping_method, removed=False, um
             "gene_match": how,
             "params": params or {},
             "members": members,
+            "published_list": published_list_info(adata.uns),
         },
         "metacells": groups,
         "cells": cells,

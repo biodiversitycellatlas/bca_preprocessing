@@ -29,8 +29,14 @@ them instead of a succession of partial h5ads.
                                          the cell to (its z_hat, by name)
     uns['cellsweep_beta']                --cellsweep_h5ad, its global contamination beta
     var['ambient_hat']                   --cellsweep_h5ad
+    obs['in_published_list']             --published_barcodes, the sample's list of the
+                                         cells a publication kept (published_barcodes.py)
+    obs['published_<column>'],           --published_barcodes, the list's own annotations
+    uns['published_<column>_colors']     (cell type etc.), NA for unlisted cells, and
+                                         their palette where the list gives one
+    uns['published_barcodes']            --published_barcodes; how the list matched
 
-Both annotation inputs are optional; without either, this is the plain triplet ->
+Every annotation input is optional; without either, this is the plain triplet ->
 h5ad conversion.
 
 CellSweep runs on the unfiltered matrix, with this matrix's barcodes as its cells, and
@@ -50,6 +56,7 @@ import scipy.sparse as sp
 
 import doublet_calls
 import mtx_io
+import published_barcodes
 
 logging.basicConfig(
     level=logging.INFO,
@@ -233,6 +240,12 @@ def main():
     parser.add_argument("--cellsweep_h5ad", type=str, default=None,
                         help="Optional CellSweep '_cs_full.h5ad'; its denoised counts and "
                              "ambient-RNA annotations are merged in")
+    parser.add_argument("--published_barcodes", type=str, default=None,
+                        help="Optional list of the cells a publication kept for this sample (the "
+                             "samplesheet's 'published_barcodes'); marks them in "
+                             "obs['in_published_list'] and carries the list's annotations")
+    parser.add_argument("--published_min_match", type=float, default=0.5,
+                        help="Warn when fewer of the listed cells than this share are in the object")
     parser.add_argument("--compression", type=str, default="gzip",
                         help="HDF5 compression for the output ('gzip', 'lzf', or 'none'). "
                              "gzip is the interoperable default; lzf writes several times "
@@ -267,6 +280,14 @@ def main():
 
     if args.cellsweep_h5ad:
         adata = merge_cellsweep(adata, args.cellsweep_h5ad)
+
+    if args.published_barcodes:
+        try:
+            plist = published_barcodes.read_list(args.published_barcodes)
+            adata = published_barcodes.annotate(adata, plist, min_match=args.published_min_match)
+        except published_barcodes.ListError as err:
+            logger.error(str(err))
+            sys.exit(2)
 
     compression = None if args.compression.lower() in ("", "none", "null") else args.compression
     adata.write_h5ad(args.output_h5ad, compression=compression)

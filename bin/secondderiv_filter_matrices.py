@@ -15,7 +15,10 @@ Three subcommands, the first two mirroring ``secondderiv_alevin.py``:
     Filter the raw matrix on a UMI cutoff (typically the one derived by
     ``secondderiv_cellcalling.py``) and recompute the cell-level summary
     statistics on the result, so that the dashboard reports numbers that describe
-    the cells that were actually retained.
+    the cells that were actually retained. With ``--cells`` instead of a cutoff it
+    keeps a given list of cells (``cellfilter_method = "published_barcodes"``); the
+    statistics then carry ``cell_call``, no cutoff, and how many listed cells had no
+    UMI here.
 
 ``stats``
     Compute the matrix-level statistics of an already filtered matrix, without
@@ -73,9 +76,13 @@ def parse_args() -> argparse.Namespace:
     add_matrix(umis)
     umis.add_argument("-o", "--output", required=True, help="Output UMIperCellSorted-style text file")
 
-    filt = sub.add_parser("filter", help="Filter cells on a UMI cutoff and recompute cell-level statistics.")
+    filt = sub.add_parser("filter", help="Filter cells on a UMI cutoff, or to a list of cells, and recompute cell-level statistics.")
     add_matrix(filt)
-    filt.add_argument("-c", "--cutoff", required=True, type=int, help="UMI cutoff threshold for filtering cells")
+    keep = filt.add_mutually_exclusive_group(required=True)
+    keep.add_argument("-c", "--cutoff", type=int, help="UMI cutoff threshold for filtering cells")
+    keep.add_argument("--cells", default=None,
+                      help="Keep these cells instead, one barcode per line as --dir spells them "
+                           "(published_barcodes.py cells); those without a UMI are left out and counted")
     filt.add_argument("-o", "--outdir", required=True, help="Output directory for filtered matrices")
     filt.add_argument("-s", "--stats", default="secondderiv_statistics.json", help="Output JSON file with the recomputed statistics")
     filt.add_argument("--cellreads", default=None, help="STARsolo CellReads.stats, used to recompute read-level statistics for the retained cells")
@@ -200,7 +207,10 @@ def cmd_filter(args: argparse.Namespace) -> None:
     # Sum across rows (axis=0) to get UMIs per cell. .A1 flattens the matrix output to a 1D numpy array.
     umis_per_cell = mat.sum(axis=0).A1
 
-    valid_cells_idx = np.where(umis_per_cell >= args.cutoff)[0]
+    if args.cells:
+        valid_cells_idx, list_stats = listed_cells(args.cells, barcodes.iloc[:, 0].astype(str), umis_per_cell)
+    else:
+        valid_cells_idx, list_stats = np.where(umis_per_cell >= args.cutoff)[0], {}
 
     if len(valid_cells_idx) == 0:
         raise SystemExit(
@@ -224,16 +234,41 @@ def cmd_filter(args: argparse.Namespace) -> None:
     cell_stats = matrix_stats(filtered_mat)
     json_data = {
         "estimated_cells": cell_stats["estimated_cells"],
-        "umi_threshold_applied": int(args.cutoff),
+        "umi_threshold_applied": None if args.cells else int(args.cutoff),
         **cell_stats,
+        **list_stats,
     }
     json_data.update(read_level_stats(args.cellreads, set(filtered_barcodes.iloc[:, 0].astype(str))))
 
     with open(args.stats, "w") as f:
         json.dump(json_data, f, indent=4)
 
-    print(f"Kept {len(valid_cells_idx)} of {len(barcodes)} barcodes at >= {args.cutoff} UMIs in {args.matrix}")
+    rule = f"listed in {args.cells}" if args.cells else f"at >= {args.cutoff} UMIs"
+    print(f"Kept {len(valid_cells_idx)} of {len(barcodes)} barcodes {rule} in {args.matrix}")
     print(f"Stats saved to: {args.stats}")
+
+
+def listed_cells(cells_path: str, barcodes, umis_per_cell):
+    """
+    Positions of the cells in ``cells_path`` along ``barcodes``, in matrix order, and the
+    statistics recording the list: a listed cell without a single UMI here is left out,
+    since a cell of no counts cannot be analysed, and counted. Raises when none is left.
+    """
+    with open(cells_path) as fh:
+        wanted = {line.strip() for line in fh if line.strip()}
+    on_axis = np.where(np.asarray(barcodes.isin(wanted)))[0]
+    with_counts = on_axis[np.asarray(umis_per_cell)[on_axis] > 0]
+    if len(with_counts) == 0:
+        raise SystemExit(f"Error: none of the {len(wanted)} cells in {cells_path} has a UMI in this matrix.")
+    if len(with_counts) < len(on_axis):
+        print(f"Warning: {len(on_axis) - len(with_counts)} listed cells have no UMI in this matrix "
+              f"and are left out", file=sys.stderr)
+    return with_counts, {
+        "cell_call": "published_barcodes",
+        "n_listed_in_matrix": int(len(wanted)),
+        "n_listed_without_counts": int(len(on_axis) - len(with_counts)),
+        "n_listed_not_on_axis": int(len(wanted) - len(on_axis)),
+    }
 
 
 def cmd_stats(args: argparse.Namespace) -> None:

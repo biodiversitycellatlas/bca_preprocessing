@@ -21,6 +21,9 @@
  * "genes" go to every sample named, under its own "genes". Every sample named counts as
  * set at every level; the others stay pending.
  *
+ * SUMMARY_OUT also receives "colourings": per sample, the cell scatter's trace names under each
+ * colouring it offers, and the published-list card's bars.
+ *
  * SUMMARY_OUT also receives "flow": what the selection holds with a level pending, and what
  * "Apply settings to all samples" copies.
  */
@@ -114,7 +117,8 @@ const context = vm.createContext({
   document,
   window: {},
   console,
-  Plotly: { react() {}, purge() {} },
+  // The traces each plot was last drawn with, so the colourings can be read back
+  Plotly: { react(el, data) { if (el) el._data = data; }, purge() {} },
   requestAnimationFrame: () => 0, // renders are driven explicitly below
   setTimeout,
   URL,
@@ -157,12 +161,34 @@ const selection = vm.runInContext(
             _qcAxes.splice(0, 2, ...axes);
             for (const by of ["x", "y", "gene", "status"]) { _colourBy = by; state.tab = "metacells"; renderActive(); }
         }
+        // Every sample's cell scatter under every colouring it offers (the published list and its
+        // annotations among them) renders; the traces each draws are kept, named, for the checks
+        const colourings = {};
+        const shownSample = state.sample, shownColour = _xy.a.c;
+        for (const s of okSamples) {
+            if (!s.cells) continue;
+            state.sample = s.id;
+            colourings[s.id] = {};
+            const keys = CELL_COLOURINGS.filter(([, , ok]) => ok(s))
+                .concat(typeof publishedColourings === "function" ? publishedColourings(s) : []).map(([k]) => k);
+            for (const k of keys) {
+                _xy.a.c = k; state.tab = "cells"; renderActive();
+                colourings[s.id][k] = (document.getElementById("plot-cxy-a")._data || [])
+                    .filter(t => t.type === "scattergl").map(t => t.name);
+            }
+            const card = document.getElementById("plot-cpublished")._data;
+            colourings[s.id]._published_card = card && typeof publishedKey === "function" && s.cells.published
+                ? card.map(t => ({ name: t.name, y: t.y, x: t.x })) : null;
+        }
+        state.sample = shownSample; _xy.a.c = shownColour;
+
         // A selected domain narrows the most expressed genes to its own, and the co-expression to one of them
         _domain = { u: current().universe, d: D.domains.indexOf("PF00125") };
         state.tab = "genes"; renderActive();
         if (!listedGenes(current()).includes(selectedGene(current()))) throw new Error("the co-expression left the selected domain");
         _domain = null;
         __summary = {
+            colourings,
             settings: ["cells", "metacells", "genes"].map(l => document.getElementById("settings-" + l).innerHTML).join(""),
             totals: document.getElementById("totals-table").innerHTML,
             stats: document.getElementById("stats-table").innerHTML,

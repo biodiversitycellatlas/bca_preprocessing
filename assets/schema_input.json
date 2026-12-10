@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://raw.githubusercontent.com/biodiversitycellatlas/bca_preprocessing/main/assets/schema_input.json",
     "title": "biodiversitycellatlas/bca_preprocessing pipeline - params.input schema",
-    "description": "Schema for the samplesheet provided with params.input. An optional 'protocol' column gives each sample its own protocol, in place of the 'protocol' parameter; with the column, every row needs one (checked by PIPELINE_INITIALISATION). Each row gives its reads either as FASTQs (fastq_cDNA, fastq_BC_UMI, optionally fastq_indices) or as unaligned CRAM/BAM files (cram). The paths are not checked for existence here: relative paths are read from the samplesheet's folder, which PIPELINE_INITIALISATION resolves and checks.",
+    "description": "Schema for the samplesheet provided with params.input. An optional 'protocol' column gives each sample its own protocol, in place of the 'protocol' parameter; with the column, every row needs one (checked by PIPELINE_INITIALISATION). An optional 'published_barcodes' column names a list of the cells a publication kept for the sample (see cellfilter_method). Each row gives its reads either as FASTQs (fastq_cDNA, fastq_BC_UMI, optionally fastq_indices) or as unaligned CRAM/BAM files (cram). The paths are not checked for existence here: relative paths are read from the samplesheet's folder, which PIPELINE_INITIALISATION resolves and checks.",
     "type": "array",
     "items": {
         "type": "object",
@@ -81,6 +81,11 @@
                 "type": ["string", "integer"],
                 "pattern": "^\\S+$",
                 "errorMessage": "The filtering_report group cannot contain spaces; leave it empty for a sample of its own"
+            },
+            "published_barcodes": {
+                "type": "string",
+                "pattern": "^\\S+$",
+                "errorMessage": "The published_barcodes list (the cells a publication kept for this sample) cannot contain spaces; leave it empty for a sample without one"
             }
         },
         "required": ["sample", "expected_cells"],
