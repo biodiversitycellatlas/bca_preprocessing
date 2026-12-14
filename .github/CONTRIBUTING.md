@@ -53,6 +53,22 @@ suite is safe to run on any machine. If you add a new step to the pipeline,
 please make sure it still passes. See [`tests/README.md`](../tests/README.md) for
 how to add a check of your own.
 
+### Continuous integration
+
+GitHub Actions runs these on its own:
+
+| Workflow                                    | When                                                 | What                                                                                                                                    |
+| ------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| [`tests.yml`](workflows/tests.yml)          | PRs to and pushes to `dev` and `main`                | `tests/run_tests.sh --strict` in [`tests/environment.yml`](../tests/environment.yml), on Nextflow 25.10.4 and the latest release        |
+| [`e2e.yml`](workflows/e2e.yml)              | PRs to and pushes to `main`                          | `-preview` of every example, then a full `-profile docker,test` run of the 10x and MARS-seq examples                                    |
+| [`envs.yml`](workflows/envs.yml)            | weekly, and PRs to `main` that change a module's env | `conda_envs -- --solve-only` and `containers -- --depth manifest`                                                                       |
+| [`linting.yml`](workflows/linting.yml)      | PRs to and pushes to `main`, releases                | pre-commit, `nf-core pipelines lint`, `nextflow lint`, and ruff and shellcheck (reported, not yet blocking)                             |
+| [`branch.yml`](workflows/branch.yml)        | PRs to `main`                                        | PRs to `main` must come from `dev` or `patch`                                                                                           |
+
+In CI the suite runs with `--strict`, which fails a case that is skipped for a missing
+tool. Add a check's new dependency to `tests/environment.yml`, or, if it cannot be
+installed there, allow the skip with `--allow-skip CHECK/CASE` in `tests.yml`.
+
 ## Patch
 
 :warning: Only in the unlikely and regretful event of a release happening with a bug.

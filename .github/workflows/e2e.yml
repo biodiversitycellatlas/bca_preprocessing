@@ -1,0 +1,130 @@
+name: Example runs
+# Runs the pipeline on the bundled examples (examples/README.md) with the docker
+# and test profiles. First a -preview of every example on both Nextflow versions,
+# which resolves the whole include graph and every channel in seconds; then, if
+# that passes, a full run of the two examples that ship their own reads.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NXF_ANSI_LOG: "false"
+
+jobs:
+  preview:
+    name: Preview ${{ matrix.example }} (Nextflow ${{ matrix.nextflow }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        nextflow: ["25.10.4", "latest-stable"]
+        example:
+          - 10x/conf/spis_10x_parameters.config
+          - mars-seq/conf/nvec_marsseq_parameters.config
+          - seqspec/conf/spis_seqspec_parameters.config
+          - multi_protocol/conf/spis_multi_protocol_parameters.config
+    steps:
+      - name: Check out pipeline code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+
+      - name: Install Nextflow
+        uses: nf-core/setup-nextflow@c66f1bfa2dc817ae23f4b34eaa26fa5f1453ca71 # v3.1.0
+        with:
+          version: ${{ matrix.nextflow }}
+          java-version: "21"
+
+      - name: Preview the example
+        run: |
+          nextflow run "$GITHUB_WORKSPACE/main.nf" -preview \
+            -profile docker,test \
+            -c "$GITHUB_WORKSPACE/examples/${{ matrix.example }}" \
+            --outdir "$RUNNER_TEMP/out"
+
+  run:
+    name: Run ${{ matrix.name }}
+    needs: preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 10x
+            config: examples/10x/conf/spis_10x_parameters.config
+          - name: mars-seq
+            config: examples/mars-seq/conf/nvec_marsseq_parameters.config
+    steps:
+      # The pipeline's images take ~20 GB; a runner starts with less than that free
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force
+          df -h /
+
+      - name: Check out pipeline code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+
+      # The CRG HPC's version, which the pipeline is run with
+      - name: Install Nextflow
+        uses: nf-core/setup-nextflow@c66f1bfa2dc817ae23f4b34eaa26fa5f1453ca71 # v3.1.0
+        with:
+          version: "25.10.4"
+          java-version: "21"
+
+      - name: Run the example
+        run: |
+          mkdir -p "$RUNNER_TEMP/launch"
+          cd "$RUNNER_TEMP/launch"
+          nextflow run "$GITHUB_WORKSPACE/main.nf" \
+            -profile docker,test \
+            -c "$GITHUB_WORKSPACE/${{ matrix.config }}" \
+            --outdir "$RUNNER_TEMP/out"
+
+      - name: Check the outputs
+        run: |
+          status=0
+          # expect DIR GLOB -- at least one file under DIR matches GLOB (a path below DIR)
+          expect() {
+            if [[ -n "$(find "$1" -path "$1/$2" -print -quit)" ]]; then
+              echo "found    $2"
+            else
+              echo "MISSING  $2"; status=1
+            fi
+          }
+          expect "$RUNNER_TEMP/out" 'dashboard.html'
+          expect "$RUNNER_TEMP/out" 'anndata/*/*.h5ad'
+          expect "$RUNNER_TEMP/out" 'summary_results/multiqc_report.html'
+          expect "$RUNNER_TEMP/out" 'pipeline_info/params_*.json'
+          # the execution reports go to the launch directory, not the output directory
+          expect "$RUNNER_TEMP/launch" 'execution_reports/execution_trace_*.txt'
+          exit "$status"
+
+      - name: Upload run information
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: run-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/out/pipeline_info/
+            ${{ runner.temp }}/out/dashboard.html
+            ${{ runner.temp }}/launch/execution_reports/
+            ${{ runner.temp }}/launch/.nextflow.log
+          if-no-files-found: warn
+          retention-days: 14

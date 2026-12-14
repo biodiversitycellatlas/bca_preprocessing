@@ -1,6 +1,8 @@
 # BCA Pre-Processing Pipeline
 
 [![website][]][website-link]
+[![Test suite](https://github.com/biodiversitycellatlas/bca_preprocessing/actions/workflows/tests.yml/badge.svg?branch=dev)](https://github.com/biodiversitycellatlas/bca_preprocessing/actions/workflows/tests.yml)
+[![E2E runs](https://github.com/biodiversitycellatlas/bca_preprocessing/actions/workflows/e2e.yml/badge.svg?branch=main)](https://github.com/biodiversitycellatlas/bca_preprocessing/actions/workflows/e2e.yml)
 [![Nextflow](https://img.shields.io/badge/version-%E2%89%A525.10.0-green?style=flat&logo=nextflow&logoColor=white&color=%230DC09D&link=https%3A%2F%2Fnextflow.io)](https://www.nextflow.io/)
 [![conda][]][conda-link]
 [![docker][]][docker-link]

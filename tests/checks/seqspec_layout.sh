@@ -67,6 +67,7 @@ fi
 if [[ -z "$PYTHON" ]] || ! "$PYTHON" -c 'import seqspec' 2>/dev/null; then
     record SKIP "all cases" "no Python with the seqspec package (pass --python, e.g. the STARSOLO_ALIGN conda env's)"
     finish_check
+    exit 0
 fi
 export PATH="$(dirname "$PYTHON"):$PATH"
 

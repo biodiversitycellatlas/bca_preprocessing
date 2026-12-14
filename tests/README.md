@@ -20,6 +20,7 @@ bash tests/run_tests.sh --list
 ```
 tests/
 ├── run_tests.sh                # entry point; discovers and runs the checks
+├── environment.yml             # every tool the checks use, as CI installs it
 ├── checks/                     # one file per check, discovered automatically
 │   ├── alevin_usa.sh
 │   ├── annotated_h5ad.sh
@@ -90,6 +91,34 @@ bash tests/checks/containers.sh --help
 
 The runner exits non-zero if any case failed, and prints the failures with a
 pointer to the relevant log.
+
+```bash
+# Every check except some
+bash tests/run_tests.sh --exclude conda_envs,containers
+
+# Also fail on any skipped case, except the ones allowed (a glob on CHECK/CASE)
+bash tests/run_tests.sh --strict --allow-skip 'metacell_filtering/mc2_smoke'
+```
+
+A check skips a case when a tool it needs is missing, so on a machine without it a run
+passes without having tested that case. `--strict` turns those skips into failures.
+
+## Continuous integration
+
+[`.github/workflows/tests.yml`](../.github/workflows/tests.yml) runs the suite on PRs
+to and pushes to `dev` and `main`, with `--strict`, on Nextflow 25.10.4 and on the
+latest release. It runs every check except `conda_envs` and `containers` (run weekly by
+[`envs.yml`](../.github/workflows/envs.yml)), `nextflow_versions` (the version matrix
+covers it) and `doublet_detection` (it needs R with scDblFinder). Its tools come from
+[`environment.yml`](environment.yml), which you can use locally as well:
+
+```bash
+micromamba create -n bca-tests -f tests/environment.yml
+micromamba run -n bca-tests bash tests/run_tests.sh --strict \
+    --exclude conda_envs,containers,nextflow_versions,doublet_detection
+```
+
+When a new check needs a tool, add it to `environment.yml`, or CI fails on the skip.
 
 ## `conda_envs`
 

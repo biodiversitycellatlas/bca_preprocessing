@@ -11,7 +11,7 @@ CHECKS_DIR="$TESTS_DIR/checks"
 
 usage() {
     cat <<EOF
-Usage: tests/run_tests.sh [CHECK...] [-- OPTIONS]
+Usage: tests/run_tests.sh [OPTIONS] [CHECK...] [-- CHECK OPTIONS]
 
 Run the pipeline test suite. With no arguments, every check runs with its
 default settings.
@@ -21,8 +21,14 @@ Arguments:
   -- OPTIONS    Everything after -- is passed through to each selected check.
 
 Options:
-  -l, --list    List the available checks and exit.
-  -h, --help    Show this help.
+  -x, --exclude NAME[,NAME]  Leave these checks out. May be repeated.
+  --strict                   Count a skipped case as a failure, so a missing
+                             tool cannot pass unnoticed (as in CI).
+  --allow-skip PATTERN       With --strict, a skip that is still allowed:
+                             a glob on CHECK/CASE, e.g. 'metacell_filtering/mc2_smoke'
+                             or 'doublet_detection/*'. May be repeated.
+  -l, --list                 List the available checks and exit.
+  -h, --help                 Show this help.
 
 Examples:
   tests/run_tests.sh                                  # everything
@@ -30,6 +36,7 @@ Examples:
   tests/run_tests.sh conda_envs                       # one check
   tests/run_tests.sh conda_envs -- --solve-only       # with check options
   tests/run_tests.sh containers -- --depth manifest
+  tests/run_tests.sh --strict -x conda_envs,containers   # as in CI
 
 Logs for each run are written to tests/.logs/<timestamp>/.
 EOF
@@ -61,11 +68,23 @@ list_checks() {
 # --------------------------------------------------------------------------
 
 selected=()
+excluded=()
 passthrough=()
+strict=0
+allow_skip=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -l|--list) list_checks; exit 0 ;;
         -h|--help) usage; exit 0 ;;
+        -x|--exclude)
+            [[ $# -ge 2 ]] || { log_error "$1 needs a value"; exit 2; }
+            IFS=',' read -r -a names <<<"$2"
+            for name in "${names[@]}"; do [[ -n "$name" ]] && excluded+=("$name"); done
+            shift 2 ;;
+        --strict) strict=1; shift ;;
+        --allow-skip)
+            [[ $# -ge 2 ]] || { log_error "$1 needs a value"; exit 2; }
+            allow_skip+=("$2"); shift 2 ;;
         --) shift; passthrough=("$@"); break ;;
         -*) log_error "Unknown option: $1"; usage >&2; exit 2 ;;
         *)  selected+=("$1"); shift ;;
@@ -73,16 +92,26 @@ while [[ $# -gt 0 ]]; do
 done
 
 available="$(discover)"
+for name in "${selected[@]+"${selected[@]}"}" "${excluded[@]+"${excluded[@]}"}"; do
+    if ! printf '%s\n' "$available" | grep -qx "$name"; then
+        log_error "No such check: $name"
+        printf '\n' >&2; list_checks >&2
+        exit 2
+    fi
+done
 if [[ ${#selected[@]} -eq 0 ]]; then
     while IFS= read -r name; do selected+=("$name"); done <<<"$available"
-else
+fi
+if [[ ${#excluded[@]} -gt 0 ]]; then
+    kept=()
     for name in "${selected[@]}"; do
-        if ! printf '%s\n' "$available" | grep -qx "$name"; then
-            log_error "No such check: $name"
-            printf '\n' >&2; list_checks >&2
-            exit 2
-        fi
+        printf '%s\n' "${excluded[@]}" | grep -qx "$name" || kept+=("$name")
     done
+    selected=("${kept[@]+"${kept[@]}"}")
+    if [[ ${#selected[@]} -eq 0 ]]; then
+        log_error "Every selected check is excluded"
+        exit 2
+    fi
 fi
 
 # --------------------------------------------------------------------------
@@ -128,9 +157,36 @@ done
 total_fail="$(awk -F'\t' '$2=="FAIL"' "$BCA_TEST_RESULTS" | wc -l | tr -d ' ')"
 printf '\nTook %s\n' "$(human_time $((SECONDS - start_all)))"
 
+# skip_allowed CHECK CASE -- whether a --allow-skip pattern covers this skip.
+skip_allowed() {
+    local pattern
+    for pattern in "${allow_skip[@]+"${allow_skip[@]}"}"; do
+        # shellcheck disable=SC2053  # the pattern is a glob on purpose
+        [[ "$1/$2" == $pattern ]] && return 0
+    done
+    return 1
+}
+
+# With --strict, every skip no --allow-skip pattern covers fails the run: a
+# check skips a case when a tool is missing, which would otherwise pass quietly.
+strict_skips=()
+if [[ "$strict" -eq 1 ]]; then
+    while IFS=$'\t' read -r check status case detail; do
+        [[ "$status" == SKIP ]] || continue
+        skip_allowed "$check" "$case" || strict_skips+=("  $check: $case  $detail")
+    done <"$BCA_TEST_RESULTS"
+fi
+
 if [[ "$total_fail" -gt 0 ]]; then
     printf '\n%sFailures:%s\n' "$C_BOLD$C_RED" "$C_RESET"
     awk -F'\t' '$2=="FAIL" { printf "  %s: %s  %s\n", $1, $3, $4 }' "$BCA_TEST_RESULTS"
+fi
+if [[ ${#strict_skips[@]} -gt 0 ]]; then
+    printf '\n%sSkipped, which --strict does not allow:%s\n' "$C_BOLD$C_RED" "$C_RESET"
+    printf '%s\n' "${strict_skips[@]}"
+    printf 'Install the missing tool, or allow the skip with --allow-skip CHECK/CASE.\n'
+fi
+if [[ "$total_fail" -gt 0 || ${#strict_skips[@]} -gt 0 ]]; then
     printf '\nFull logs in %s\n' "${BCA_TEST_LOGDIR#"$PROJECT_ROOT"/}"
     exit 1
 fi
