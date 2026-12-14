@@ -62,7 +62,7 @@ GitHub Actions runs these on its own:
 | [`tests.yml`](workflows/tests.yml)          | PRs to and pushes to `dev` and `main`                | `tests/run_tests.sh --strict` in [`tests/environment.yml`](../tests/environment.yml), on Nextflow 25.10.4 and the latest release        |
 | [`e2e.yml`](workflows/e2e.yml)              | PRs to and pushes to `main`                          | `-preview` of every example, then a full `-profile docker,test` run of the 10x and MARS-seq examples                                    |
 | [`envs.yml`](workflows/envs.yml)            | weekly, and PRs to `main` that change a module's env | `conda_envs -- --solve-only` and `containers -- --depth manifest`                                                                       |
-| [`linting.yml`](workflows/linting.yml)      | PRs to and pushes to `main`, releases                | pre-commit, `nf-core pipelines lint`, `nextflow lint`, and ruff and shellcheck (reported, not yet blocking)                             |
+| [`linting.yml`](workflows/linting.yml)      | PRs to and pushes to `main`, releases                | pre-commit (with shellcheck), `nf-core pipelines lint`, `nextflow lint`, and ruff (reported, not yet blocking)                           |
 | [`branch.yml`](workflows/branch.yml)        | PRs to `main`                                        | PRs to `main` must come from `dev` or `patch`                                                                                           |
 
 In CI the suite runs with `--strict`, which fails a case that is skipped for a missing

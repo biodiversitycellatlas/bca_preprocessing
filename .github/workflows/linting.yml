@@ -2,7 +2,7 @@ name: nf-core linting
 # This workflow is triggered on pushes and PRs to main, and on releases.
 # It runs the `nf-core pipelines lint` and markdown lint tests to ensure
 # that the code meets the nf-core guidelines, `nextflow lint` on the pipeline's
-# own scripts and configs, and reports ruff and shellcheck findings.
+# own scripts and configs, and reports ruff findings.
 on:
   pull_request:
     branches: [main]
@@ -98,8 +98,8 @@ jobs:
       - name: Run nextflow lint
         run: nextflow lint -o concise -exclude submodules -exclude examples -exclude tests .
 
-  # Not blocking yet: the existing code has findings that have not been cleared.
-  # See the "manual" hooks in .pre-commit-config.yaml.
+  # Not blocking yet: ruff's findings on the existing code have not been cleared.
+  # See the "manual" hook in .pre-commit-config.yaml. (shellcheck runs in pre-commit.)
   code-lint:
     runs-on: ubuntu-latest
     continue-on-error: true
@@ -115,9 +115,4 @@ jobs:
         run: pip install pre-commit
 
       - name: Run ruff
-        if: ${{ always() }}
         run: pre-commit run --hook-stage manual --all-files --show-diff-on-failure ruff-check
-
-      - name: Run shellcheck
-        if: ${{ always() }}
-        run: pre-commit run --hook-stage manual --all-files shellcheck

@@ -26,12 +26,11 @@ repos:
               .*\.snap$
           )$
 
-  # Code linters. Their findings on the existing code have not been cleared yet,
-  # so they run only on request (stage "manual"), and CI reports them without
-  # failing (.github/workflows/linting.yml, job "code-lint"). Run them locally with
+  # ruff's findings on the existing code have not been cleared yet, so it runs only
+  # on request (stage "manual"), and CI reports them without failing
+  # (.github/workflows/linting.yml, job "code-lint"). Run it locally with
   #     pre-commit run --hook-stage manual --all-files ruff-check
-  #     pre-commit run --hook-stage manual --all-files shellcheck
-  # Once a linter is clean, drop its "stages" line to make it blocking.
+  # Once it is clean, drop its "stages" line to make it blocking, as for shellcheck.
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.7
     hooks:
@@ -45,4 +44,3 @@ repos:
       - id: shellcheck
         files: ^(bin/.*\.sh|tests/.*\.sh|submit_nextflow\.sh)$
         args: [--severity=warning]
-        stages: [manual]

@@ -118,7 +118,12 @@ const context = vm.createContext({
   window: {},
   console,
   // The traces each plot was last drawn with, so the colourings can be read back
-  Plotly: { react(el, data) { if (el) el._data = data; }, purge() {} },
+  Plotly: {
+    react(el, data) {
+      if (el) el._data = data;
+    },
+    purge() {},
+  },
   requestAnimationFrame: () => 0, // renders are driven explicitly below
   setTimeout,
   URL,

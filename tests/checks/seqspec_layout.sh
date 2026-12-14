@@ -69,7 +69,8 @@ if [[ -z "$PYTHON" ]] || ! "$PYTHON" -c 'import seqspec' 2>/dev/null; then
     finish_check
     exit 0
 fi
-export PATH="$(dirname "$PYTHON"):$PATH"
+PATH="$(dirname "$PYTHON"):$PATH"
+export PATH
 
 WORKDIR="$(mktemp -d -t bca_seqspec_layout.XXXXXX)"
 if (( KEEP )); then
@@ -185,6 +186,8 @@ run_layout() {
 
 # value NAME KEY -- one setting of a case's env file, as bash reads it
 value() {
+    # the env file the case under test wrote
+    # shellcheck source=/dev/null
     (set +u; source "$WORKDIR/$1/seqspec_layout.env"; eval "printf '%s' \"\${$2}\"")
 }
 

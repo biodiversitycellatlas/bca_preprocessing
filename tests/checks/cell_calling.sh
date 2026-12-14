@@ -181,7 +181,8 @@ print(('PASS' if ok else 'FAIL') + '\t' + str(msg))
 # reported.
 call() {
     local name="$1" input="$2" prefix="$3"; shift 3
-    local logfile="$BCA_TEST_LOGDIR/cell_calling_$(slugify "$prefix").log"
+    local logfile
+    logfile="$BCA_TEST_LOGDIR/cell_calling_$(slugify "$prefix").log"
     if ! run_logged "$logfile" \
             "$PYTHON" "$TOOL" \
             -i "$WORKDIR/$input" -s "$name" \

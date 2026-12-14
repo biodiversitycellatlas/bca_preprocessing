@@ -642,6 +642,7 @@ Each link can go wrong without raising:
 
 [`lib/make_published_fixture.py`](lib/make_published_fixture.py) writes one list in every
 accepted form, plus lists that must be refused:
+
 - forms read: plain, gzipped, with a header, a GEO/R table with R colour names, comma-separated;
 - refused: a duplicate, a prefix left on, a ragged row, an empty file;
 - palettes that must be dropped with a warning: an unknown colour, a category given two colours.

@@ -236,4 +236,3 @@ def to_hex(colour):
         return None
     key = text.lower().replace(" ", "")
     return R_COLOURS.get(key) or CSS_ONLY.get(key)
-

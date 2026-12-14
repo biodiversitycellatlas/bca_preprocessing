@@ -394,8 +394,16 @@ def cell_mt_rrna_reads():
     (mapped, mtDNA, rRNA) reads per called cell, as CALC_READ_METRICS' barcode reads give
     them: twice the counted reads mapped, and a share of them, different for every cell, on
     the mitochondrial contig and in the rRNA regions.
+
+    The mtDNA reads follow the cell's mitochondrial share of its UMIs (plus a few reads, so
+    no two cells are alike): the report takes a metacell's mito share from the reads when
+    it has them, and the planted mito-rich group (M1.2, 30 %) has to stay mito-rich there.
     """
-    return [(2 * r, i % 7 * r // 50, (i % 5 + 1) * r // 20) for i, r in enumerate(cell_reads())]
+    X = counts()
+    mito = X[:, _mito_columns()].sum(axis=1)
+    umis = X.sum(axis=1)
+    return [(2 * r, min(2 * r, int(2 * r * mito[i] / umis[i]) + i % 3 if umis[i] else i % 3), (i % 5 + 1) * r // 20)
+            for i, r in enumerate(cell_reads())]
 
 
 def write_barcode_reads(path):
