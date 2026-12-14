@@ -54,18 +54,19 @@ def init_barcode_dict(barcodes: pd.DataFrame, samples: pd.DataFrame, experiment_
     dict_barcodes["ligation"]["ligation_9nt"] = dict(zip(barcodes.query("type == 'ligation' & length == 9")["sequence"], barcodes.query("type == 'ligation' & length == 9")["barcode"]))
 
     # Get the possible list of unique RT barcodes contained in the sequencing run.
-    rt_barcodes_sequencing = retrieve_barcodes(None, samples_exp["rt"].unique(), barcodes, "rt")
+    # The indexes below are used inside the query strings (@name), which ruff cannot see.
+    rt_barcodes_sequencing = retrieve_barcodes(None, samples_exp["rt"].unique(), barcodes, "rt")  # noqa: F841
     dict_barcodes["rt"] = dict(zip(barcodes.query("type == 'rt' & barcode in @rt_barcodes_sequencing")["sequence"], barcodes.query("type == 'rt' & barcode in @rt_barcodes_sequencing")["barcode"]))
 
     # Retrieve the p5 barcodes used in this sequencing run.
-    indexes_p5 = retrieve_barcodes(None, samples_exp["p5"].unique(), barcodes, "p5")
+    indexes_p5 = retrieve_barcodes(None, samples_exp["p5"].unique(), barcodes, "p5")  # noqa: F841
     barcodes_p5 = dict(zip(barcodes.query("type == 'p5' & barcode in @indexes_p5")["sequence"], barcodes.query("type == 'p5' & barcode in @indexes_p5")["barcode"]))
 
     # Reverse complement the p5 barcodes.
     dict_barcodes["p5"] = {k[::-1].translate(str.maketrans("ATCG", "TAGC")): v for k, v in barcodes_p5.items()}
 
     # Retrieve the p7 barcodes used in this sequencing run.
-    indexes_p7 = retrieve_barcodes(None, samples_exp["p7"].unique(), barcodes, "p7")
+    indexes_p7 = retrieve_barcodes(None, samples_exp["p7"].unique(), barcodes, "p7")  # noqa: F841
     dict_barcodes["p7"] = dict(zip(barcodes.query("type == 'p7' & barcode in @indexes_p7")["sequence"], barcodes.query("type == 'p7' & barcode in @indexes_p7")["barcode"]))
 
     # Convert the barcode dictionaries to frozendict.
@@ -202,7 +203,7 @@ def update_qc(qc:dict, x:sciRecord):
 
     # Update the number of read-pairs with correct barcodes.
     # Also count the hashing reads for this.
-    if x.sample_name != None:
+    if x.sample_name is not None:
         # Count as a successful read-pair.
         qc["n_pairs_success"] += 1
 
@@ -261,20 +262,20 @@ def update_qc(qc:dict, x:sciRecord):
 
         # Keep track which barcode fails.
         sankey_index = [x.p5_name, x.p7_name, x.ligation_name, x.rt_name]
-        sankey_index = [True if x != None else False for x in sankey_index]
+        sankey_index = [True if x is not None else False for x in sankey_index]
         qc["uncorrectables_sankey"][tuple(sankey_index)] += 1
 
         # Count the number of uncorrectable barcodes.
-        qc["n_uncorrectable_p7"] += 1 if x.p7_status == None else 0
-        qc["n_uncorrectable_p5"] += 1 if x.p5_status == None else 0
-        qc["n_uncorrectable_ligation"] += 1 if x.ligation_status == None else 0
-        qc["n_uncorrectable_rt"] += 1 if x.rt_status == None else 0
+        qc["n_uncorrectable_p7"] += 1 if x.p7_status is None else 0
+        qc["n_uncorrectable_p5"] += 1 if x.p5_status is None else 0
+        qc["n_uncorrectable_ligation"] += 1 if x.ligation_status is None else 0
+        qc["n_uncorrectable_rt"] += 1 if x.rt_status is None else 0
 
         # Keep track of the uncorrectable barcode sequences.
-        qc["uncorrectable_p7"][x.p7_sequence] += 1 if x.p7_status == None else 0
-        qc["uncorrectable_p5"][x.p5_sequence] += 1 if x.p5_status == None else 0
-        qc["uncorrectable_ligation"][x.ligation_sequence] += 1 if x.ligation_status == None else 0
-        qc["uncorrectable_rt"][x.rt_sequence] += 1 if x.rt_status == None else 0
+        qc["uncorrectable_p7"][x.p7_sequence] += 1 if x.p7_status is None else 0
+        qc["uncorrectable_p5"][x.p5_sequence] += 1 if x.p5_status is None else 0
+        qc["uncorrectable_ligation"][x.ligation_sequence] += 1 if x.ligation_status is None else 0
+        qc["uncorrectable_rt"][x.rt_sequence] += 1 if x.rt_status is None else 0
 
     # Per 1M read-pairs, only keep the top 50 most frequent uncorrectable barcode sequences.
     # This reduces the size of the pickle file and we only display the top 15 in the QC report.
@@ -464,7 +465,7 @@ def sciseq_sample_demultiplexing(log: logging.Logger, experiment_name: str, samp
         # region Writing output files -----------------------------------------------------------------------------------------------------------
 
         # If any barcode (or corresponding sample) is not found, discard the read-pair.
-        if x.sample_name == None:
+        if x.sample_name is None:
 
             # Write to discarded fq.gz files.
             dict_fh["r1_discarded"].write(str(read1) + "\n")
@@ -487,7 +488,7 @@ def sciseq_sample_demultiplexing(log: logging.Logger, experiment_name: str, samp
             )
 
         # If all barcodes are found (except hashing barcode), write the read-pair to the correct sample file.
-        if x.sample_name != None and x.hashing_name == None:
+        if x.sample_name is not None and x.hashing_name is None:
             # Convert the read-pair to the correct format.
             x.convert_R1andR2()
 

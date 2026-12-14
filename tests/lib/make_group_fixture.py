@@ -14,8 +14,6 @@ Usage: make_group_fixture.py OUTDIR
 import os
 import sys
 
-import numpy as np
-import pandas as pd
 
 import make_metacell_fixture as F
 

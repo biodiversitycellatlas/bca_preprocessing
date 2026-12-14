@@ -96,7 +96,9 @@ def log_memory(stage):
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024 ** 2  # kB on Linux
     except (ImportError, OSError):
         peak = None
-    fmt = lambda v: "?" if v is None else f"{v:.1f} GB"
+    def fmt(v):
+        return "?" if v is None else f"{v:.1f} GB"
+
     logger.info(f"Memory after {stage}: {fmt(current)} resident, {fmt(peak)} peak")
 
 

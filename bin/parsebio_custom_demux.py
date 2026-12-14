@@ -8,7 +8,10 @@ when any of its best-matching wells is in the group, and wells are given in Pars
 notation ('A1:C6' block, 'A1-B6' range in plate order, 'C4' single well).
 """
 
-import argparse, gzip, itertools, os
+import argparse
+import gzip
+import itertools
+import os
 from collections import Counter
 from typing import Dict, Iterable, Tuple, Optional, Set, List
 import re
@@ -69,7 +72,8 @@ def open_fastq(path: str):
 def deduce_fq2(fq1: str) -> str:
     """Replace last 'R1' with 'R2' to infer R2 filename."""
     parts = fq1.split("R1")
-    if len(parts) < 2: raise ValueError("Cannot deduce --fq2 from --fq1, please provide --fq2.")
+    if len(parts) < 2:
+        raise ValueError("Cannot deduce --fq2 from --fq1, please provide --fq2.")
     return "R1".join(parts[:-1]) + "R2" + parts[-1]
 
 def open_out(path: str, sample_id: str, sample_name: str, read: str):
@@ -108,15 +112,19 @@ def part_bounds(template: str) -> Tuple[List[int], List[int]]:
     for i, ch in enumerate(template):
         idx = (-1 if ch in DNA else (0 if ch == "N" else int(ch)))
         if idx != prev:
-            if idx >= 0: starts[idx] = i
-            if prev >= 0: ends[prev] = i
+            if idx >= 0:
+                starts[idx] = i
+            if prev >= 0:
+                ends[prev] = i
         prev = idx
-    if prev >= 0 and ends[prev] < 0: ends[prev] = len(template)
+    if prev >= 0 and ends[prev] < 0:
+        ends[prev] = len(template)
     return starts, ends
 
 def bc1_bounds_from_chem(chem: Optional[str]) -> Optional[Tuple[int, int]]:
     """Return (start,end) for bc1 if chemistry provided, else None."""
-    if not chem: return None
+    if not chem:
+        return None
     t = amp_seq_for_chem(chem)
     s, e = part_bounds(t)
     return s[1], e[1]
@@ -212,7 +220,8 @@ def fastq_pairs(fq1: str, fq2: str):
         while True:
             r1 = [f1.readline() for _ in range(4)]
             r2 = [f2.readline() for _ in range(4)]
-            if not r1[1] or not r2[1]: return
+            if not r1[1] or not r2[1]:
+                return
             yield r1, r2
 
 # --------------------------- Core ---------------------------

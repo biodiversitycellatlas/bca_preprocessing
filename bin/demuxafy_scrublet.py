@@ -71,12 +71,14 @@ parser.add_argument("-d", "--doublet_rate_per_1000", required=False, default=0.0
 parser.add_argument("-o", "--outdir", required=False, default=os.getcwd(), help="The output directory")
 args = parser.parse_args()
 
-import scipy.io
-import scrublet as scr
-import matplotlib
+# Imported after the arguments, so --help needs none of them, and pyplot after the
+# backend is chosen
+import scipy.io  # noqa: E402
+import scrublet as scr  # noqa: E402
+import matplotlib  # noqa: E402
 matplotlib.use('AGG')
-import matplotlib.pyplot as plt
-import pandas as pd
+import matplotlib.pyplot as plt  # noqa: E402
+import pandas as pd  # noqa: E402
 
 
 def import_cellranger_mtx(mtx_directory):

@@ -16,7 +16,11 @@ Also writes parse_bc1_T_whitelist.txt, the T barcode of every well in CSV order,
 round-1 whitelist for the mappers.
 """
 
-import argparse, csv, gzip, os, sys
+import argparse
+import csv
+import gzip
+import os
+import sys
 from collections import Counter, OrderedDict
 from typing import Dict, Tuple
 

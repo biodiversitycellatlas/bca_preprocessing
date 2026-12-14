@@ -524,7 +524,9 @@ def published_list_info(uns):
     infos = [i for i in infos if isinstance(i, dict)]
     if not infos:
         return None
-    total = lambda key: int(sum(int(i.get(key, 0) or 0) for i in infos))
+    def total(key):
+        return int(sum(int(i.get(key, 0) or 0) for i in infos))
+
     return {"n_listed": total("n_listed"), "n_in_object": total("n_in_object")}
 
 

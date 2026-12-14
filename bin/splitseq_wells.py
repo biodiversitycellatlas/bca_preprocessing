@@ -18,7 +18,13 @@ i (1-48) and random-hexamer primer i+48, so barcodes i and i+48 share well i, nu
 A1-D12 in plate order, with stype T and R.
 """
 
-import argparse, csv, gzip, os, re, shutil, sys
+import argparse
+import csv
+import gzip
+import os
+import re
+import shutil
+import sys
 from typing import List
 
 SPLIT = re.compile(r"[,;\t ]+")

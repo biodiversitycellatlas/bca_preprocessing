@@ -4,7 +4,6 @@ Implementation of the sci-rocket preprocessing pipeline by Odom Lab, DKFZ
 The original pipeline can be found at: https://github.com/odomlab2/sci-rocket/
 """
 
-import sys
 
 import functools
 import pysam
@@ -232,7 +231,7 @@ class sciRecord:
             self.p5_status = "Correct"
         except KeyError:
             p5_sequence, self.p5_name = self.__find_closest_match(self.p5_sequence, p5_barcodes)
-            if self.p5_name != None:
+            if self.p5_name is not None:
                 self.p5_status = "Corrected"
                 self.p5_sequence = p5_sequence
 
@@ -253,7 +252,7 @@ class sciRecord:
             self.p7_status = "Correct"
         except KeyError:
             p7_sequence, self.p7_name = self.__find_closest_match(self.p7_sequence, p7_barcodes)
-            if self.p7_name != None:
+            if self.p7_name is not None:
                 self.p7_status = "Corrected"
                 self.p7_sequence = p7_sequence
 
@@ -288,12 +287,12 @@ class sciRecord:
             except KeyError:
                 # If no exact match, try hamming distance of 1.
                 ligation_sequence, self.ligation_name = self.__find_closest_match(sequence_ligation_10nt, ligation_barcodes["ligation_10nt"])
-                if self.ligation_name != None:
+                if self.ligation_name is not None:
                     self.ligation_status = "Corrected"
                     self.ligation_sequence = ligation_sequence
                 else:
                     ligation_sequence, self.ligation_name = self.__find_closest_match(sequence_ligation_9nt, ligation_barcodes["ligation_9nt"])
-                    if self.ligation_name != None:
+                    if self.ligation_name is not None:
                         self.ligation_status = "Corrected"
                         self.ligation_sequence = ligation_sequence
 
@@ -311,7 +310,7 @@ class sciRecord:
             rt_sequence (str): Sequence of the RT barcode.
         """
         # Check length of the ligation barcode to determine the location of the other barcodes.
-        if self.ligation_status == None or len(self.ligation_sequence) == 10:
+        if self.ligation_status is None or len(self.ligation_sequence) == 10:
             # Retrieve the RT barcode from R1 (last 10 bp).
             self.rt_sequence = self.read1.sequence[24:34]
         else:
@@ -323,7 +322,7 @@ class sciRecord:
             self.rt_status = "Correct"
         except KeyError:
             rt_sequence, self.rt_name = self.__find_closest_match(self.rt_sequence, rt_barcodes)
-            if self.rt_name != None:
+            if self.rt_name is not None:
                 self.rt_status = "Corrected"
                 self.rt_sequence = rt_sequence
 
@@ -336,7 +335,7 @@ class sciRecord:
             umi_sequence (str): Sequence of the UMI.
         """
         # Check length of the ligation barcode to determine the location of the other barcodes.
-        if self.ligation_status == None or len(self.ligation_sequence) == 10:
+        if self.ligation_status is None or len(self.ligation_sequence) == 10:
             # Retrieve the UMI from R1 (next 8 bp after the primer sequence of 6nt).
             self.umi_sequence = self.read1.sequence[16:24]
         else:
@@ -355,14 +354,14 @@ class sciRecord:
             sample_name (str): Name of the sample.
             cellular_sequence (str): Sequence of the cellular barcode.
         """
-        if self.p5_name != None and self.p7_name != None and self.rt_name != None and self.ligation_name != None:
+        if self.p5_name is not None and self.p7_name is not None and self.rt_name is not None and self.ligation_name is not None:
             try:
                 self.sample_name = dict_samples[self.p5_name + "_" + self.p7_name + "_" + self.rt_name]
             except KeyError:
                 self.sample_name = None
 
         # Set the cellular sequence (sequence)
-        if self.sample_name != None:
+        if self.sample_name is not None:
             if len(self.ligation_sequence) == 10:
                 self.cellular_sequence = self.p7_sequence + self.p5_sequence + self.ligation_sequence + self.rt_sequence
             else:
@@ -403,7 +402,7 @@ class sciRecord:
             hashing_status (str): Status of the hashing barcode.
             hashing_sequence (str): Sequence of the hashing barcode.
         """
-        if self.sample_name != None and dict_hashing and self.sample_name in dict_hashing:
+        if self.sample_name is not None and dict_hashing and self.sample_name in dict_hashing:
             # Check for polyA in R2.
             start_poly = str.find(self.read2.sequence, "AAAA")
 
@@ -422,7 +421,7 @@ class sciRecord:
                     # Rescue the sequence directly prior to polyA.
                     self.hashing_sequence, self.hashing_name = self.__find_closest_match(sequence_hash_raw, dict_hashing[self.sample_name]["sheet"])
 
-                    if self.hashing_name != None:
+                    if self.hashing_name is not None:
                         self.hashing_status = "Corrected"
                     else:
                         # Check for the presence of any hash in the entire R2 sequence prior to poly-A.

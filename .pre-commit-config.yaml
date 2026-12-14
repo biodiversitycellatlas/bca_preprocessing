@@ -26,18 +26,13 @@ repos:
               .*\.snap$
           )$
 
-  # ruff's findings on the existing code have not been cleared yet, so it runs only
-  # on request (stage "manual"), and CI reports them without failing
-  # (.github/workflows/linting.yml, job "code-lint"). Run it locally with
-  #     pre-commit run --hook-stage manual --all-files ruff-check
-  # Once it is clean, drop its "stages" line to make it blocking, as for shellcheck.
+  # Code linters. ruff's rules are in ruff.toml.
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.7
     hooks:
       - id: ruff-check
         name: ruff (bin/, tests/lib/)
         files: ^(bin|tests/lib)/.*\.py$
-        stages: [manual]
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.11.0.1
     hooks:
