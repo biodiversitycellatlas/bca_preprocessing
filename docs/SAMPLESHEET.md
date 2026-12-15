@@ -317,6 +317,50 @@ At least half of the listed barcodes must be among the sample's barcodes (`publi
 - Under `"published_barcodes"`, listed cells without a single UMI are left out and counted. This can happen when the publication was counted against another reference.
 - alevin-fry keeps every barcode on its whitelist for the list to pick from. A protocol without a whitelist falls back to alevin-fry's knee, which can drop listed cells.
 
+### From a table of several libraries
+
+Supplementary cell tables usually hold all the libraries of a species in one file, each cell named `<library>_<barcode>`. [`bin/published_lists_from_table.py`](../bin/published_lists_from_table.py) splits such a table into one list per sample. It needs only Python 3, no packages.
+
+```bash
+bin/published_lists_from_table.py --table GSE234601_Hhon.umimatrix.cell_annotations.tsv.gz \
+    --samplesheet hoihon01.csv --outdir published_lists/hoihon01 \
+    --samplesheet_out hoihon01.published.csv
+```
+
+- **Barcode:** the run of `A`, `C`, `G`, `T`, `N` that ends each cell name, with its `-1`. Everything before it is the library. Another barcode form needs `--barcode_regex`.
+- **Library to sample:** a library belongs to the sample whose FASTQ (or CRAM) folder or file name it starts with. `H13_4_ACME_10x_10kc_AAACCCAAGAGAAGGT-1` goes to the sample read from `H13_4_ACME_10x/H13_4_ACME_10x_S1_L001_R2_001.fastq.gz`. A folder that holds several samples' files names none of them. `--map LIBRARY=SAMPLE` assigns a library named otherwise.
+- **Output:** `<outdir>/<sample>.published.tsv.gz` for each sample with cells, with the table's columns (`cell_type`, `color`, ...). `--samplesheet_out` writes the samplesheet again with `published_barcodes` filled in.
+- **Warnings:** a library that matches no sample, and a sample that gets no cell. A library of two species, such as GSE234601's `H1H13_1`, is in both species' tables, each holding only the cells assigned to that species. Its other cells are therefore not in the list. A sample may get no cell at all, if the publication did not use that library.
+
+The tables of [GSE234601](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE234601) are `GSE234601_<species>.umimatrix.cell_annotations.tsv.gz` (`Hhon`, `HoiH23`, `Tadh`, `TrH2`), under `https://ftp.ncbi.nlm.nih.gov/geo/series/GSE234nnn/GSE234601/suppl/`. The count matrices next to them are not needed.
+
+### Adding a list to a finished run
+
+A list given under any `cellfilter_method` other than `"published_barcodes"` only annotates the cells already called, so a finished run does not need mapping or cell calling again:
+
+| The run's work directory | Do |
+|--------------------------|----|
+| Still there | Add the column and run again with `-resume`. The lists are not part of a task's `meta`, so only `MTX_TO_H5AD` and the steps after it run again (metacells, the reports). |
+| Gone | Run [`bin/annotate_published_results.py`](../bin/annotate_published_results.py) on the results directory. Nothing of the pipeline runs again. |
+
+```bash
+bin/annotate_published_results.py --results <outdir> --samplesheet hoihon01.published.csv --dry_run
+bin/annotate_published_results.py --results <outdir> --samplesheet hoihon01.published.csv
+```
+
+`annotate_published_results.py` changes the results in place, as a run given the lists would have written them:
+- `anndata/<id>/<id>.h5ad`, `metacells/<id>/<id>_mc2_cells.h5ad` and `_group_cells.h5ad`, and `metacell_filtering/<id>/<id>_final/<id>_final.h5ad` gain the list's columns. Only their `obs` and the list's `uns` entries are rewritten, so counts and layers stay as they were.
+- `metacells/<id>/<id>_mc_summary.json` is rebuilt. The metacells and the cells are the run's own, and its `fingerprint` does not change, so a selection already exported from the report still applies.
+- `filtering_report.html` is rebuilt with the thresholds of the previous report. The previous report is kept as `filtering_report.before_published.html`.
+
+Notes:
+- The samplesheet's sample names must be those of the run.
+- Every list is matched before anything is written. A list that matches none of its sample's cells stops the script, and nothing changes. `--dry_run` only prints how each list matched.
+- A sample without a list loses the annotation an earlier pass gave it, so running it again with the same samplesheet changes nothing.
+- It needs anndata and h5py: use the environment of the `METACELL2` module, e.g. its container or [`modules/local/tools/metacells/run/environment.yml`](../modules/local/tools/metacells/run/environment.yml).
+
+To change which cells are called, for example to keep only the listed cells, run with `cellfilter_method = "published_barcodes"` and [`run_method = "post_mapping"`](usage.md#re-running-after-mapping-post_mapping). This repeats cell calling and everything after it, but not mapping.
+
 
 ## Examples
 

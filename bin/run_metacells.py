@@ -340,7 +340,7 @@ def main():
     parser.add_argument("--target_metacell_umis", type=int, default=30000,
                         help="Metacell2's target UMIs per metacell (its own default is 160,000)")
     parser.add_argument("--random_seed", type=int, default=42)
-    parser.add_argument("--min_cell_umis", type=float, default=200)
+    parser.add_argument("--min_cell_umis", type=float, default=100)
     parser.add_argument("--max_cell_umis", type=float, default=None)
     parser.add_argument("--max_excluded_genes_fraction", type=float, default=None,
                         help="Metacell2's cap on excluded-gene UMIs per cell; off by default (see above)")

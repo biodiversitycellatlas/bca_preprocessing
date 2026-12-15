@@ -59,6 +59,9 @@ SHARED_BARCODES_WARN = 0.5
 # CellSweep's global contamination fraction, one per member (bin/mtx_to_h5ad.py)
 BETA_UNS = "cellsweep_beta"
 
+# How a member's published list matched (published_barcodes.annotate), kept per member
+PUBLISHED_UNS = "published_barcodes"
+
 
 def plain_strings(adata):
     """
@@ -209,6 +212,35 @@ def published_categories(objs):
             for col, (cats, palette) in out.items()}
 
 
+def pool_published(objs, samples):
+    """
+    ``(categories, info)`` of the members' published lists, read before they are pooled:
+    published_categories(objs), and each member's uns['published_barcodes'] by sample.
+    """
+    info = {s: o.uns[PUBLISHED_UNS] for o, s in zip(objs, samples) if PUBLISHED_UNS in o.uns}
+    return published_categories(objs), info
+
+
+def apply_published(pooled, categories, info):
+    """
+    Give the pooled object the members' published lists (pool_published): clean_obs gave
+    the list's annotations categories of their own, with '' for a cell of no category,
+    so they go back to the list's order, missing as missing, with the joined palette;
+    each member's uns['published_barcodes'] is kept as uns['published_barcodes:<sample>'].
+    annotate_published_results.py calls this too, so a list added to a finished run
+    pools exactly as one given to the run.
+    """
+    for col, (cats, palette) in categories.items():
+        values = pooled.obs[col].astype(object).map(lambda v: None if pd.isna(v) or str(v) == "" else str(v))
+        pooled.obs[col] = pd.Categorical(values, categories=cats)
+        pooled.uns.pop(f"{col}_colors", None)
+        if palette:
+            pooled.uns[f"{col}_colors"] = np.asarray(palette, dtype=object)
+    for sample, entry in info.items():
+        pooled.uns[f"{PUBLISHED_UNS}{SEPARATOR}{sample}"] = entry
+    return pooled
+
+
 def merge(objs, member_ids, samples):
     import anndata as ad
 
@@ -236,8 +268,7 @@ def merge(objs, member_ids, samples):
 
     pooled_ambient, per_member_ambient = pool_ambient(objs, samples)
     pooled_beta, per_member_beta = pool_beta(objs, samples)
-    published = published_categories(objs)
-    published_info = {s: o.uns["published_barcodes"] for o, s in zip(objs, samples) if "published_barcodes" in o.uns}
+    published, published_info = pool_published(objs, samples)
 
     for adata, member_id, sample in zip(objs, member_ids, samples):
         adata.obs_names = [f"{sample}{SEPARATOR}{b}" for b in adata.obs_names]
@@ -251,16 +282,7 @@ def merge(objs, member_ids, samples):
     pooled.obs = clean_obs(pooled.obs)
     pooled.obs[MEMBER_COL] = pd.Categorical(pooled.obs[MEMBER_COL].astype(str), categories=list(samples))
 
-    # clean_obs gave the list's annotations categories of their own, with '' for a cell of
-    # no category: back to the list's order, missing as missing, with the joined palette
-    for col, (categories, palette) in published.items():
-        values = pooled.obs[col].astype(object).map(lambda v: None if pd.isna(v) or str(v) == "" else str(v))
-        pooled.obs[col] = pd.Categorical(values, categories=categories)
-        pooled.uns.pop(f"{col}_colors", None)
-        if palette:
-            pooled.uns[f"{col}_colors"] = np.asarray(palette, dtype=object)
-    for sample, info in published_info.items():
-        pooled.uns[f"published_barcodes:{sample}"] = info
+    apply_published(pooled, published, published_info)
 
     if pooled_ambient is not None:
         pooled.var[qcs.AMBIENT_VAR_COL] = pooled_ambient

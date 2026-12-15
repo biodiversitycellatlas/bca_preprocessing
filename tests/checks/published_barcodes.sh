@@ -31,6 +31,8 @@ GENE_TABLE_TOOL="$PROJECT_ROOT/bin/build_gene_table.py"
 RUN_TOOL="$PROJECT_ROOT/bin/run_metacells.py"
 REPORT_TOOL="$PROJECT_ROOT/bin/generate_filtering_report.py"
 APPLY_TOOL="$PROJECT_ROOT/bin/apply_metacell_filter.py"
+TABLE_TOOL="$PROJECT_ROOT/bin/published_lists_from_table.py"
+ANNOTATE_TOOL="$PROJECT_ROOT/bin/annotate_published_results.py"
 TEMPLATE="$PROJECT_ROOT/bin/filtering_report.html"
 FIXTURE_GEN="$TESTS_DIR/lib/make_published_fixture.py"
 MC_FIXTURE_GEN="$TESTS_DIR/lib/make_metacell_fixture.py"
@@ -89,6 +91,16 @@ Cases:
                     card counts the cells, and 'keep only listed cells' exports the
                     others as 'not_published' (needs node)
   apply             apply_metacell_filter.py removes those cells
+  table.*           a table of several libraries split into one list per sample by
+                    FASTQ folder or file name ('H2_1' apart from 'H2_10'); a library
+                    of no sample and a sample without cells named; --map and
+                    --samplesheet_out
+  finished.*        annotate_published_results.py on a finished run's results (one
+                    sample, one pooled group, a filtered object) gives the objects,
+                    summaries and report of a run given the lists; counts and the
+                    velocity object untouched; --dry_run and a list matching nothing
+                    write nothing; a second pass changes nothing; a list taken out
+                    takes its annotation with it
   nextflow.<ver>.*  -preview in both modes (the cell call is SUBSET_PUBLISHED_CELLS
                     only in filter mode), and a sample without a list or a list
                     that does not exist stops the run, naming it
@@ -230,7 +242,7 @@ python_cases() {
     # help and fixture
     # ----------------------------------------------------------------------
     local tool
-    for tool in "$LIST_TOOL" "$H5AD_TOOL" "$MERGE_TOOL"; do
+    for tool in "$LIST_TOOL" "$H5AD_TOOL" "$MERGE_TOOL" "$TABLE_TOOL" "$ANNOTATE_TOOL"; do
         step "help.$(basename "$tool")" "help_$(slugify "$(basename "$tool")")" "$PYTHON" "$tool" --help
     done
     step "help.filter" help_filter "$PYTHON" "$STAR_FILTER" filter --help
@@ -240,7 +252,8 @@ python_cases() {
     # Nextflow runs bin/ scripts by their shebang, so a script without its execute bit fails
     # only in a real run (exit 126); the cases above call them through the interpreter
     local not_exec=()
-    for tool in "$LIST_TOOL" "$PROJECT_ROOT/bin/r_colours.py" "$H5AD_TOOL" "$MERGE_TOOL" "$STAR_FILTER" "$ALEVIN_FILTER"; do
+    for tool in "$LIST_TOOL" "$PROJECT_ROOT/bin/r_colours.py" "$H5AD_TOOL" "$MERGE_TOOL" "$STAR_FILTER" "$ALEVIN_FILTER" \
+            "$TABLE_TOOL" "$ANNOTATE_TOOL"; do
         [[ -x "$tool" ]] || not_exec+=("$(basename "$tool")")
     done
     if (( ${#not_exec[@]} )); then
@@ -577,24 +590,57 @@ EOF
     assert "report_js.colourings" \
         "((lambda p: (lambda s, a, listed: (
             'published' in s and 'pub:cell_type' in s and 'published' not in a and 'pub:cell_type' not in a
-            and s['published'] == [f'In the published list ({len(listed)})', f'Not in the list ({len(M.barcodes()) - len(listed)})']
+            and s['published'] == [f'Included in the cell whitelist ({len(listed)})', f'Not found in the cell whitelist ({len(M.barcodes()) - len(listed)})']
             and sorted(s['pub:cell_type']) == sorted(
                 [f'{t} ({n})' for t, n in __import__('collections').Counter(
                     F.mc_cell_type(g) for b, g in zip(M.barcodes(), M.groups()) if b in listed).items()]
-                + [f'Not in the list ({len(M.barcodes()) - len(listed)})']),
+                + [f'Not found in the cell whitelist ({len(M.barcodes()) - len(listed)})']),
             f\"S1_starsolo: {sorted(k for k in s if not k.startswith('_'))}; S1_alevinfry: {sorted(k for k in a if not k.startswith('_'))}\"))(
                 p['colourings']['S1_starsolo'], p['colourings']['S1_alevinfry'], set(F.mc_listed(M.barcodes()))))(load(A[0])))" \
         "'Published list' and 'Published: cell type' offered where there is a list, each cell in its group" \
         "$PANEL"
 
     assert "report_js.card" \
-        "((lambda c, listed: (c is not None and c[0]['y'][:2] == ['In the published list', 'Not in the list']
+        "((lambda c, listed, k: (c is not None and c[0]['y'][:2] == ['Included in the cell whitelist', 'Not found in the cell whitelist']
                               and c[0]['x'][0] + c[1]['x'][0] == len(listed)
                               and c[1]['x'][1] == len(M.barcodes()) - len(listed)
-                              and c[0]['x'][1] == 0,
-                              f\"kept {c[0]['x']}, excluded {c[1]['x']}\"))(
-            load(A[0])['colourings']['S1_starsolo']['_published_card'], set(F.mc_listed(M.barcodes()))))" \
-        "the card counts the listed cells and the others, every unlisted cell excluded" \
+                              and c[0]['x'][1] == 0
+                              and k == {'unlisted_off': ['no_list'], 'box_off': False, 'listed_on': ['listed', 'unlisted', 'no_list'],
+                                        'back': ['unlisted', 'no_list'], 'box_on': True, 'excluded_listed': len(listed)},
+                              f\"kept {c[0]['x']}, excluded {c[1]['x']}; clicks {k}\"))(
+            load(A[0])['colourings']['S1_starsolo']['_published_card'], set(F.mc_listed(M.barcodes())),
+            load(A[0])['published_clicks']['S1_starsolo']))" \
+        "the card counts the listed cells and the others, every unlisted cell excluded; a click on a bar excludes or keeps its group" \
+        "$PANEL"
+
+    # A metacell's published annotation is the category most of its cells have (unlisted on a
+    # tie); the QC plot offers it as a colouring, and the marker heatmap's fold-change view
+    # groups the metacells by it, each category marked by its own genes
+    assert "report_js.metacell_annotation" \
+        "((lambda p: (lambda got, listed: (lambda want: (
+            got == want, f'{sum(v[0] is not None for v in got.values())} of {len(got)} metacells typed'))(
+                {g: [F.mc_cell_type(g) if n > len(cells) - n else None, round(max(n, len(cells) - n) / len(cells), 6)]
+                 for g in sorted(set(M.groups()))
+                 for cells in [[b for b, h in zip(M.barcodes(), M.groups()) if h == g]]
+                 for n in [sum(b in listed for b in cells)]}))(
+            {g: [v[0], round(v[1], 6)] for g, v in p['annotation']['S1_starsolo']['cell_type'].items() if v[1] is not None},
+            set(F.mc_listed(M.barcodes()))))(load(A[0])))" \
+        "each metacell takes the cell type most of its cells have in the list" \
+        "$PANEL"
+
+    assert "report_js.qc_colourings" \
+        "((lambda q: ('pub:cell_type' in q['S1_starsolo'] and not any(k.startswith('pub:') for k in q['S1_alevinfry'])
+                      and any(n.startswith('type_') for n in q['S1_starsolo']['pub:cell_type']),
+                      q['S1_starsolo'].get('pub:cell_type')))(load(A[0])['qc_colourings']))" \
+        "the QC plot colours the metacells by the list's cell type where there is a list" \
+        "$PANEL"
+
+    assert "report_js.heatmap_fc" \
+        "((lambda h: (lambda s, a: (s['annotated'] and s['grouped'] and s['same_cols'] and s['cols_by_category']
+                                    and s['rows_by_category'] and s['rows'] > 0 and s['per_category_max'] <= 2
+                                    and s['fc_direct'] and s['strip_click'] and not a['annotated'] and a['same_as_lfc'], h))(
+            h['S1_starsolo'], h['S1_alevinfry']))(load(A[0])['heatmap_fc']))" \
+        "the fold-change heatmap groups the metacells by cell type, its few markers each; a click on its cell-type strips blacklists" \
         "$PANEL"
 
     assert "report_js.cells" \
@@ -709,8 +755,259 @@ nextflow_cases() {
     done
 }
 
+# --------------------------------------------------------------------------
+# A table spanning several libraries, split into one list per sample
+# --------------------------------------------------------------------------
+
+table_cases() {
+    local T="$WORKDIR/table"
+    mkdir -p "$T"
+    # Libraries named by their FASTQ folder (H2_1) or file (H2_10, in a folder shared with
+    # S_none, so the folder names no sample); 'H2_1' must not take 'H2_10'. Plac02_mixed is
+    # no sample's, and S_none gets no cell. Rows in R's write.table form, with colours.
+    "$PYTHON" - "$TESTS_DIR/lib" "$T" <<'EOF' > "$BCA_TEST_LOGDIR/published_barcodes_table_fixture.log" 2>&1
+import sys, gzip, json
+sys.path.insert(0, sys.argv[1])
+import make_published_fixture as F
+t = sys.argv[2]
+libs = {"H2_1_10kc": range(0, 10), "H2_10_10kc": range(10, 25), "Plac02_mixed_10kc": range(25, 31)}
+with gzip.open(f"{t}/cells.tsv.gz", "wt") as fh:
+    fh.write('"cell_type"\t"broad_cell_type"\t"color"\n')
+    for lib, cells in libs.items():
+        for i in cells:
+            ct = F.cell_type(i)
+            fh.write(f'"{lib}_{F.barcode(i)}-1"\t"{ct}"\t"{F.BROAD[ct]}"\t"{F.R_COLOURS[ct][0]}"\n')
+with open(f"{t}/sheet.csv", "w") as fh:
+    fh.write("sample,fastq_cDNA,fastq_BC_UMI,expected_cells,filtering_report\n")
+    fh.write("S_H2_1,reads/H2_1/H2_1_S1_L001_R2_001.fastq.gz,reads/H2_1/H2_1_S1_L001_R1_001.fastq.gz,100,G\n")
+    fh.write("S_H2_10,reads/flat/H2_10_S2_R2_001.fastq.gz,reads/flat/H2_10_S2_R1_001.fastq.gz,100,G\n")
+    fh.write("S_none,reads/flat/H2_3_S3_R2_001.fastq.gz,reads/flat/H2_3_S3_R1_001.fastq.gz,100,G\n")
+json.dump({k: [F.barcode(i) for i in v] for k, v in libs.items()}, open(f"{t}/expected.json", "w"))
+EOF
+    step "table.run" table_run "$PYTHON" "$TABLE_TOOL" --table "$T/cells.tsv.gz" --samplesheet "$T/sheet.csv" \
+        --outdir "$T/lists" --samplesheet_out "$T/sheet_out.csv"
+    assert "table.lists" \
+        "((lambda e, a, b: (sorted(__import__('os').listdir(A[0] + '/lists')) == ['S_H2_1.published.tsv.gz', 'S_H2_10.published.tsv.gz']
+            and a.barcodes == e['H2_1_10kc'] and b.barcodes == e['H2_10_10kc']
+            and all(a.annotations.loc[x, 'cell_type'] == F.cell_type(i) for i, x in enumerate(e['H2_1_10kc']))
+            and all(b.annotations.loc[x, 'broad_cell_type'] == F.BROAD[F.cell_type(i + 10)] for i, x in enumerate(e['H2_10_10kc']))
+            and a.colours == {'cell_type': {t: h for t, (_, h) in F.R_COLOURS.items()}},
+            f'{len(a.barcodes)} and {len(b.barcodes)} cells; columns {list(b.annotations.columns)}, palette kept'))(
+                load(A[0] + '/expected.json'), pb.read_list(A[0] + '/lists/S_H2_1.published.tsv.gz'),
+                pb.read_list(A[0] + '/lists/S_H2_10.published.tsv.gz')))" \
+        "each library's cells to its sample by folder or file name, 'H2_1' apart from 'H2_10'; annotations and colours kept" \
+        "$T"
+    local log="$BCA_TEST_LOGDIR/published_barcodes_table_run.log"
+    if grep -q "Library 'Plac02_mixed_10kc' (6 cells) matches no sample" "$log" \
+            && grep -q "No cell of the table for: S_none" "$log"; then
+        record PASS "table.warnings" "a library of no sample, and a sample without cells, are named"
+    else
+        record FAIL "table.warnings" "see published_barcodes_table_run.log"
+    fi
+    assert "table.samplesheet_out" \
+        "((lambda rows: ({r['sample']: r['published_barcodes'] for r in rows}
+                        == {'S_H2_1': A[0] + '/lists/S_H2_1.published.tsv.gz', 'S_H2_10': A[0] + '/lists/S_H2_10.published.tsv.gz', 'S_none': ''}
+                        and all(r['filtering_report'] == 'G' for r in rows),
+                        'published_barcodes filled in with absolute paths, the other columns kept'))(
+            list(__import__('csv').DictReader(open(A[0] + '/sheet_out.csv')))))" \
+        "the samplesheet again, with its lists" \
+        "$T"
+    step "table.map" table_map "$PYTHON" "$TABLE_TOOL" --table "$T/cells.tsv.gz" --samplesheet "$T/sheet.csv" \
+        --outdir "$T/lists_map" --map Plac02_mixed=S_none
+    assert "table.map" \
+        "((lambda e, p: (p.barcodes == e['Plac02_mixed_10kc'], f'{len(p.barcodes)} cells'))(
+            load(A[0] + '/expected.json'), pb.read_list(A[0] + '/lists_map/S_none.published.tsv.gz')))" \
+        "--map gives a library named otherwise to its sample" \
+        "$T"
+}
+
+# --------------------------------------------------------------------------
+# A finished run's results, annotated in place: the same as a run given the lists
+# --------------------------------------------------------------------------
+
+finished_run_cases() {
+    local MC="$WORKDIR/mc_fixture" R="$WORKDIR/results" REF="$WORKDIR/reference"
+    local GT="$WORKDIR/gene_table.tsv" LIST="$WORKDIR/mc_list.tsv"
+    mkdir -p "$R/metacells/gene_table" "$R/rRNA_mtDNA" "$R/pipeline_info" "$REF" \
+        "$R/mapping_STARsolo/S1_starsolo/S1_starsolo_Solo.out/GeneFull_Ex50pAS"
+    cp "$GT" "$WORKDIR/gene_table_stats.json" "$R/metacells/gene_table/"
+    cp "$MC"/S1_starsolo_*_metrics.txt "$MC/S1_starsolo_barcode_reads.tsv.gz" "$R/rRNA_mtDNA/"
+    cp "$MC/S1_starsolo_CellReads.stats" "$R/mapping_STARsolo/S1_starsolo/S1_starsolo_Solo.out/GeneFull_Ex50pAS/CellReads.stats"
+    printf 'mcfilter_max_mito_pct = 30\nmcfilter_max_doublet_pct = null\npipeline_version = 9.9.9\n' \
+        >"$R/pipeline_info/run_config_test.txt"
+    local s
+    for s in S1 S2 S3; do
+        mkdir -p "$R/anndata/${s}_starsolo"
+        cp "$MC/cells_cs.h5ad" "$R/anndata/${s}_starsolo/${s}_starsolo.h5ad"
+    done
+    cp "$MC/cells.h5ad" "$R/anndata/S1_starsolo/S1_starsolo_velocity.h5ad"
+
+    # The run as it was, without lists: S1 on its own, S2 and S3 pooled as group G
+    mkdir -p "$R/metacells/S1_starsolo" "$R/metacells/G_starsolo"
+    step "finished.mc_S1" finished_mc_S1 "$PYTHON" "$RUN_TOOL" --cells_h5ad "$R/anndata/S1_starsolo/S1_starsolo.h5ad" \
+        --gene_table "$GT" --sample_id S1_starsolo --mapping_method fixture --prefix "$R/metacells/S1_starsolo/S1_starsolo" \
+        --metacell_obs_col mc_truth --compression none
+    step "finished.merge_G" finished_merge_G "$PYTHON" "$MERGE_TOOL" --group_id G_starsolo \
+        --member S2_starsolo S2 "$R/anndata/S2_starsolo/S2_starsolo.h5ad" \
+        --member S3_starsolo S3 "$R/anndata/S3_starsolo/S3_starsolo.h5ad" \
+        --output "$R/metacells/G_starsolo/G_starsolo_group_cells.h5ad" --compression none
+    step "finished.mc_G" finished_mc_G "$PYTHON" "$RUN_TOOL" --cells_h5ad "$R/metacells/G_starsolo/G_starsolo_group_cells.h5ad" \
+        --gene_table "$GT" --sample_id G_starsolo --mapping_method fixture --prefix "$R/metacells/G_starsolo/G_starsolo" \
+        --metacell_obs_col mc_truth --compression none
+    mkdir -p "$R/metacell_filtering/S1_starsolo/S1_starsolo_final"
+    "$PYTHON" -c "
+import anndata as ad, sys
+a = ad.read_h5ad(sys.argv[1]); a[::2].copy().write_h5ad(sys.argv[2])
+" "$R/metacells/S1_starsolo/S1_starsolo_mc2_cells.h5ad" "$R/metacell_filtering/S1_starsolo/S1_starsolo_final/S1_starsolo_final.h5ad"
+    step "finished.report" finished_report "$PYTHON" "$REPORT_TOOL" --template "$TEMPLATE" \
+        --summaries "$R"/metacells/*/*_mc_summary.json --max_mito_pct 25 --pfam_presets '^Ribosomal' --version 9.9.9 \
+        --gene_table_stats "$R/metacells/gene_table/gene_table_stats.json" --output "$R/filtering_report.html"
+
+    # The reference: the same steps, given S1 and S2 the list (S3 has none)
+    step "finished.ref_mc_S1" finished_ref_S1 "$PYTHON" "$RUN_TOOL" --cells_h5ad "$WORKDIR/cells_cs_published.h5ad" \
+        --gene_table "$GT" --sample_id S1_starsolo --mapping_method fixture --prefix "$REF/S1_starsolo" \
+        --metacell_obs_col mc_truth --compression none
+    step "finished.ref_merge_G" finished_ref_merge_G "$PYTHON" "$MERGE_TOOL" --group_id G_starsolo \
+        --member S2_starsolo S2 "$WORKDIR/cells_cs_published.h5ad" \
+        --member S3_starsolo S3 "$R/anndata/S3_starsolo/S3_starsolo.h5ad" \
+        --output "$REF/G_starsolo_group_cells.h5ad" --compression none
+    step "finished.ref_mc_G" finished_ref_G "$PYTHON" "$RUN_TOOL" --cells_h5ad "$REF/G_starsolo_group_cells.h5ad" \
+        --gene_table "$GT" --sample_id G_starsolo --mapping_method fixture --prefix "$REF/G_starsolo" \
+        --metacell_obs_col mc_truth --compression none
+
+    printf 'sample,fastq_cDNA,fastq_BC_UMI,expected_cells,published_barcodes,filtering_report\n' >"$WORKDIR/finished.csv"
+    printf 'S1,a.fq.gz,b.fq.gz,100,%s,\nS2,a.fq.gz,b.fq.gz,200,mc_list.tsv,G\nS3,a.fq.gz,b.fq.gz,300,,G\n' "$LIST" >>"$WORKDIR/finished.csv"
+    sed 's#,mc_list.tsv,G#,fixture/bad_prefixed.tsv,G#' "$WORKDIR/finished.csv" >"$WORKDIR/finished_bad.csv"
+
+    # tree_digest DIR -- every file's checksum, to tell whether a pass wrote anything
+    tree_digest() { (cd "$1" && find . -type f ! -name '*.annotating' -print0 | sort -z | xargs -0 md5sum); }
+    local before
+    before="$(tree_digest "$R")"
+
+    step "finished.dry_run" finished_dry_run "$PYTHON" "$ANNOTATE_TOOL" --results "$R" --samplesheet "$WORKDIR/finished.csv" --dry_run
+    if [[ "$(tree_digest "$R")" == "$before" ]] \
+            && grep -qE 'anndata/S1_starsolo/S1_starsolo.h5ad +[0-9]+ +[0-9]+ +[0-9]+' "$BCA_TEST_LOGDIR/published_barcodes_finished_dry_run.log"; then
+        record PASS "finished.dry_run" "--dry_run matches every list and reports it, writing nothing"
+    else
+        record FAIL "finished.dry_run" "files changed, or no counts in published_barcodes_finished_dry_run.log"
+    fi
+
+    if refuses "finished.no_match" finished_no_match "anndata/S2_starsolo/S2_starsolo.h5ad: None of the" \
+            "$PYTHON" "$ANNOTATE_TOOL" --results "$R" --samplesheet "$WORKDIR/finished_bad.csv"; then
+        if [[ "$(tree_digest "$R")" == "$before" ]]; then
+            record PASS "finished.no_match" "a list matching none of its cells stops the pass before anything is written"
+        else
+            record FAIL "finished.no_match" "a refused pass changed files"
+        fi
+    fi
+
+    step "finished.run" finished_run "$PYTHON" "$ANNOTATE_TOOL" --results "$R" --samplesheet "$WORKDIR/finished.csv"
+
+    # published_* obs columns, by cell, as comparable values
+    local PUB="(lambda a: {c: [None if pd.isna(v) else (bool(v) if c == 'in_published_list' else str(v)) for v in a.obs[c].astype(object)] for c in a.obs.columns if c == 'in_published_list' or c.startswith('published_')})"
+    local UNS="(lambda a: {k: (list(map(str, v)) if k.endswith('_colors') else {kk: (str(vv) if kk == 'source' else vv) for kk, vv in dict(v).items()}) for k, v in a.uns.items() if k.startswith('published_')})"
+
+    assert "finished.anndata" \
+        "((lambda a, ref, raw, vel: (list(a.obs_names) == list(ref.obs_names) and $PUB(a) == $PUB(ref) and $UNS(a) == $UNS(ref)
+                                     and (a.X != raw.X).nnz == 0 and np.array_equal(a.layers['cellsweep'].toarray(), raw.layers['cellsweep'].toarray())
+                                     and not any(c.startswith('published_') or c == 'in_published_list' for c in vel.obs.columns),
+            f\"{sum(1 for v in $PUB(a)['in_published_list'] if v)} of {a.n_obs} cells listed, as MTX_TO_H5AD marks them; counts untouched\"))(
+            read_h5ad(A[0]), read_h5ad(A[1]), read_h5ad(A[2]), read_h5ad(A[3])))" \
+        "anndata/: the list's columns and uns as a run given the list writes them; counts and layers untouched, velocity left alone" \
+        "$R/anndata/S1_starsolo/S1_starsolo.h5ad" "$WORKDIR/cells_cs_published.h5ad" "$MC/cells_cs.h5ad" \
+        "$R/anndata/S1_starsolo/S1_starsolo_velocity.h5ad"
+
+    assert "finished.metacells" \
+        "((lambda s1, r1, g, rg, gc, fin: (
+            $PUB(s1) == $PUB(r1) and $UNS(s1) == $UNS(r1)
+            and list(g.obs_names) == list(rg.obs_names) and $PUB(g) == $PUB(rg) and $UNS(g) == $UNS(rg)
+            and all(v is None for n, v in zip(g.obs_names, $PUB(g)['in_published_list']) if n.startswith('S3:'))
+            and $PUB(gc) == $PUB(rg) and 'published_barcodes:S2' in gc.uns
+            and $PUB(fin) == {c: v[::2] for c, v in $PUB(s1).items()},
+            f\"S1 and the pooled G as a run makes them ({sum(1 for v in $PUB(g)['in_published_list'] if v)} listed in G, \"
+            f\"S3's cells NA); the group's input and the filtered object carry them too\"))(
+            read_h5ad(A[0]), read_h5ad(A[1]), read_h5ad(A[2]), read_h5ad(A[3]), read_h5ad(A[4]), read_h5ad(A[5])))" \
+        "metacells/: each member's list pooled as MERGE_GROUP_H5AD pools it; group_cells and the final object follow" \
+        "$R/metacells/S1_starsolo/S1_starsolo_mc2_cells.h5ad" "$REF/S1_starsolo_mc2_cells.h5ad" \
+        "$R/metacells/G_starsolo/G_starsolo_mc2_cells.h5ad" "$REF/G_starsolo_mc2_cells.h5ad" \
+        "$R/metacells/G_starsolo/G_starsolo_group_cells.h5ad" \
+        "$R/metacell_filtering/S1_starsolo/S1_starsolo_final/S1_starsolo_final.h5ad"
+
+    assert "finished.summaries" \
+        "((lambda s1, r1, g, rg: (s1 == r1 and g == rg and s1['cells'].get('published') is not None
+                                  and g['sample']['published_list']['n_listed'] == r1['sample']['published_list']['n_listed'],
+            f\"identical to a run given the lists; fingerprints {s1['sample']['fingerprint'][:8]}, {g['sample']['fingerprint'][:8]}\"))(
+            load(A[0]), load(A[1]), load(A[2]), load(A[3])))" \
+        "the summaries rebuilt equal those of a run given the lists, fingerprints and all" \
+        "$R/metacells/S1_starsolo/S1_starsolo_mc_summary.json" "$REF/S1_starsolo_mc_summary.json" \
+        "$R/metacells/G_starsolo/G_starsolo_mc_summary.json" "$REF/G_starsolo_mc_summary.json"
+
+    local DATA="(lambda p: json.loads(__import__('re').search(r'<script id=\"report-data\" type=\"application/json\">(.*?)</script>', open(p).read(), __import__('re').S).group(1)))"
+    assert "finished.report" \
+        "((lambda new, old: (lambda samples: (
+            set(samples) == {'S1_starsolo', 'G_starsolo'}
+            and samples['S1_starsolo']['cells']['published'] is not None and samples['G_starsolo']['cells']['published'] is not None
+            and all(s['cells'].get('published') is None for s in old['samples'])
+            and samples['S1_starsolo']['expected_cells'] == 100 and samples['G_starsolo']['expected_cells'] == 500
+            and samples['S1_starsolo']['cells']['reads'] is not None and samples['S1_starsolo']['featurecounts'] is not None
+            and new['defaults'] == old['defaults'] and new['run']['pipeline_version'] == '9.9.9',
+            f\"both samples carry the list; thresholds {new['defaults']['max_mito_pct']}/{new['defaults']['pfam_presets']} and version kept\"))(
+                {s['id']: s for s in new['samples']}))($DATA(A[0]), $DATA(A[1])))" \
+        "filtering_report.html rebuilt with the lists, the reads, expected cells and thresholds of the run; the old one kept" \
+        "$R/filtering_report.html" "$R/filtering_report.before_published.html"
+
+    # The rebuilt page's own script: 'keep only listed cells' on the pooled group drops S2's
+    # unlisted cells and S3's, which has no list; a click on S3's bar keeps S3's again
+    if [[ "$HAVE_NODE" -eq 1 ]]; then
+        printf '%s\n' '{"samples": {"G_starsolo": {"cells": {"onlyPublished": true}}, "S1_starsolo": {}}}' \
+            >"$WORKDIR/finished_choices.json"
+        if run_logged "$BCA_TEST_LOGDIR/published_barcodes_finished_report_js.log" "$NODE" "$HARNESS" \
+                "$R/filtering_report.html" "$WORKDIR/finished_choices.json" "$WORKDIR/finished_panel.json" \
+                && sed -n '/^{/,$p' "$BCA_TEST_LOGDIR/published_barcodes_finished_report_js.log" >"$WORKDIR/finished_selection.json"; then
+            assert "finished.report_js" \
+                "((lambda sel, p, g: (lambda excluded, flags: (
+                    {n for n, r in excluded.items() if 'not_published' in r} == {n for n, f in zip(g.obs_names, flags) if f is not True}
+                    and any(f is None for f in flags)
+                    and 'pub:cell_type' in p['colourings']['G_starsolo']
+                    and p['published_clicks']['G_starsolo']['no_list_kept'] == sum(f is False for f in flags),
+                    f\"{sum('not_published' in r for r in excluded.values())} of {g.n_obs} pooled cells exported as not_published, S3's too; \"
+                    f\"{p['published_clicks']['G_starsolo']['no_list_kept']} once S3's bar is clicked\"))(
+                        sel['samples']['G_starsolo']['excluded_cells'], $PUB(g)['in_published_list']))(
+                    load(A[0]), load(A[1]), read_h5ad(A[2])))" \
+                "the rebuilt page offers the list and keeps only listed cells, a member without a list's excluded too unless its bar is clicked" \
+                "$WORKDIR/finished_selection.json" "$WORKDIR/finished_panel.json" "$R/metacells/G_starsolo/G_starsolo_mc2_cells.h5ad"
+        else
+            record FAIL "finished.report_js" "see published_barcodes_finished_report_js.log"
+        fi
+    else
+        record SKIP "finished.report_js" "no node: the rebuilt report's own script was not run"
+    fi
+
+    # Again: nothing changes
+    step "finished.again" finished_again "$PYTHON" "$ANNOTATE_TOOL" --results "$R" --samplesheet "$WORKDIR/finished.csv"
+    assert "finished.again" \
+        "((lambda a, b, ref: ($PUB(a) == $PUB(ref) and $UNS(a) == $UNS(ref) and b == load(A[3]),
+            'the same columns and summaries'))(read_h5ad(A[0]), load(A[1]), read_h5ad(A[2])))" \
+        "a second pass gives the same objects and summaries" \
+        "$R/anndata/S1_starsolo/S1_starsolo.h5ad" "$R/metacells/G_starsolo/G_starsolo_mc_summary.json" \
+        "$WORKDIR/cells_cs_published.h5ad" "$REF/G_starsolo_mc_summary.json"
+
+    # Without S1's list, S1 loses its annotation; the group keeps S2's
+    sed 's#^S1,a.fq.gz,b.fq.gz,100,[^,]*,#S1,a.fq.gz,b.fq.gz,100,,#' "$WORKDIR/finished.csv" >"$WORKDIR/finished_noS1.csv"
+    step "finished.unlist" finished_unlist "$PYTHON" "$ANNOTATE_TOOL" --results "$R" --samplesheet "$WORKDIR/finished_noS1.csv" --skip_report
+    assert "finished.unlist" \
+        "((lambda a, s1, g, rg: ($PUB(a) == {} and $UNS(a) == {} and 'published' not in s1['cells']
+                                 and s1['sample']['published_list'] is None and g == rg,
+            'S1 back to no list, G unchanged'))(read_h5ad(A[0]), load(A[1]), load(A[2]), load(A[3])))" \
+        "a sample whose list is taken out loses the annotation an earlier pass gave it" \
+        "$R/anndata/S1_starsolo/S1_starsolo.h5ad" "$R/metacells/S1_starsolo/S1_starsolo_mc_summary.json" \
+        "$R/metacells/G_starsolo/G_starsolo_mc_summary.json" "$REF/G_starsolo_mc_summary.json"
+}
+
 if [[ "$HAVE_PYTHON" -eq 1 ]]; then
     python_cases
+    table_cases
+    finished_run_cases
 fi
 nextflow_cases
 

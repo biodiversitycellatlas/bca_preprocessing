@@ -632,6 +632,10 @@ Checks the samplesheet's `published_barcodes` lists, from file to filtering repo
 - [`bin/filtering_report.html`](../bin/filtering_report.html) colours by them and exports the
   `not_published` cells.
 - [`bin/apply_metacell_filter.py`](../bin/apply_metacell_filter.py) removes them.
+- [`bin/published_lists_from_table.py`](../bin/published_lists_from_table.py) splits a table of
+  several libraries into one list per sample.
+- [`bin/annotate_published_results.py`](../bin/annotate_published_results.py) adds lists to a
+  finished run's results.
 
 Each link can go wrong without raising:
 
@@ -656,6 +660,30 @@ Nextflow cases run `-preview` on `examples/10x` with a generated samplesheet, in
 for every version in `--nxf-versions`. They check which cell call the DAG holds, and that a
 sample without a list (in filter mode) and a missing list file both stop the run with the
 sample's name.
+
+The `table` cases split an R-form table of three libraries. One library is named by its FASTQ
+folder, one by its file name in a folder shared with another sample, and one by no sample.
+They check that:
+
+- each sample gets exactly its cells, annotations and colours, and `H2_1` does not take `H2_10`;
+- the unmatched library and the sample without cells are named;
+- `--map` and `--samplesheet_out` work.
+
+The `finished` cases build a finished run's results without lists (`anndata/`, a single and a
+pooled `metacells/` run, a `metacell_filtering/` object, read metrics, a report), and a
+reference made the same way with the lists. `annotate_published_results.py` must make the
+results equal the reference:
+
+- every h5ad's published columns and `uns`, by cell;
+- the summaries, whole, fingerprints included;
+- the report, which keeps the run's thresholds, version and expected cells.
+
+They also check that:
+
+- counts, layers and the velocity object stay untouched;
+- `--dry_run` and a list that matches nothing write nothing;
+- a second pass changes nothing;
+- a sample whose list is taken out loses its annotation.
 
 ```bash
 bash tests/run_tests.sh published_barcodes -- --python /path/to/env/bin/python

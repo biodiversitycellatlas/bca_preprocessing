@@ -773,20 +773,68 @@ if [[ "$HAVE_NODE" -eq 1 ]]; then
         "dragging the threshold lines and clicking a bar move the thresholds, each line its own" \
         "$PANEL"
 
-    # The co-expression views: the r cut-off line drags and clamps, on the co-expressed genes'
-    # bars and on the curve; a curve point, a bar, a heatmap square and the finder (by name)
-    # open their gene; the band's upper end drags and the lower pushes it; a gene let go stays
-    # let go, and a plot cleared meanwhile binds its events again; the selected domain's head
-    # button takes it off the blacklist and puts it back; the gene table's top co-expressed
-    # genes are the curve's first; r is Pearson's; a top gene's share over one metacell is its
-    # CP10k there; blacklisting the module adds kept genes only
+    # The co-expression views: the r cut-off line drags and clamps on the curve; a curve point,
+    # a heatmap square and the finder (by name) open their gene; the band's upper end drags
+    # and the lower pushes it; a gene let go stays let go, and a plot cleared meanwhile binds
+    # its events again; the selected domain's head button takes it off the blacklist and puts
+    # it back; the gene table's top co-expressed genes are the curve's first; r is Pearson's;
+    # a top gene's bar over one metacell is its CP10k there, over two their mean, with the
+    # UMIs that makes; blacklisting the module adds kept genes only
     assert "report_js.coexpression" \
         "((lambda c: (c == {'cut': 0.46, 'fallback': True, 'clamped': 1, 'curve_cut': 0.33, 'curve_open': True,
-                            'bar_open': True, 'pearson': True, 'heatmap': True, 'pick': True, 'table': True,
+                            'pearson': True, 'heatmap': True, 'pick': True, 'table': True,
                             'band': True, 'domain': True, 'shares': True, 'module': True, 'deselect': True,
                             'rebind': True},
                        c))(load(A[0])['coexp']))" \
         "co-expressed genes, curve and heatmap over every real metacell when too few are kept" \
+        "$PANEL"
+
+    # With no gene open (the default) the genes by total UMIs take the curve's place, the
+    # heatmap's genes circled; a box over genes narrows the heatmap and the domains to them,
+    # Reset gives every gene back; a finder expression lists the matching domains' genes
+    assert "report_js.gene_views" \
+        "((lambda v: (v == {'default_none': True, 'gene_open': True, 'highlight': True, 'range': True,
+                            'reset': True, 'regex': True, 'map_apart': True}, v))(load(A[0])['gene_views']))" \
+        "no gene open by default; total UMIs per gene picks the heatmap's genes and their domains" \
+        "$PANEL"
+
+    # The cell scatter counts the cells inside its window, all of them unzoomed
+    assert "report_js.cells_in_view" \
+        "((lambda v: (v['all_inside'] and v['zoomed'] == v['direct'] and 0 < v['zoomed'] < v['shown']
+                      and v['text'] == f\"{v['zoomed']:,} of {v['shown']:,} cells in view\", v))(load(A[0])['in_view']))" \
+        "the cell scatter says how many cells its window shows" \
+        "$PANEL"
+
+    # The QC plot's colourings: the status by default, then every metric it offers; the
+    # pooled-free fixture offers no member colouring and, without a list, no annotation
+    assert "report_js.qc_colourings" \
+        "((lambda q: (all(c['status'] and not any(k == 'member' or k.startswith('pub:') for k in c)
+                          and sum(k.startswith('m:') for k in c) >= 4
+                          and all(len(c[k]) >= 1 for k in c) for c in q.values()) and len(q) > 0,
+                      {s: sorted(c) for s, c in q.items()}))(load(A[0])['qc_colourings']))" \
+        "the QC plot colours by status or by any of its metrics" \
+        "$PANEL"
+
+    assert "report_js.qc_legend" \
+        "((lambda q: (len(q) > 0 and all(q.values()), q))(load(A[0])['qc_legend']))" \
+        "a group hidden from the QC plot's legend stays hidden through a redraw, and shows again" \
+        "$PANEL"
+
+    # The marker heatmap's fold-change view: without an annotation it keeps the enrichment
+    # view's rows and columns, its values the fold change over the gene's median metacell
+    assert "report_js.heatmap_fc" \
+        "((lambda h: (len(h) > 0 and all(not v['annotated'] and not v['grouped'] and v['same_as_lfc'] and v['fc_direct']
+                                         for v in h.values()), h))(load(A[0])['heatmap_fc']))" \
+        "the fold-change heatmap without an annotation: the markers, as fold change" \
+        "$PANEL"
+
+    # The marker heatmap's columns are clustered (average linkage on 1 - r): three groups
+    # planted at interleaved positions come out as three runs, and each sample's columns are
+    # its real metacells, reordered
+    assert "report_js.heatmap_clustered" \
+        "((lambda h: (h['planted_runs'] == 3 and h['planted_all'] and len(h['samples']) > 0
+                      and all(v == {'clustered': True, 'same_set': True} for v in h['samples'].values()), h))(load(A[0])['heatmap']))" \
+        "the marker heatmap orders the metacells by average-linkage clustering" \
         "$PANEL"
 
     # Every sample has its own settings at each level. With S1_starsolo's gene level pending,

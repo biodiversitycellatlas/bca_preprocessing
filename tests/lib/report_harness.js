@@ -59,12 +59,23 @@ function element(id) {
     files: null,
     max: "100",
     min: "0",
+    // The classes, kept, so the checks can tell which of two views shows
     classList: {
-      toggle() {},
-      add() {},
-      remove() {},
-      contains() {
-        return false;
+      _set: new Set(),
+      toggle(name, force) {
+        const on = force === undefined ? !this._set.has(name) : !!force;
+        if (on) this._set.add(name);
+        else this._set.delete(name);
+        return on;
+      },
+      add(...names) {
+        names.forEach((n) => this._set.add(n));
+      },
+      remove(...names) {
+        names.forEach((n) => this._set.delete(n));
+      },
+      contains(name) {
+        return this._set.has(name);
       },
     },
     addEventListener() {},
@@ -78,6 +89,7 @@ function element(id) {
     appendChild() {},
     remove() {},
     click() {},
+    scrollIntoView() {},
     closest() {
       return null;
     },
@@ -187,11 +199,15 @@ const selection = vm.runInContext(
         }
         state.sample = shownSample; _xy.a.c = shownColour;
 
-        // A selected domain narrows the most expressed genes to its own, and the co-expression to one of them
-        _domain = { u: current().universe, d: D.domains.indexOf("PF00125") };
+        // A selected domain narrows the heatmap's genes to its own, and lets go of an open gene it leaves out
+        _gene = { u: current().universe, j: geneOrder(current())[0] };
         state.tab = "genes"; renderActive();
-        if (!listedGenes(current()).includes(selectedGene(current()))) throw new Error("the co-expression left the selected domain");
+        _domain = { u: current().universe, d: D.domains.indexOf("PF00125") };
+        renderActive();
+        const inDomain = selectedGene(current());
+        if (inDomain != null && !listedGenes(current()).includes(inDomain)) throw new Error("the co-expression left the selected domain");
         _domain = null;
+        _gene = null;
         __summary = {
             colourings,
             settings: ["cells", "metacells", "genes"].map(l => document.getElementById("settings-" + l).innerHTML).join(""),
@@ -217,6 +233,43 @@ const selection = vm.runInContext(
             if (!h) throw new Error("no " + event + " handler on " + id);
             h(payload);
         };
+
+        // The published card's bars, on each sample with a list, its rules put back after: a
+        // click excludes or keeps a group, the box follows; in a pooled group, clicking the
+        // member without a list keeps its cells
+        const publishedClicks = {}, clickSample = state.sample, clickTab = state.tab;
+        for (const s of okSamples) {
+            if (!s.cells || !s.cells.published || typeof togglePublishedGroup !== "function") continue;
+            state.sample = s.id; state.tab = "cells";
+            const r = cstate();
+            const saved = JSON.stringify(r);
+            const label = (name) => PUBLISHED_CATS.find(c => c[3] === name)[1];
+            const box = document.getElementById("cpublished");
+            const click = (name) => { fire("plot-cpublished", "plotly_click", { points: [{ y: label(name) }] }); renderActive(); };
+            const out = () => cellsWith(cellLevelCalls(s, sstate()), CELL_BIT.not_published);
+            const clicks = {};
+            r.onlyPublished = true; r.publishedGroups = null; renderActive();
+            if (s.cells.published.some(v => v == null)) {
+                click("no_list");
+                clicks.no_list_kept = out();
+            } else {
+                click("unlisted");
+                clicks.unlisted_off = cstate().publishedGroups.slice();
+                clicks.box_off = box.checked;
+                click("listed"); click("unlisted");
+                clicks.listed_on = cstate().publishedGroups.slice();
+                clicks.excluded_listed = out() - s.cells.published.filter(v => v === 0).length;
+                click("listed");
+                clicks.back = cstate().publishedGroups.slice();
+                clicks.box_on = box.checked;
+            }
+            publishedClicks[s.id] = clicks;
+            const back = JSON.parse(saved);
+            for (const k of Object.keys(r)) if (!(k in back)) delete r[k];
+            Object.assign(r, back);
+        }
+        state.sample = clickSample; state.tab = clickTab; renderActive();
+        __summary.published_clicks = publishedClicks;
         // The QC plot's shape of a threshold's line, on the axis it is drawn along
         const qcShape = (rule, axis) => {
             const i = document.getElementById("plot-qc")._lines.findIndex(l => l.rule === rule && l.axis === axis);
@@ -282,24 +335,32 @@ const selection = vm.runInContext(
         __summary.blocked = blocked;
 
         // Co-expression, on S1_starsolo: its two kept metacells are too few, so every real one
-        // counts. The cut-off line drags (clamped to 0..1, to 0.01) on the co-expressed genes and
-        // on the curve (where y is r); a curve point, a co-expressed gene's bar, a top gene's bar
-        // and a heatmap square (its column) each open their gene; r agrees with a direct
-        // Pearson; a top gene's share over one metacell is its CP10k there; and "Blacklist
-        // correlated" adds kept genes only.
+        // counts. With no gene open the genes by total UMIs show in the curve's place; with one,
+        // its curve, whose cut-off lines drag (clamped to -1..1, to 0.01); a curve point, a top
+        // gene's bar and a heatmap square (its row) each open their gene; r agrees with a
+        // direct Pearson; a top gene's share over one metacell is its CP10k there; and
+        // "Blacklist correlated" adds kept genes only.
         const s1 = current();
         _gene = null;
         state.tab = "genes"; renderActive();
-        fire("plot-corr", "plotly_relayout", { "shapes[0].x0": 0.456, "shapes[0].x1": 0.456 });
+        const views = { default_none: selectedGene(s1) === null
+            && !document.getElementById("generank-view").classList.contains("hidden")
+            && document.getElementById("gene-view").classList.contains("hidden") };
+        _gene = { u: s1.universe, j: geneOrder(s1)[0] };
+        renderActive();
+        // The total UMIs stay, over the open gene's curve
+        views.gene_open = !document.getElementById("generank-view").classList.contains("hidden")
+            && !document.getElementById("gene-view").classList.contains("hidden");
+        fire("plot-curve", "plotly_relayout", { "shapes[0].y0": 0.456, "shapes[0].y1": 0.456 });
         const coexp = { cut: _corrMin, fallback: corrMetacells(s1, metacellCalls(s1, sstate())).fallback };
-        fire("plot-corr", "plotly_relayout", { "shapes[0].x0": 1.7, "shapes[0].x1": 1.7 });
+        fire("plot-curve", "plotly_relayout", { "shapes[0].y0": 1.7, "shapes[0].y1": 1.7 });
         coexp.clamped = _corrMin;
         fire("plot-curve", "plotly_relayout", { "shapes[0].y0": 0.333, "shapes[0].y1": 0.333 });
         coexp.curve_cut = _corrMin;
         // The band's upper end drags too (index 1); the lower end pushes it up when it passes it
-        fire("plot-corr", "plotly_relayout", { "shapes[1].x0": 0.95, "shapes[1].x1": 0.95 });
+        fire("plot-curve", "plotly_relayout", { "shapes[1].y0": 0.95, "shapes[1].y1": 0.95 });
         const upper = _corrMax;
-        fire("plot-corr", "plotly_relayout", { "shapes[0].x0": 0.99, "shapes[0].x1": 0.99 });
+        fire("plot-curve", "plotly_relayout", { "shapes[0].y0": 0.99, "shapes[0].y1": 0.99 });
         coexp.band = upper === 0.95 && _corrMin === 0.99 && _corrMax === 0.99;
         _corrMax = 1;
         renderActive();
@@ -307,10 +368,6 @@ const selection = vm.runInContext(
         fire("plot-curve", "plotly_click", { points: [{ curveNumber: 0, pointIndex: 1 }] });
         coexp.curve_open = _gene.j === curve[1].j;
         _corrMin = 0;
-        renderActive();
-        const shown = document.getElementById("plot-corr")._shown;
-        fire("plot-corr", "plotly_click", { points: [{ y: 0 }] });
-        coexp.bar_open = _gene.j === shown[0];
         renderActive();
         const idx = s1.expression.mc;
         const P = logProfiles(s1);
@@ -325,7 +382,7 @@ const selection = vm.runInContext(
         coexp.pearson = Math.abs(direct - top.r) < 1e-4;
         const hm = document.getElementById("plot-coexp")._genes;
         fire("plot-coexp", "plotly_click", { points: [{ curveNumber: 1, x: 0, y: 1 }] });
-        coexp.heatmap = _gene.j === hm[0];
+        coexp.heatmap = _gene.j === hm[1];
         fire("plot-coexp", "plotly_click", { points: [{ curveNumber: 0, x: 1.5, y: 2 }] });
         coexp.heatmap = coexp.heatmap && _gene.j === hm[2];
         // The strip's finder opens a gene by name: Gapdh is GENE002
@@ -365,8 +422,17 @@ const selection = vm.runInContext(
         coexp.domain = domBefore === "Remove from blacklist" && off && domAfter === "Blacklist domain" && gstate().pfam.has("Ribosomal_L3");
         _domain = null;
         renderActive();
-        const one = metacellShares(s1, [idx[0]]).get(hm[0]), cp10k = geneProfile(s1, hm[0])[idx[0]];
-        coexp.shares = Math.abs(one - cp10k / 100) <= 1e-4 * Math.max(1, cp10k / 100);
+        // A bar is the gene's mean share of a metacell's UMIs, and its UMIs in those metacells:
+        // over one metacell its CP10k there; over two, the mean of the two
+        const near = (a, b) => Math.abs(a - b) <= 1e-4 * Math.max(1, Math.abs(b));
+        // A domain picked lets go of a gene it leaves out: the module is of the heatmap's first gene
+        _gene = { u: s1.universe, j: hm[0] };
+        renderActive();
+        const one = metacellFractions(s1, [idx[0]]).get(hm[0]), cp10k = geneProfile(s1, hm[0])[idx[0]];
+        const two = metacellFractions(s1, idx.slice(0, 2)).get(hm[0]), cp10kB = geneProfile(s1, hm[0])[idx[1]];
+        const mcUmis = s1.metacells.umis;
+        coexp.shares = near(one.pct, cp10k / 100) && near(two.pct, (cp10k + cp10kB) / 200)
+            && near(two.umis, (cp10k * mcUmis[idx[0]] + cp10kB * mcUmis[idx[1]]) / 1e4);
         renderActive();
         const keptBefore = geneCalls(s1).reasons.map((r, j) => r.length ? null : D.universes[s1.universe].ids[j]).filter(Boolean);
         const manualBefore = gstate().manual;
@@ -384,7 +450,7 @@ const selection = vm.runInContext(
         // one, nothing is offered for blacklisting, and the metacell map still draws
         _gene = { u: s1.universe, j: null };
         renderActive();
-        const none = selectedGene(s1) === null && document.getElementById("nav-gene").innerHTML === "top genes" &&
+        const none = selectedGene(s1) === null && document.getElementById("nav-gene").innerHTML.startsWith("none") &&
             !_corrModule.length && document.getElementById("corr-empty").textContent.startsWith("Click a gene");
         _domain = { u: s1.universe, d: D.domains.indexOf("PF00125") };
         renderActive();
@@ -400,7 +466,166 @@ const selection = vm.runInContext(
         state.tab = "metacells"; renderActive(); state.tab = "genes";
         _gene = null; _corrMin = 0.8; _corrMax = 1;
         __summary.coexp = coexp;
+
+        // The genes by total UMIs, with no gene open: the heatmap's genes circled; a box over
+        // some genes narrows the heatmap to them and the domains to theirs (their shares of the
+        // selected genes' UMIs), and Reset gives every gene back. A finder expression lists the
+        // genes of every domain it matches in the heatmap.
+        state.tab = "genes"; renderActive();
+        const hmGenes = () => document.getElementById("plot-coexp")._genes || [];
+        const rankTraces = () => document.getElementById("plot-generank")._data || [];
+        const circled = rankTraces().filter(t => t.name.startsWith("in the heatmap")).flatMap(t => t.customdata);
+        views.highlight = circled.length > 0 && JSON.stringify(circled.slice().sort()) === JSON.stringify(hmGenes().slice().sort());
+        const U1 = D.universes[s1.universe];
+        const pickedIds = geneOrder(s1).filter(j => (s1.genes.total_umi[j] || 0) > 0).slice(1, 6);
+        fire("plot-generank", "plotly_selected", { points: pickedIds.map(j => ({ customdata: j })) });
+        renderActive();
+        const pickedSet = new Set(pickedIds);
+        const pickedDomains = new Set(pickedIds.flatMap(j => U1.pfam[j]));
+        const listedStats = listedDomainStats(s1);
+        const pickedUmis = pickedIds.reduce((a, j) => a + (s1.genes.total_umi[j] || 0), 0);
+        views.range = hmGenes().length > 0 && hmGenes().every(j => pickedSet.has(j))
+            && listedGenes(s1).every(j => pickedSet.has(j))
+            && [...listedStats.stats.keys()].every(d => pickedDomains.has(d)) && listedStats.total === pickedUmis
+            && document.getElementById("nav-range").innerHTML.startsWith(pickedIds.length + " genes selected");
+        document.getElementById("generank-reset").onclick();
+        renderActive();
+        views.reset = selectedRange(s1) === null && listedDomainStats(s1) === cachedDomainStats(s1)
+            && listedGenes(s1).length === geneOrder(s1).length;
+        const finder = document.getElementById("gene-pick");
+        finder.value = "^ribosom";
+        renderActive();
+        const ribo = new Set([...cachedDomainStats(s1).stats.entries()]
+            .filter(([d, e]) => e.umis > 0 && /^ribosom/i.test(D.domains[d])).flatMap(([, e]) => e.members));
+        views.regex = ribo.size > 0 && listedGenes(s1).length === ribo.size && listedGenes(s1).every(j => ribo.has(j))
+            && hmGenes().every(j => ribo.has(j)) && /matching domain/.test(document.getElementById("coexp-title").textContent);
+        finder.value = "";
+        renderActive();
+        // A gene clicked on the metacell tab colours the map, and opens nothing on the gene tab;
+        // a gene opened there afterwards colours the map instead
+        _gene = null;
+        const [ga, gb] = geneOrder(s1).filter(j => geneProfile(s1, j)).slice(0, 2);
+        showGeneOnMap(ga);
+        state.tab = "genes"; renderActive();
+        views.map_apart = selectedGene(s1) === null && mapGene(s1) === ga;
+        _gene = { u: s1.universe, j: gb };
+        views.map_apart = views.map_apart && mapGene(s1) === gb;
+        _gene = null; _mapGene = null; _colourBy = "x";
+        renderActive();
+        __summary.gene_views = views;
+
+        // The cell scatter counts the cells in its window: all at first, then those inside a
+        // zoomed range, as plotted (log10 of a count)
+        state.tab = "cells"; renderActive();
+        const cxy = document.getElementById("plot-cxy-a");
+        const all = cellsInView(cxy);
+        const v = cxy._view;
+        const xsIn = v.xs.filter(x => x != null).sort((a, b) => a - b), ysIn = v.ys.filter(y => y != null).sort((a, b) => a - b);
+        const xr = [xsIn[0], xsIn[Math.floor(xsIn.length / 2)]], yr = [ysIn[0], ysIn[ysIn.length - 1]];
+        cxy._fullLayout = { xaxis: { range: xr }, yaxis: { range: yr } };
+        const zoomed = cellsInView(cxy);
+        let inWindow = 0;
+        for (let i = 0; i < v.n; i++) {
+            if (v.xs[i] != null && v.ys[i] != null && v.xs[i] >= xr[0] && v.xs[i] <= xr[1] && v.ys[i] >= yr[0] && v.ys[i] <= yr[1]) inWindow++;
+        }
+        updateInView(cxy);
+        __summary.in_view = { all_inside: all.inside === all.shown, shown: all.shown, zoomed: zoomed.inside, direct: inWindow,
+                              text: cxy._inViewText };
+        delete cxy._fullLayout;
+
+        // The QC plot under each colouring a sample offers, by its traces' names; each sample's
+        // metacells' published annotation (the most common category of its cells); and the
+        // marker heatmap in either view
+        const qcCol = {}, annotation = {}, heatFc = {}, qcLegend = {};
+        for (const s of okSamples) {
+            if (!s.metacells) continue;
+            state.sample = s.id;
+            state.tab = "metacells";
+            qcCol[s.id] = {};
+            renderActive();
+            for (const [k] of qcColourings(s, MC_METRICS.filter(q => q.ok(s)).map(q => ({ q })))) {
+                _qcColour = k; renderActive();
+                qcCol[s.id][k] = (document.getElementById("plot-qc")._data || []).map(t => t.name);
+            }
+            _qcColour = "status";
+            // A legend entry hidden stays hidden through a redraw, and shows again once clicked back
+            renderActive();
+            const qcEl = document.getElementById("plot-qc");
+            const first = legendName(qcEl._data[0].name);
+            const hidden = legendHidden("plot-qc", "status");
+            hidden.add(first); renderActive();
+            const hiddenNow = (qcEl._data.find(t => legendName(t.name) === first) || {}).visible;
+            hidden.delete(first); renderActive();
+            qcLegend[s.id] = hiddenNow === "legendonly" && (qcEl._data.find(t => legendName(t.name) === first) || {}).visible !== "legendonly";
+            annotation[s.id] = {};
+            for (const col of annotationColumns(s)) {
+                const a = metacellAnnotation(s, col);
+                annotation[s.id][col] = Object.fromEntries(s.metacells.id.map((id, i) =>
+                    [id, [a.perMetacell[i].code == null ? null : a.categories[a.perMetacell[i].code], a.perMetacell[i].purity]]));
+            }
+            if (!s.expression) continue;
+            const lfc = heatmapData(s, { mode: "lfc", n: 5, fcMin: 2, fcClip: 6 });
+            const fc = heatmapData(s, { mode: "fc", n: 2, fcMin: 1.5, fcClip: 6 });
+            const ann = fc.ann;
+            const codes = fc.cols.map(i => { const c = ann ? ann.perMetacell[i].code : null; return c == null ? 1e9 : c; });
+            const v0 = fc.rows.length ? Array.from(fc.value(0)) : [];
+            heatFc[s.id] = {
+                annotated: !!ann, grouped: fc.grouped, rows: fc.rows.length,
+                same_cols: JSON.stringify(fc.cols.slice().sort()) === JSON.stringify(lfc.cols.slice().sort()),
+                cols_by_category: codes.every((c, k) => k === 0 || c >= codes[k - 1]),
+                rows_by_category: !fc.rowGroup || fc.rowGroup.every((g, k) => k === 0 || g >= fc.rowGroup[k - 1]),
+                per_category_max: fc.rowGroup ? Math.max(0, ...Object.values(fc.rowGroup.reduce((a, g) => (a[g] = (a[g] || 0) + 1, a), {}))) : null,
+                // Without an annotation the fold-change view keeps the enrichment view's rows and columns
+                same_as_lfc: JSON.stringify([fc.rows, fc.cols]) === JSON.stringify([lfc.rows, lfc.cols]),
+                // A fold change is over the gene's median over the real metacells, worked out here
+                fc_direct: !fc.rows.length || (() => {
+                    const prof = geneProfile(s, fc.rows[0]);
+                    const med = median(s.metacells.id.map((_, i) => i).filter(i => !s.metacells.pseudo[i]).map(i => prof[i]));
+                    return v0.every((x, c) => Math.abs(x - (prof[fc.cols[c]] + MARKER_EPS) / (med + MARKER_EPS)) <= 1e-4 * Math.max(1, x));
+                })(),
+            };
+            _heat.mode = "fc"; renderActive();
+            // A click on either annotation strip blacklists a metacell, a second takes it off;
+            // a square does not
+            if (ann) {
+                const hel = document.getElementById("plot-heatmap");
+                const calls = metacellCalls(s, sstate());
+                const c = fc.cols.findIndex(i => !filteredBy(calls, i).length);
+                const id = hel._ids[c];
+                const before = sstate().blacklist.has(id);
+                fire("plot-heatmap", "plotly_click", { points: [{ curveNumber: 1, x: c, y: 0 }] });
+                const top = sstate().blacklist.has(id) !== before;
+                fire("plot-heatmap", "plotly_click", { points: [{ curveNumber: 2, x: c, y: 0 }] });
+                const bottom = sstate().blacklist.has(id) === before;
+                fire("plot-heatmap", "plotly_click", { points: [{ curveNumber: hel._hoverTrace, x: c, y: 0 }] });
+                heatFc[s.id].strip_click = top && bottom && sstate().blacklist.has(id) === before;
+            }
+            _heat.mode = "lfc"; renderActive();
+        }
         state.sample = firstSample;
+        __summary.qc_colourings = qcCol;
+        __summary.qc_legend = qcLegend;
+        __summary.annotation = annotation;
+        __summary.heatmap_fc = heatFc;
+        state.sample = firstSample;
+
+        // The marker heatmap's columns: average linkage lays out three groups planted at
+        // interleaved positions (i % 3) as three runs, and each sample's columns are its real
+        // metacells, clustered, in some order; the strip's clicks map back through the same order
+        const n = 30, dist = new Float32Array(n * n);
+        for (let p = 0; p < n; p++) {
+            for (let q = p + 1; q < n; q++) dist[p * n + q] = dist[q * n + p] = (p % 3 === q % 3 ? 0.1 : 0.9) + 0.001 * ((p * 7 + q * 13) % 10);
+        }
+        const planted = averageLinkageOrder(Float32Array.from(dist), n, (p, q) => dist[p * n + q]);
+        const heatmap = { planted_runs: planted.map(i => i % 3).filter((g, k, a) => k === 0 || g !== a[k - 1]).length,
+                          planted_all: [...planted].sort((a, b) => a - b).every((v, k) => v === k), samples: {} };
+        for (const s of D.samples.filter(s => s.metacells && s.expression)) {
+            const H = heatmapData(s);
+            const real = s.metacells.id.filter((_, i) => !s.metacells.pseudo[i]);
+            heatmap.samples[s.id] = { clustered: H.clustered,
+                                      same_set: JSON.stringify(H.cols.map(i => s.metacells.id[i]).sort()) === JSON.stringify(real.slice().sort()) };
+        }
+        __summary.heatmap = heatmap;
 
         // A pending level keeps its sample out of the selection, and the export table says so
         const ids = Object.keys(sel.samples);
