@@ -784,6 +784,25 @@
             gap: 6px;
         }
 
+        /* The marker heatmap's column under the pointer, across the strips and the body */
+        #heat-wrap {
+            user-select: none;
+        }
+
+        #plot-heatmap.heat-pointer,
+        #plot-heatmap.heat-pointer .nsewdrag {
+            cursor: pointer !important;
+        }
+
+        .heat-hl {
+            position: absolute;
+            pointer-events: none;
+            border: 1px solid rgba(30, 30, 30, 0.55);
+            background: transparent;
+            border-radius: 1px;
+            box-sizing: border-box;
+        }
+
         /* The heatmap's key in its bottom right corner, level with the "N metacells" label */
         .heat-key.corner {
             position: absolute;
@@ -1537,13 +1556,14 @@
                                     <h4>UMIs per cell</h4>
                                     <span class="badge push" id="cumi-count"></span>
                                 </div>
-                                <div class="panel-sub">UMIs of each cell; grey lines mark Metacell2's UMI range</div>
+                                <div class="panel-sub" id="cumi-sub">UMIs of each cell; grey lines mark Metacell2's UMI range</div>
                                 <div class="control threshold-bar">
                                     <label><input type="checkbox" id="cumilo-on"> Below</label>
                                     <input type="number" id="cumilo-num" min="0" step="10" aria-label="minimum UMIs per cell">
                                     <span class="sep">·</span>
                                     <label><input type="checkbox" id="cumihi-on"> Above</label>
                                     <input type="number" id="cumihi-num" min="0" step="100" aria-label="maximum UMIs per cell">
+                                    <label class="push hidden" id="cumi-log-label"><input type="checkbox" id="cumi-log" checked> Log y</label>
                                 </div>
                                 <div class="plot" id="plot-cumi"></div>
                             </div>
@@ -1617,12 +1637,12 @@
                             </div>
                             <div class="panel hidden" id="panel-cpublished">
                                 <div class="panel-head">
-                                    <h4>Published cell list</h4>
+                                    <h4>Provided cell whitelist</h4>
                                     <span class="badge push" id="cpublished-count"></span>
                                 </div>
-                                <div class="panel-sub" id="cpublished-sub">The cells a publication kept, from the samplesheet's 'published_barcodes'</div>
+                                <div class="panel-sub" id="cpublished-sub">The cells of the whitelist given in the samplesheet's 'published_barcodes'</div>
                                 <div class="control threshold-bar">
-                                    <label><input type="checkbox" id="cpublished"> Keep only cells in the published list</label>
+                                    <label><input type="checkbox" id="cpublished"> Keep only cells in the provided whitelist</label>
                                 </div>
                                 <div class="plot half" id="plot-cpublished"></div>
                                 <div class="plot-empty" id="cpublished-note"></div>
@@ -1691,7 +1711,7 @@
                                 <h4>Metacell2 UMAP</h4>
                             </div>
                             <div class="panel-sub">Click a metacell to blacklist it or take it off again; lasso to
-                                blacklist several.</div>
+                                blacklist several. <span id="umap-cells-note"></span></div>
                             <div class="plot tall" id="plot-scatter"></div>
                             <div class="legend-row">
                                 <div class="plot-legend" id="mc-legend"></div>
@@ -1712,14 +1732,15 @@
                         </div>
                         <div class="panel-sub"><span id="heatmap-what">log2 enrichment of each metacell's markers over
                             the median metacell</span>, <span id="heatmap-order">metacells clustered by their markers</span>.
-                            Click a metacell's status strip on top (or its cell-type strip, above or below) to
-                            blacklist it or take it off again, and a square (or a marker in the table) to colour the
-                            UMAP by its gene.</div>
+                            <span id="heatmap-filt-note">The strip under the status strip is the share of each
+                            metacell's cells the cell level filters.</span> Click anywhere in a metacell's column, strips or
+                            squares, to blacklist it or take it off again; shift-click another to do the same to every
+                            metacell in between.</div>
                         <div class="heat-controls">
                             <span class="heat-fc" id="heat-fc">
                                 <span>Fold change settings:</span>
                                 <select class="btn-select" id="heat-genes" aria-label="genes shown"></select>
-                                <select class="btn-select" id="heat-col" aria-label="annotation the metacells are grouped by"></select>
+                                <select class="btn-select" id="heat-col" aria-label="annotation the markers are picked by"></select>
                                 <select class="btn-select" id="heat-fcmin" aria-label="fold change threshold"></select>
                                 <select class="btn-select" id="heat-clip" aria-label="fold change clip"></select>
                             </span>
@@ -1730,6 +1751,7 @@
                         </div>
                         <div class="plot-wrap" id="heat-wrap">
                             <div class="plot heat" id="plot-heatmap"></div>
+                            <div class="heat-hl hidden" id="heat-hl" aria-hidden="true"></div>
                             <span class="heat-key corner" id="heat-key"></span>
                         </div>
                         <div class="plot-empty" id="heatmap-note"></div>
@@ -1833,8 +1855,10 @@
                                 <h4>Protein domains (PFAM)</h4>
                                 <span class="muted" id="pfam-shown"></span>
                             </div>
-                            <div class="panel-sub">Click a domain to list only its genes; excluding a domain drops
-                                every gene that carries it. The finder above filters the domains.</div>
+                            <div class="panel-sub">Each bar: the UMIs of every gene with the domain, as a share of
+                                all called cells' UMIs, before any cell or metacell filtering. Click a domain to list
+                                only its genes; excluding a domain drops every gene that carries it. The finder above
+                                filters the domains.</div>
                             <div class="plot-scroll fill"><div class="fill-inner"><div class="plot" id="plot-domains"></div></div></div>
                             <div class="plot-axis" id="axis-domains"></div>
                         </div>
@@ -2031,7 +2055,12 @@
         mito:         { label: "high mitochondrial %", color: COLORS.excluded,  symbol: "triangle-up" },
         rrna:         { label: "high rRNA %",          color: COLORS.excluded,  symbol: "hexagon" },
         doublet:      { label: "high doublet %",   color: COLORS.excluded,  symbol: "diamond" },
+        doublet_scrublet: { label: "high Scrublet doublet %", color: COLORS.excluded, symbol: "diamond-tall" },
+        doublet_scdbl: { label: "high scDblFinder doublet %", color: COLORS.excluded, symbol: "diamond-wide" },
+        doublet_both: { label: "high doublet % (both callers)", color: COLORS.excluded, symbol: "diamond-cross" },
         ambient:      { label: "high ambient",     color: COLORS.excluded,  symbol: "square" },
+        low_whitelist: { label: "few whitelisted cells", color: COLORS.excluded, symbol: "bowtie" },
+        cells_filtered: { label: "many cells filtered", color: COLORS.excluded, symbol: "hourglass" },
         low_umis:     { label: "low median UMIs",  color: COLORS.excluded,  symbol: "star" },
         low_fc:       { label: "low max log2 FC",  color: COLORS.excluded,  symbol: "pentagon" },
         few_fc_genes: { label: "few enriched genes", color: COLORS.excluded, symbol: "cross" },
@@ -2271,6 +2300,12 @@
             minMedianUmis: null,
             minMaxLfc: null,
             minFcGenes: null,
+            // Per doublet caller, the metacell's whitelisted cells and its cells the cell level filters
+            maxDoubletScrublet: null,
+            maxDoubletScdbl: null,
+            maxDoubletBoth: null,
+            minWhitelist: null,
+            maxCellsFiltered: null,
             blacklist: new Set(PSEUDO_GROUPS.filter(id => s.metacells.id.includes(id))),
             // Metacells kept although a threshold excludes them (not a metacell without cells,
             // nor one on the blacklist): the sample's own, as its blacklist is
@@ -2332,7 +2367,8 @@
     // half read (bump STATE_VERSION whenever that layout changes).
     const STATE_VERSION = 6;
     const STORAGE_KEY = `bca_mc_filter:v${STATE_VERSION}:` + okSamples.map(s => s.fingerprint).join("|").slice(0, 400);
-    const MC_RULE_KEYS = ["maxMito", "maxRrna", "maxDoublet", "maxAlpha", "minCells", "minMedianUmis", "minMaxLfc", "minFcGenes"];
+    const MC_RULE_KEYS = ["maxMito", "maxRrna", "maxDoublet", "maxAlpha", "minCells", "minMedianUmis", "minMaxLfc", "minFcGenes",
+                          "maxDoubletScrublet", "maxDoubletScdbl", "maxDoubletBoth", "minWhitelist", "maxCellsFiltered"];
     const SAMPLE_KEYS = MC_RULE_KEYS.concat(MC_RULE_KEYS.map(k => "_last_" + k));
 
     function serialiseState() {
@@ -2449,6 +2485,8 @@
             cellCallers: !!(C && C.doublet_callers),
             cellDoublets: !!(C && C.doublet),
             cellPublished: !!(C && C.published),
+            // The metacell level's per-caller doublet shares: both callers' calls are there
+            doubletCallers: s.doublet_mode === "annotated" && callersRan(s).length === 2,
             ambientGenes: !!(s.genes && s.genes.ambient_hat),
         };
     }
@@ -2479,6 +2517,9 @@
             if (f.alpha && c.alpha) copyKeys(st, src, ["maxAlpha"]);
             if (f.fc && c.fc) copyKeys(st, src, ["minMaxLfc"]);
             if (f.fcGenes && c.fcGenes) copyKeys(st, src, ["minFcGenes"]);
+            if (f.doubletCallers && c.doubletCallers) copyKeys(st, src, ["maxDoubletScrublet", "maxDoubletScdbl", "maxDoubletBoth"]);
+            if (f.cellPublished && c.cellPublished) copyKeys(st, src, ["minWhitelist"]);
+            if (f.cells && c.cells) copyKeys(st, src, ["maxCellsFiltered"]);
             // The pseudo-groups are the same two in every sample, so whether they are blacklisted
             // copies; a sample's own metacells stay as they are
             for (const id of PSEUDO_GROUPS) {
@@ -2576,6 +2617,13 @@
     const DOUBLET_GROUPS = [[1, "Scrublet only"], [2, "scDblFinder only"], [3, "Both callers"]];
     const DOUBLET_GROUP_NAMES = { 1: "scrublet_only", 2: "scdblfinder_only", 3: "both" };
     const DOUBLET_CALLERS = { scrublet: [1, "Scrublet"], scdblfinder: [2, "scDblFinder"] };
+    // The doublet callers whose calls a sample's cells carry (doublet_callers), in DOUBLET_CALLERS' order
+    function callersRan(s) {
+        const C = s.cells;
+        if (!C || !C.doublet || !C.doublet_callers) return [];
+        return (s.doublet_callers_ran || Object.keys(DOUBLET_CALLERS)).filter(c => c in DOUBLET_CALLERS);
+    }
+
     function doubletGroupsOf(s) {
         const C = s.cells;
         if (!C || !C.doublet || !C.doublet_callers) return [];
@@ -2685,9 +2733,12 @@
         const m = s.metacells;
         const fc = { max_lfc: maxLfc(s), n_genes_lfc1: m.n_genes_lfc1 || m.id.map(() => null) };
         if (!cc) {
+            const none = m.id.map(() => null);
             return Object.assign({ n_cells: m.n_cells, umis: m.umis, mito_pct: m.mito_pct, rrna_pct: m.rrna_pct,
                      n_doublets: m.n_doublets, doublet_pct: m.doublet_pct, alpha_hat_mean: m.alpha_hat_mean,
-                     median_cell_mito_pct: m.median_cell_mito_pct, median_umis: m.median_umis }, fc);
+                     median_cell_mito_pct: m.median_cell_mito_pct, median_umis: m.median_umis,
+                     doublet_scrublet_pct: none, doublet_scdbl_pct: none, doublet_both_pct: none,
+                     whitelist_pct: none, filtered_pct: none, n_all: m.n_cells, n_filtered: none }, fc);
         }
         if (cc._stats) return cc._stats;
 
@@ -2703,9 +2754,22 @@
         const nCells = zeros(), umis = zeros(), base = zeros(), mitoU = zeros(), rrnaU = zeros(), doub = zeros(), aSum = zeros(), aN = zeros();
         const cellMito = Array.from({ length: ng }, () => []);
         const cellUmis = Array.from({ length: ng }, () => []);
+        // Per caller (doublet_callers' bits), the whitelist, and every cell of the metacell with
+        // those the cell level excludes
+        const scr = zeros(), sdb = zeros(), both = zeros(), evaluated = zeros(), listed = zeros(), withList = zeros();
+        const nAll = zeros(), nFiltered = zeros();
+        const B = C.doublet_callers, P = C.published;
         for (let i = 0; i < cc.n; i++) {
-            if (cc.mask[i]) continue;
             const g = C.group[i];
+            nAll[g]++;
+            if (cc.mask[i]) { nFiltered[g]++; continue; }
+            if (B && B[i] != null) {
+                evaluated[g]++;
+                if (B[i] & 1) scr[g]++;
+                if (B[i] & 2) sdb[g]++;
+                if (B[i] === 3) both[g]++;
+            }
+            if (P && P[i] != null) { withList[g]++; if (P[i] === 1) listed[g]++; }
             const u = C.umis[i] || 0;
             nCells[g]++;
             umis[g] += u;
@@ -2728,6 +2792,14 @@
             alpha_hat_mean: aN.map((k, g) => k ? aSum[g] / k : null),
             median_cell_mito_pct: cellMito.map(v => v.length ? median(v) : null),
             median_umis: cellUmis.map(v => v.length ? median(v) : null),
+            doublet_scrublet_pct: B ? scr.map((d, g) => evaluated[g] ? 100 * d / evaluated[g] : null) : m.id.map(() => null),
+            doublet_scdbl_pct: B ? sdb.map((d, g) => evaluated[g] ? 100 * d / evaluated[g] : null) : m.id.map(() => null),
+            doublet_both_pct: B ? both.map((d, g) => evaluated[g] ? 100 * d / evaluated[g] : null) : m.id.map(() => null),
+            whitelist_pct: P ? listed.map((d, g) => withList[g] ? 100 * d / withList[g] : null) : m.id.map(() => null),
+            // Over all the metacell's cells: what the cell level took out of it
+            filtered_pct: nFiltered.map((d, g) => nAll[g] ? 100 * d / nAll[g] : null),
+            n_all: nAll,
+            n_filtered: nFiltered,
             ...fc,
         };
         return cc._stats;
@@ -2762,6 +2834,14 @@
                     if (st.maxDoublet != null && s.doublet_mode === "annotated" && ms.doublet_pct[i] != null &&
                         ms.doublet_pct[i] > st.maxDoublet) r.push("doublet");
                     if (st.maxAlpha != null && ms.alpha_hat_mean[i] != null && ms.alpha_hat_mean[i] > st.maxAlpha) r.push("ambient");
+                    const above = (t, v) => t != null && v != null && v > t;
+                    if (s.doublet_mode === "annotated") {
+                        if (above(st.maxDoubletScrublet, ms.doublet_scrublet_pct[i])) r.push("doublet_scrublet");
+                        if (above(st.maxDoubletScdbl, ms.doublet_scdbl_pct[i])) r.push("doublet_scdbl");
+                        if (above(st.maxDoubletBoth, ms.doublet_both_pct[i])) r.push("doublet_both");
+                    }
+                    if (st.minWhitelist != null && ms.whitelist_pct[i] != null && ms.whitelist_pct[i] < st.minWhitelist) r.push("low_whitelist");
+                    if (above(st.maxCellsFiltered, ms.filtered_pct[i])) r.push("cells_filtered");
                     const below = (t, v) => t != null && v != null && v < t;
                     if (below(st.minMedianUmis, ms.median_umis[i])) r.push("low_umis");
                     if (below(st.minMaxLfc, ms.max_lfc[i])) r.push("low_fc");
@@ -3149,7 +3229,7 @@
                 const text = !out.length ? "kept regardless"
                     : publishedBoxOn(s, out) ? "only listed cells kept"
                     : "excluded: " + PUBLISHED_CATS.filter(c => out.includes(c[3])).map(c => c[1].toLowerCase()).join(", ");
-                return settingRow("Published cell list", text, out.length > 0);
+                return settingRow("Provided cell whitelist", text, out.length > 0);
             })()]
             : []) : [settingRow("Per-cell data", "not in the summary", false)];
 
@@ -3162,8 +3242,15 @@
         const metacellRows = [
             settingRow(`Mitochondrial ${unit}`, maxText(st.maxMito, 1, " %"), st.maxMito != null),
             settingRow(`rRNA ${unit}`, rrnaOk ? maxText(st.maxRrna, 1, " %") : "not available", rrnaOk && st.maxRrna != null),
-            settingRow("Doublets", !cap.doublets ? "not available" : maxText(st.maxDoublet, 1, " %"),
+            settingRow(doubletMetricName(s, "doublet_pct"), !cap.doublets ? "not available" : maxText(st.maxDoublet, 1, " %"),
                        cap.doublets && st.maxDoublet != null),
+        ].concat(cap.doubletCallers ? [
+            settingRow("Doublets: Scrublet", maxText(st.maxDoubletScrublet, 1, " %"), st.maxDoubletScrublet != null),
+            settingRow("Doublets: scDblFinder", maxText(st.maxDoubletScdbl, 1, " %"), st.maxDoubletScdbl != null),
+        ].concat(consensusIsBoth(s) ? [] : [
+            settingRow("Doublets: both callers", maxText(st.maxDoubletBoth, 1, " %"), st.maxDoubletBoth != null)]) : [],
+        cap.cellPublished ? [settingRow("Cells in the whitelist", minText(st.minWhitelist, 1, " %"), st.minWhitelist != null)] : [],
+        cap.cells ? [settingRow("Cells filtered (cell level)", maxText(st.maxCellsFiltered, 1, " %"), st.maxCellsFiltered != null)] : [], [
             settingRow("Ambient RNA", !cap.alpha ? "not available" : maxText(st.maxAlpha == null ? null : 100 * st.maxAlpha, 1, " %"),
                        cap.alpha && st.maxAlpha != null),
             settingRow("Median UMIs per cell", minText(st.minMedianUmis, 0), st.minMedianUmis != null),
@@ -3173,7 +3260,7 @@
             settingRow("Size", minText(st.minCells, 0, " cells"), st.minCells != null),
             settingRow("Blacklist", blackText, st.blacklist.size > 0),
             settingRow("Kept anyway", nOver ? count(nOver, "metacell") : "none", nOver > 0),
-        ];
+        ]);
 
         const gs = st.genes;
         const g = geneCalls(s);
@@ -3339,6 +3426,10 @@
      *   onClick    what a click on a bar does; without it, the nearest line moves there
      *   refs       grey, fixed lines; logTicks labels a log10 axis in the values themselves
      *   startTick  with logTicks, a tick at the axis's first value (range[0])
+     *   background { lo, step, counts, name }: counts over fine bins of the plot's x units from lo,
+     *              re-binned onto the plot's bins and drawn behind the bars as a grey area (the
+     *              raw barcodes behind the called cells); not a threshold's
+     *   logY       a log y axis, so the background and the cells both show
      */
     function histogram(divId, values, opts) {
         const el = document.getElementById(divId);
@@ -3359,6 +3450,25 @@
         for (const v of values) if (v != null && Number.isFinite(v)) (isExcluded(v) ? excl : kept).push(v);
         const traces = [trace(kept, "kept", COLORS.kept)];
         if (lines.length) traces.push(trace(excl, "excluded", COLORS.excluded));
+        if (opts.background) {
+            // The fine bins summed into the plot's, by their centres; drawn as a step area under the
+            // bars (a scatter, so the bars' stacking is untouched)
+            const bg = opts.background;
+            const nb = Math.max(1, Math.round((hi - lo) / xbins.size));
+            const sums = new Array(nb).fill(0);
+            bg.counts.forEach((c, k) => {
+                const b = Math.floor((bg.lo + (k + 0.5) * bg.step - lo) / xbins.size);
+                if (c && b >= 0 && b < nb) sums[b] += c;
+            });
+            const xs = sums.map((_, b) => lo + b * xbins.size).concat([lo + nb * xbins.size]);
+            const ys = sums.concat([sums[nb - 1]]).map(v => opts.logY && !v ? null : v);
+            traces.unshift({
+                type: "scatter", mode: "lines", x: xs, y: ys, name: bg.name, showlegend: false,
+                line: { shape: "hv", color: "#b3b0a6", width: 1 }, fill: "tozeroy", fillcolor: "rgba(179,176,166,0.35)",
+                customdata: xs.map((x, b) => `${fmt(10 ** x, 0)}–${fmt(10 ** (x + xbins.size), 0)}`),
+                hovertemplate: `<b>%{y:,} ${esc(bg.name)}</b><br>${esc(opts.xtitle)}: %{customdata}<extra></extra>`,
+            });
+        }
 
         Plotly.react(el, traces, layout({
             barmode: "stack",
@@ -3367,7 +3477,8 @@
             shapes: lines.map(l => vline(l.x)).concat((opts.refs || []).map(refline)),
             xaxis: Object.assign({ title: { text: opts.xtitle }, range: [lo, hi], fixedrange: true },
                                  opts.logTicks ? logTicks(lo, hi, opts.startTick) : {}),
-            yaxis: { title: { text: opts.ytitle || capitalise(unit) }, fixedrange: true },
+            yaxis: Object.assign({ title: { text: opts.background ? `${capitalise(unit)} · ${opts.background.name}` : opts.ytitle || capitalise(unit) },
+                                   fixedrange: true }, opts.logY ? { type: "log" } : {}),
             // A threshold's plot only sets it: its lines drag and its bars click, nothing zooms
             // or selects
             dragmode: false,
@@ -3448,14 +3559,40 @@
         const logUmis = C.umis.map(lg);
         const [umiLo, umiHi] = extent(logUmis);
         const refs = [p.min_cell_umis, p.max_cell_umis].filter(v => v != null && v > 0).map(lg);
+        // The raw barcodes behind the cells (CellReads.stats): the axis then starts a decade below
+        // the fewest UMIs of a called cell, so where cell calling cut shows
+        const raw = C.raw_umi_hist && C.raw_umi_hist.counts && C.raw_umi_hist.counts.length ? C.raw_umi_hist : null;
+        const rawTop = raw ? raw.lo + raw.counts.length * raw.step : -Infinity;
+        const axisLo = raw ? Math.max(0, umiLo - 1) : umiLo;
+        const axisHi = Math.max(umiHi, ...refs, raw ? Math.min(rawTop, umiHi + 0.5) : -Infinity) + 0.05;
+        document.getElementById("cumi-log-label").classList.toggle("hidden", !raw);
+        document.getElementById("cumi-log").checked = _umiLogY;
         histogram("plot-cumi", logUmis, {
-            xtitle: "UMIs per cell", unit: "cells", nbins: 60, logTicks: true, startTick: true,
-            lines: umiLines, refs: refs.filter(x => x >= umiLo),
-            // From the sample's fewest UMIs, labelled on the axis: Metacell2's lower limit, when below
-            // them, is off the axis
-            range: [umiLo, Math.max(umiHi, ...refs) + 0.05],
+            xtitle: "UMIs per cell", unit: "cells", logTicks: true, startTick: true,
+            // The cells' bins as wide as without the background: 60 over their own range
+            nbins: Math.max(20, Math.round(60 * (axisHi - axisLo) / Math.max(0.1, umiHi - umiLo + 0.05))),
+            lines: umiLines, refs: refs.filter(x => x >= axisLo),
+            // From the sample's fewest UMIs (or a decade below, with the raw barcodes), labelled on
+            // the axis: Metacell2's lower limit, when below them, is off the axis
+            range: [axisLo, axisHi],
             excluded: (v) => (r.minUmis != null && v < lg(r.minUmis)) || (r.maxUmis != null && v > lg(r.maxUmis)),
+            background: raw ? { lo: raw.lo, step: raw.step, counts: raw.counts, name: "raw barcodes" } : null,
+            logY: !!raw && _umiLogY,
         });
+        // What the grey shows: the raw barcodes, and Metacell2's range, which groups cells rather
+        // than removing them
+        const nUngrouped = (() => {
+            const ex = s.metacells.id.indexOf(EXCLUDED);
+            return ex < 0 ? 0 : s.metacells.n_cells[ex] || 0;
+        })();
+        const minRef = p.min_cell_umis != null && p.min_cell_umis > 0 ? p.min_cell_umis : null;
+        document.getElementById("cumi-sub").innerHTML =
+            (raw ? `Grey area: every raw barcode (${fmt(raw.n_barcodes, 0)}, from ${esc(raw.source)}), the called cells ` +
+                   `in colour${s.members && s.members.length > 1 ? "; each member sample was cell-called on its own cutoff" : ""}. `
+                 : "UMIs of each cell. ") +
+            (minRef ? `The grey line is Metacell2's minimum (${fmt(minRef, 0)} UMIs): it removes no cell, but ` +
+                      `${nUngrouped ? count(nUngrouped, "cell") + " below it go" : "cells below it go"} to ${EXCLUDED}, not a metacell.`
+                    : "Grey lines mark Metacell2's UMI range.");
         setBadge("cumi-count", [CELL_REASONS.umis_low],
                  umiLines.length ? `${count(cellsWith(cc, B.umis_low | B.umis_high), "cell")} excluded` : "");
 
@@ -3605,7 +3742,7 @@
         const nIn = shown[0].kept + shown[0].excl;
         sub.textContent = (info && info.n_listed != null
             ? `${fmt(nIn, 0)} of the ${fmt(info.n_listed, 0)} listed cells are among this sample's ${fmt(cc.n, 0)} cells`
-            : `${fmt(nIn, 0)} of this sample's ${fmt(cc.n, 0)} cells are in the published list`) +
+            : `${fmt(nIn, 0)} of this sample's ${fmt(cc.n, 0)} cells are in the provided whitelist`) +
             "; click a bar to exclude or keep that group";
 
         // An excluded group's label is bold and marked, as on the doublet card
@@ -3743,6 +3880,8 @@
 
     // The saturation plot's axes: linear (to the 99th percentile) or log; a view choice, not a setting
     let _satLog = false;
+    // The UMIs card's y axis on a log scale, when it has the raw barcodes behind the cells
+    let _umiLogY = true;
 
     /*
      * The saturation a dragged threshold ray now stands for: the ray from the origin through the
@@ -3916,11 +4055,11 @@
         ["status", "Filter status", () => true],
         ["member", "Member sample", (s) => !!(s.cells.member && s.members && s.members.length > 1)],
         ["doublet", "Doublet calls", (s) => !!s.cells.doublet],
-        ["published", "Published list", (s) => !!s.cells.published],
+        ["published", "Provided cell whitelist", (s) => !!s.cells.published],
     ];
     // ... and one per annotation the published list carries (cell type etc.), keyed "pub:<column>"
     const publishedColourings = (s) => Object.keys(s.cells.published_annotations || {})
-        .map(col => ["pub:" + col, "Published: " + col.replace(/_/g, " "), () => true]);
+        .map(col => ["pub:" + col, "Whitelist: " + col.replace(/_/g, " "), () => true]);
 
     // What the scatter shows; kept across samples where the sample has it
     // c null: the member samples where the sample pools several, else the filter status
@@ -4372,6 +4511,7 @@
             st.cells.publishedGroups = null;
         });
         document.getElementById("csat-log").onchange = (e) => { _satLog = e.target.checked; scheduleRender(); };
+        document.getElementById("cumi-log").onchange = (e) => { _umiLogY = e.target.checked; scheduleRender(); };
         document.getElementById("cxy-views").onclick = (e) => {
             const btn = e.target.closest ? e.target.closest("button[data-view]") : null;
             const view = btn && CELL_VIEWS.find(v => v.key === btn.dataset.view);
@@ -4424,8 +4564,8 @@
     }
 
     // The statuses in the plots' drawing (and legend) order, and their colour, marker and name
-    const STATUS_ORDER = ["kept", "mito", "rrna", "doublet", "ambient", "low_umis", "low_fc", "few_fc_genes",
-                          "small", "no_cells", "blacklist"];
+    const STATUS_ORDER = ["kept", "mito", "rrna", "doublet", "doublet_scrublet", "doublet_scdbl", "doublet_both", "ambient",
+                          "low_whitelist", "cells_filtered", "low_umis", "low_fc", "few_fc_genes", "small", "no_cells", "blacklist"];
     const statusSpec = (k) => k === "kept" ? KEPT : REASONS[k];
     const statusName = (k) => k === "kept" ? "kept" : k === "blacklist" ? "blacklisted" : "excluded: " + REASONS[k].label;
 
@@ -4439,9 +4579,25 @@
           rule: "minMedianUmis", below: true, reason: "low_umis", digits: 0, log: true, ok: () => true },
         { key: "rrna_pct", prefix: "rrna", name: "rRNA share", label: "rRNA share (%)", unit: "%",
           rule: "maxRrna", reason: "rrna", digits: 1, max: 100, ok: (s) => hasRrna(s) },
-        { key: "doublet_pct", prefix: "doublet", name: "Doublets", label: "Doublets (%)", unit: "%",
+        { key: "doublet_scrublet_pct", prefix: "dscr", name: () => doubletMetricName(null, "doublet_scrublet_pct"), unit: "%",
+          rule: "maxDoubletScrublet", reason: "doublet_scrublet", digits: 1, max: 100,
+          ok: (s) => capabilities(s).doubletCallers },
+        { key: "doublet_scdbl_pct", prefix: "dsdb", name: () => doubletMetricName(null, "doublet_scdbl_pct"), unit: "%",
+          rule: "maxDoubletScdbl", reason: "doublet_scdbl", digits: 1, max: 100,
+          ok: (s) => capabilities(s).doubletCallers },
+        // The consensus: "both callers" itself where the consensus is AnySinglet
+        { key: "doublet_pct", prefix: "doublet", name: (s) => doubletMetricName(s, "doublet_pct"), unit: "%",
           rule: "maxDoublet", reason: "doublet", digits: 1, max: 100,
           ok: (s) => capabilities(s).doublets },
+        { key: "doublet_both_pct", prefix: "dboth", name: () => doubletMetricName(null, "doublet_both_pct"), unit: "%",
+          rule: "maxDoubletBoth", reason: "doublet_both", digits: 1, max: 100,
+          ok: (s) => capabilities(s).doubletCallers && !consensusIsBoth(s) },
+        { key: "whitelist_pct", prefix: "white", name: "Cells in the provided whitelist", label: "Cells in the provided whitelist (%)", unit: "%",
+          rule: "minWhitelist", below: true, reason: "low_whitelist", digits: 1, max: 100,
+          ok: (s) => capabilities(s).cellPublished },
+        { key: "filtered_pct", prefix: "filt", name: "Cells filtered at the cell level", label: "Cells filtered at the cell level (%)", unit: "%",
+          rule: "maxCellsFiltered", reason: "cells_filtered", digits: 1, max: 100,
+          ok: (s) => capabilities(s).cells },
         { key: "max_lfc", prefix: "lfc", name: "Maximum log2 fold change", label: "Maximum log2 fold change", unit: "",
           rule: "minMaxLfc", below: true, reason: "low_fc", digits: 2,
           ok: (s) => capabilities(s).fc },
@@ -4456,6 +4612,30 @@
         { key: "n_cells", prefix: "size", name: "Cells per metacell", label: "Cells per metacell", unit: "cells",
           rule: "minCells", below: true, reason: "small", digits: 0, log: true, ok: () => true },
     ];
+
+    /*
+     * What a metacell's doublet share counts. The consensus (doublet_pct, the pipeline's
+     * max_doublet_pct) is the cells both callers call doublets under AnySinglet, either caller
+     * under AnyDoublet, or the one caller that ran; the per-caller shares count each caller's calls.
+     */
+    const consensusIsBoth = (s) => callersRan(s).length === 2 && s.doublet_method === "AnySinglet";
+    function doubletMetricName(s, key) {
+        if (key === "doublet_scrublet_pct") return "Doublets: Scrublet";
+        if (key === "doublet_scdbl_pct") return "Doublets: scDblFinder";
+        if (key === "doublet_both_pct") return "Doublets: both callers";
+        const ran = s ? callersRan(s) : [];
+        if (ran.length === 1) return `Doublets: ${DOUBLET_CALLERS[ran[0]][1]}`;
+        if (ran.length === 2) return s.doublet_method === "AnySinglet" ? "Doublets: both callers"
+            : s.doublet_method === "AnyDoublet" ? "Doublets: either caller (consensus)" : "Doublets: consensus";
+        return "Doublets: consensus";
+    }
+
+    // A metric with its sample's own name (the doublet shares say what they count)
+    function metricFor(s, q) {
+        if (typeof q.name !== "function") return q;
+        const name = q.name(s);
+        return Object.assign({}, q, { name, label: `${name} (%)` });
+    }
 
     // Where a threshold starts when first switched on: in the tail it would cut, 5 % of the metacells
     function startOf(q, values) {
@@ -4587,7 +4767,7 @@
     function qcColourings(s, plotted) {
         const groups = [["status", "Filter status"]];
         if (s.members && s.members.length > 1 && s.metacells.member_counts) groups.push(["member", "Member sample"]);
-        for (const col of annotationColumns(s)) groups.push(["pub:" + col, "Published: " + col.replace(/_/g, " ")]);
+        for (const col of annotationColumns(s)) groups.push(["pub:" + col, "Whitelist: " + col.replace(/_/g, " ")]);
         return groups.map(([k, l]) => [k, l, "Groups"]).concat(plotted.map(p => ["m:" + p.q.key, p.q.label, "Metric"]));
     }
 
@@ -4760,7 +4940,7 @@
 
         // The metrics the sample has, each with its values and threshold as shown (own: the real
         // metacells'). The QC plot binds the two it shows.
-        const plotted = MC_METRICS.filter(q => q.ok(s)).map(q => {
+        const plotted = MC_METRICS.filter(q => q.ok(s)).map(q => metricFor(s, q)).map(q => {
             const scale = q.scale || 1;
             const values = ms[q.key].map(v => v == null ? null : v * scale);
             const t = st[q.rule] == null ? null : st[q.rule] * scale;
@@ -4835,13 +5015,19 @@
     }
 
     function metacellHover(m, ms, calls, i) {
-        const mix = memberMix(current(), i);
+        const s = current();
+        const mix = memberMix(s, i);
+        const callers = ms.doublet_scrublet_pct[i] != null
+            ? ` (Scrublet ${fmt(ms.doublet_scrublet_pct[i], 1)} %, scDblFinder ${fmt(ms.doublet_scdbl_pct[i], 1)} %, both ${fmt(ms.doublet_both_pct[i], 1)} %)` : "";
         return `<b>${esc(m.id[i])}</b> · ${fmt(ms.n_cells[i], 0)} cells, ${fmt(ms.umis[i], 0)} UMIs` +
-            (mix ? `<br>${esc(mix)}` : "") +
-            (ms.median_umis[i] != null ? ` (median ${fmt(ms.median_umis[i], 0)} per cell)` : "") + `<br>` +
+            (ms.median_umis[i] != null ? ` (median ${fmt(ms.median_umis[i], 0)} per cell)` : "") +
+            (ms.n_filtered[i] != null && ms.n_all[i]
+                ? `<br><b>${fmt(ms.filtered_pct[i], 1)} % of its cells filtered</b> at the cell level (${fmt(ms.n_filtered[i], 0)} of ${fmt(ms.n_all[i], 0)})` : "") +
+            (ms.whitelist_pct[i] != null ? `<br>${fmt(ms.whitelist_pct[i], 1)} % of its kept cells in the whitelist` : "") +
+            (mix ? `<br>${esc(mix)}` : "") + `<br>` +
             `mito ${fmt(ms.mito_pct[i], 2)} %` +
             (ms.rrna_pct[i] ? ` · rRNA ${fmt(ms.rrna_pct[i], 2)} %` : "") +
-            (ms.doublet_pct[i] != null ? ` · doublets ${fmt(ms.doublet_pct[i], 1)} %` : "") +
+            (ms.doublet_pct[i] != null ? ` · doublets ${fmt(ms.doublet_pct[i], 1)} %${callers}` : "") +
             (ms.alpha_hat_mean[i] != null ? ` · ambient ${fmt(100 * ms.alpha_hat_mean[i], 1)} %` : "") +
             (calls.reasons[i].length ? `<br>${calls.overridden[i] ? "kept anyway, despite" : "excluded"}: ` +
                                        `${esc(calls.reasons[i].map(r => REASONS[r].label).join(", "))}` : "") +
@@ -4854,6 +5040,83 @@
      * Metacell2's UMAP beside the QC plot, coloured by one of its two metrics, the status or a
      * gene. Without a UMAP in the summary, the QC plot takes the row.
      */
+    /*
+     * Every cell's place on the UMAP, for the background: { x, y, approx }. The summary's own
+     * (metacell_qc_summary.project_cells: each cell by its expression, among the metacells most
+     * like it) where it has them; else, approx, each cell scattered around its own metacell
+     * (seeded, sd 0.5 x the distance to the nearest metacell), and the cells of no metacell not
+     * drawn. Cached per sample.
+     */
+    const _cellXY = new Map();
+    function cellPositions(s) {
+        if (_cellXY.has(s.id)) return _cellXY.get(s.id);
+        const C = s.cells, m = s.metacells;
+        let out = null;
+        if (C && C.x && C.y && C.x.some(v => v != null)) {
+            out = { x: C.x, y: C.y, approx: false };
+        } else if (C) {
+            const real = m.id.map((_, i) => i).filter(i => !m.pseudo[i] && m.x[i] != null && m.y[i] != null);
+            const sd = new Array(m.id.length).fill(null);
+            if (real.length > 1) {
+                const xs = real.map(i => m.x[i]), ys = real.map(i => m.y[i]);
+                const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) || 1;
+                real.forEach((i, a) => {
+                    let best = Infinity;
+                    if (real.length <= 6000) {
+                        for (let b = 0; b < real.length; b++) {
+                            if (b === a) continue;
+                            const d = (xs[a] - xs[b]) ** 2 + (ys[a] - ys[b]) ** 2;
+                            if (d < best) best = d;
+                        }
+                    }
+                    sd[i] = 0.5 * (Number.isFinite(best) ? Math.sqrt(best) : span / 100);
+                });
+            }
+            // mulberry32 seeded by the cell, so every redraw puts it in the same place
+            const rand = (seed) => {
+                let a = seed >>> 0;
+                return () => {
+                    a = (a + 0x6D2B79F5) >>> 0;
+                    let r = Math.imul(a ^ (a >>> 15), 1 | a);
+                    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+                    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+                };
+            };
+            const n = C.group.length;
+            const x = new Array(n).fill(null), y = new Array(n).fill(null);
+            for (let c = 0; c < n; c++) {
+                const g = C.group[c];
+                if (sd[g] == null) continue;
+                const r = rand(c + 1);
+                const rad = Math.sqrt(-2 * Math.log(Math.max(1e-12, r()))), th = 2 * Math.PI * r();
+                x[c] = m.x[g] + sd[g] * rad * Math.cos(th);
+                y[c] = m.y[g] + sd[g] * rad * Math.sin(th);
+            }
+            out = { x, y, approx: true };
+        }
+        _cellXY.set(s.id, out);
+        return out;
+    }
+
+    const CELL_BG = { kept: "rgba(150, 147, 138, 0.28)", filtered: "rgba(232, 125, 33, 0.38)", ungrouped: "rgba(150, 147, 138, 0.12)" };
+
+    // The cells behind the metacells: grey where the cell level keeps them, orange where it
+    // excludes them, fainter for the cells of no metacell. Not interactive.
+    function cellBackground(s, calls) {
+        const xy = cellPositions(s);
+        if (!xy) return null;
+        const C = s.cells, m = s.metacells, cc = calls.cells;
+        const xs = [], ys = [], colours = [];
+        for (let c = 0; c < C.group.length; c++) {
+            if (xy.x[c] == null || xy.y[c] == null) continue;
+            xs.push(xy.x[c]); ys.push(xy.y[c]);
+            colours.push(cc && cc.mask[c] ? CELL_BG.filtered : m.pseudo[C.group[c]] ? CELL_BG.ungrouped : CELL_BG.kept);
+        }
+        return { trace: { type: "scattergl", mode: "markers", x: xs, y: ys, hoverinfo: "skip", showlegend: false,
+                          name: "cells", marker: { size: 3, color: colours, line: { width: 0 } } },
+                 n: xs.length, approx: xy.approx };
+    }
+
     function renderScatter(s, st, calls, plotted) {
         const m = s.metacells;
         const ms = calls.stats;
@@ -4874,8 +5137,18 @@
         const hidden = legendHidden("plot-scatter", _colourBy);
         const traces = applyLegendHidden(colouring ? metacellTraces(s, calls, idx, xs, ys, colouring, 9, 1)
                                                    : metacellTraces(s, calls, idx, xs, ys, null, 10, 2), hidden);
+        // The cells first, under the metacells; left out of the legend and of a lasso
+        const bg = s.cells ? cellBackground(s, calls) : null;
+        const nNone = bg ? s.cells.group.length - bg.n : 0;
+        document.getElementById("umap-cells-note").textContent = !bg ? ""
+            : bg.approx ? `Behind them, approximately, the ${fmt(bg.n, 0)} cells of the metacells, scattered around their own ` +
+                          `metacell (this summary has no per-cell positions; a run of this pipeline version places each ` +
+                          `cell by its expression), grey kept, orange filtered at the cell level.`
+            : `Behind them, the ${fmt(bg.n, 0)} cells, each placed by its expression among the metacells most like it, ` +
+              `grey kept, orange filtered at the cell level` + (nNone ? ` (${count(nNone, "cell")} could not be placed).` : ".");
+        const drawn = bg ? [bg.trace].concat(traces) : traces;
 
-        Plotly.react(el, traces, layout({
+        Plotly.react(el, drawn, layout({
             showlegend: false,
             margin: { l: 55, r: colouring && colouring.values ? 70 : 15, t: 10, b: 50 },
             xaxis: { title: { text: "UMAP 1" } },
@@ -4893,10 +5166,13 @@
 
         if (!el._bound && typeof el.on === "function") {
             el.on("plotly_click", ev => {
-                if (ev && ev.points && ev.points.length) markMetacells([ev.points[0].customdata], "toggle");
+                const p = ev && ev.points ? ev.points.find(q => q.customdata != null) : null;
+                if (p) markMetacells([p.customdata], "toggle");
             });
             el.on("plotly_selected", ev => {
-                if (ev && ev.points && ev.points.length) markMetacells(ev.points.map(p => p.customdata), "add");
+                // Only the metacells: the cells behind them have no id
+                const ids = ev && ev.points ? ev.points.map(p => p.customdata).filter(id => id != null) : [];
+                if (ids.length) markMetacells(ids, "add");
                 else scheduleRender();   // an empty lasso: redraw, so its outline does not linger
             });
             el._bound = true;
@@ -4966,15 +5242,18 @@
     /*
      * What the marker heatmap shows, a view setting: "lfc", log2 enrichment as above, or "fc",
      * the fold change over the median metacell on a white-to-purple scale: white below fcMin,
-     * the darkest at fcClip and above. With a published annotation, the fold-change view groups
-     * the metacells by col (each metacell's most common category, metacellAnnotation) and shows
-     * the n genes most enriched in each category; without one, it shows the markers as the
-     * enrichment view does. The annotation's strips frame the body in either view.
+     * the darkest at fcClip and above. With a whitelist annotation, the fold-change view shows the
+     * n genes most enriched in each category of col (each metacell's most common category,
+     * metacellAnnotation), over the metacells in the enrichment view's clustered order with the
+     * genes by the column they peak in; without one, it shows the markers as the enrichment view
+     * does. The annotation's strips frame the body in either view.
      */
-    const _heat = { mode: "lfc", n: 5, fcMin: 2, fcClip: 6, col: null };
+    const _heat = { mode: "fc", n: 10, fcMin: 1.5, fcClip: 16, col: null };
     const HEAT_MARKERS = [2, 3, 5, 10];
     const HEAT_FC_MIN = [1.5, 2, 3, 4];
     const HEAT_FC_CLIP = [4, 6, 8, 16];
+    // The marker heatmap's strip of each metacell's cells filtered at the cell level, 0 to 100 %
+    const FILTERED_SCALE = [[0, "#ffffff"], [0.5, "#f2a65e"], [1, "#9c3d0a"]];
     // Fold change, from the threshold (white, as below it) to the clip
     const FOLD_CHANGE = [[0, "#ffffff"], [0.25, "#fdc48a"], [0.5, "#f68c1f"], [0.75, "#d62f4b"], [1, "#5c0a5e"]];
     // Gene names beside the rows up to this many; a hover per square up to this many squares
@@ -5078,8 +5357,7 @@
      *   cols, rows    metacell indices and gene positions, in drawing order
      *   clustered     the base's (see heatmapBase)
      *   ann           the annotation framing it (metacellAnnotation), or null
-     *   grouped       whether the columns run by category; groups [{ code, start, end }] then
-     *   rowGroup      per row, the category it marks (grouped only)
+     *   rowGroup      per row, the category it marks (fold change with an annotation only)
      *   value(k)      row k's values: log2 enrichment, or the fold change
      *   image         the body painted (paintHeatmap); null where there is no canvas
      */
@@ -5090,33 +5368,30 @@
         if (_heatmaps.has(key)) return _heatmaps.get(key);
         const base = heatmapBase(s);
         const ann = col ? metacellAnnotation(s, col) : null;
-        let cols = base.cols, rows = base.markers, groups = null, rowGroup = null;
+        const cols = base.cols;
+        let rows = base.markers, rowGroup = null;
         const fc = view.mode === "fc";
         if (fc && ann) {
-            // The columns by category, in the annotation's order and clustered within; then those
-            // whose cells are mostly not in the list
-            const K = ann.categories.length;
-            const codeOf = (i) => { const c = ann.perMetacell[i].code; return c == null ? K : c; };
-            const at = new Map(base.cols.map((i, c) => [i, c]));
-            cols = base.cols.slice().sort((a, b) => codeOf(a) - codeOf(b) || at.get(a) - at.get(b));
-            groups = [];
-            cols.forEach((i, c) => {
-                const code = codeOf(i);
-                if (!groups.length || groups[groups.length - 1].code !== code) groups.push({ code, start: c, end: c + 1 });
-                else groups[groups.length - 1].end = c + 1;
-            });
+            // The enrichment view's columns; each category's genes, laid down the diagonal by the
+            // column they peak in, as the markers are
             const per = categoryMarkers(s, cols, ann, view.n, view.fcMin);
-            rows = [];
-            rowGroup = [];
-            per.forEach((list, k) => list.forEach(g => { rows.push(g.j); rowGroup.push(k); }));
+            const at = [];
+            per.forEach((list, k) => list.forEach(g => {
+                const prof = geneProfile(s, g.j);
+                let peak = 0;
+                cols.forEach((i, c) => { if (prof[i] > prof[cols[peak]]) peak = c; });
+                at.push({ j: g.j, k, peak });
+            }));
+            at.sort((a, b) => a.peak - b.peak || a.k - b.k);
+            rows = at.map(r => r.j);
+            rowGroup = at.map(r => r.k);
         }
         const value = fc ? (k) => fcRow(s, rows[k], cols) : (k) => enrichmentRow(s, rows[k], cols, base.mk);
         // Each value as a position on the colour scale, 0 to 1
         const lo = view.fcMin, span = Math.max(1e-9, view.fcClip - view.fcMin);
         const toScale = fc ? (v) => v < lo ? 0 : Math.min(1, (v - lo) / span) : (v) => (v + 3) / 6;
         const image = paintHeatmap(cols.length, rows.length, (k) => value(k).map(toScale), rampOf(fc ? FOLD_CHANGE : DIVERGING));
-        const out = { cols, rows, clustered: base.clustered, ann, grouped: !!groups, groups, rowGroup, value, image,
-                      nRows: rows.length };
+        const out = { cols, rows, clustered: base.clustered, ann, rowGroup, value, image, nRows: rows.length };
         _heatmaps.set(key, out);
         return out;
     }
@@ -5306,7 +5581,7 @@
     }
 
     // The heatmap's controls: the view's buttons, the fold-change settings and the colour key
-    function renderHeatControls(s) {
+    function renderHeatControls(s, filt) {
         const fc = _heat.mode === "fc";
         const col = heatColumn(s);
         document.getElementById("heat-mode").innerHTML = [["lfc", "log2 enrichment"], ["fc", "Fold change"]].map(([k, label]) =>
@@ -5323,27 +5598,132 @@
         else fill("heat-genes", [["markers", "Metacell markers"]], "markers");
         genes.disabled = !col;
         genes.title = col ? "The genes most enriched in each category of the annotation"
-                          : "Without a published annotation the rows are each metacell's markers";
+                          : "Without a whitelist annotation the rows are each metacell's markers";
         const cols = annotationColumns(s);
         document.getElementById("heat-col").classList.toggle("hidden", cols.length < 2);
-        if (cols.length > 1) fill("heat-col", cols.map(c => [c, `Grouped by ${c.replace(/_/g, " ")}`]), col);
+        if (cols.length > 1) fill("heat-col", cols.map(c => [c, `Annotated by ${c.replace(/_/g, " ")}`]), col);
         fill("heat-fcmin", HEAT_FC_MIN.map(v => [v, `FC ≥ ${v}`]), _heat.fcMin);
         fill("heat-clip", HEAT_FC_CLIP.map(v => [v, `Clip FC ≤ ${v}`]), _heat.fcClip);
-        document.getElementById("heat-key").innerHTML = fc
+        const filtKey = filt ? `<span style="margin-right:10px">Cells filtered <span>0</span><span class="heat-ramp" ` +
+            `style="width:50px;background:${cssGradient(FILTERED_SCALE)}"></span><span>100 %</span></span>` : "";
+        document.getElementById("heat-key").innerHTML = filtKey + (fc
             ? `FC <span>&lt; ${fmt(_heat.fcMin, 1)}</span><span class="heat-ramp" style="background:${cssGradient(FOLD_CHANGE)}"></span><span>≥ ${fmt(_heat.fcClip, 0)}</span>`
-            : `log2 enrichment <span>−3</span><span class="heat-ramp" style="background:${cssGradient(DIVERGING)}"></span><span>+3</span>`;
+            : `log2 enrichment <span>−3</span><span class="heat-ramp" style="background:${cssGradient(DIVERGING)}"></span><span>+3</span>`);
         document.getElementById("heat-key").setAttribute("aria-label", fc
             ? `fold change, white below ${_heat.fcMin}, darkest at ${_heat.fcClip} and above` : "log2 enrichment, -3 to 3");
+    }
+
+    /*
+     * Where the pointer at (clientX, clientY) is on the heatmap: { col, top, bottom } over a
+     * metacell's column, from the status strip's top to the lowest strip's bottom (top and bottom
+     * in pixels in the plot); { row } on a gene's name left of the body; else null.
+     */
+    function heatHit(el, clientX, clientY) {
+        const fl = el._fullLayout;
+        const xa = fl && fl.xaxis, ya = fl && fl.yaxis2;
+        if (!xa || !el._nCols || typeof xa.p2l !== "function") return null;
+        const box = el.getBoundingClientRect();
+        const px = clientX - box.left, py = clientY - box.top;
+        const sz = fl._size;
+        const [y0, y1] = el._hlSpan || [0, 1];
+        const top = sz.t + (1 - y1) * sz.h, bottom = sz.t + (1 - y0) * sz.h;
+        if (py < top - 2 || py > bottom + 2) return null;
+        if (px < xa._offset) {
+            if (!el._labels || !ya || typeof ya.p2l !== "function") return null;
+            const v = ya.p2l(py - ya._offset);
+            return v >= -0.5 && v <= el._rows.length - 0.5 ? { row: Math.round(v) } : null;
+        }
+        const c = Math.round(xa.p2l(px - xa._offset));
+        return c >= 0 && c < el._nCols ? { col: c, top, bottom } : null;
+    }
+
+    // The metacell a click on the heatmap last blacklisted or took off, and which it did: a
+    // shift-click does the same to every metacell from that one to the one clicked
+    let _heatAnchor = null;
+    function heatAnchorAt(el) {
+        if (!_heatAnchor || _heatAnchor.sample !== state.sample) return -1;
+        return (el._ids || []).indexOf(_heatAnchor.id);
+    }
+
+    // A click on metacell column c of the heatmap (anywhere from its status strip to its lowest
+    // strip): blacklists it or takes it off again; with shift, after such a click, the same for
+    // every metacell between the two. A metacell a setting excludes stays as it is.
+    function heatColumnClick(c, shift) {
+        const el = document.getElementById("plot-heatmap");
+        const ids = el._ids || [];
+        const id = ids[c];
+        if (id == null) return;
+        const a = shift ? heatAnchorAt(el) : -1;
+        if (a >= 0) {
+            markMetacells(ids.slice(Math.min(a, c), Math.max(a, c) + 1), _heatAnchor.op);
+            return;
+        }
+        const st = sstate();
+        const before = st.blacklist.has(id);
+        markMetacells([id], "toggle");
+        const after = st.blacklist.has(id);
+        _heatAnchor = after !== before ? { sample: state.sample, id, op: after ? "add" : "remove" } : null;
+    }
+
+    /*
+     * The column under the pointer, framed from the status strip's top to the lowest strip's
+     * bottom, so it is clear which metacell a click hits; with shift held after a click, every
+     * column from that one, which a shift-click changes. A box laid over the plot (no Plotly
+     * redraw), placed from the x axis. A click in the frame goes to heatColumnClick, one on a
+     * gene's name colours the UMAP by it. Clicks are read from the pointer, not from Plotly, so
+     * they work over the body of a heatmap too large for a hover per square.
+     */
+    function bindHeatHighlight() {
+        const el = document.getElementById("plot-heatmap");
+        const hl = document.getElementById("heat-hl");
+        const hide = () => hl.classList.add("hidden");
+        const frame = (c0, c1, top, bottom) => {
+            const xa = el._fullLayout.xaxis;
+            const l = xa._offset + xa.l2p(c0 - 0.5), r = xa._offset + xa.l2p(c1 + 0.5);
+            // Wider than the columns by a pixel and the border each side, so they show through
+            const w = Math.max(1, r - l) + 4;
+            Object.assign(hl.style, { left: `${el.offsetLeft + (l + r) / 2 - w / 2}px`, width: `${w}px`,
+                                      top: `${el.offsetTop + top - 1}px`, height: `${bottom - top + 2}px` });
+            hl.classList.remove("hidden");
+        };
+        el.addEventListener("mousemove", (e) => {
+            const h = heatHit(el, e.clientX, e.clientY);
+            el.classList.toggle("heat-pointer", !!h);
+            if (!h || h.col == null) return hide();
+            const a = e.shiftKey ? heatAnchorAt(el) : -1;
+            frame(a >= 0 ? Math.min(a, h.col) : h.col, a >= 0 ? Math.max(a, h.col) : h.col, h.top, h.bottom);
+        });
+        el.addEventListener("mouseleave", () => { hide(); el.classList.remove("heat-pointer"); });
+        // A click: pressed and released within a few pixels. Plotly may cover the page while the
+        // button is down, so the release is read on the document, before any handler of Plotly's
+        let down = null;
+        el.addEventListener("pointerdown", (e) => {
+            down = e.button === 0 ? { x: e.clientX, y: e.clientY, shift: e.shiftKey, hit: heatHit(el, e.clientX, e.clientY) } : null;
+        }, true);
+        document.addEventListener("pointerup", (e) => {
+            const d = down;
+            down = null;
+            if (!d || !d.hit || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) return;
+            if (d.hit.row != null) {
+                const j = el._rows[d.hit.row];
+                if (j != null) showGeneOnMap(j);
+            } else {
+                heatColumnClick(d.hit.col, d.shift);
+            }
+        }, true);
     }
 
     function renderHeatmap(s, calls) {
         const el = document.getElementById("plot-heatmap");
         const note = document.getElementById("heatmap-note");
         const m = s.metacells;
-        renderHeatControls(s);
         const fc = _heat.mode === "fc";
         const H = s.expression ? heatmapData(s) : null;
         const usable = H && H.nRows && H.cols.length;
+        // The strip of the cells filtered, only once the cell level filters a cell of a metacell shown
+        const filt = !!(usable && calls.cells && H.cols.some(i => calls.stats.n_filtered[i] > 0));
+        renderHeatControls(s, filt);
+        document.getElementById("heatmap-filt-note").classList.toggle("hidden", !filt);
         el.classList.toggle("hidden", !usable);
         document.getElementById("heat-key").classList.toggle("hidden", !usable);
         note.textContent = usable ? "" : !s.expression || !heatmapBase(s).markers.length
@@ -5354,8 +5734,9 @@
             ? `Fold change of each gene over the median metacell, white below ${fmt(_heat.fcMin, 1)} and darkest from ${fmt(_heat.fcClip, 0)}`
             : "log2 enrichment of each metacell's markers over the median metacell";
         document.getElementById("heatmap-order").textContent = !usable ? "metacells clustered by their markers"
-            : H.grouped ? `metacells grouped by their cells' most common ${col} and clustered within; genes the ` +
-                          `${count(_heat.n, "most enriched gene")} of each ${col}`
+            : fc && H.ann ? `metacells clustered by their markers (average linkage on 1 − Pearson r), as in the log2 enrichment view; ` +
+                            `genes the ${count(_heat.n, "most enriched gene")} of each ${col}, by the metacell they peak in; ` +
+                            `the strips above and below, their cells' most common ${col}`
             : (H.clustered ? "metacells clustered by their markers (average linkage on 1 − Pearson r)"
                : H.cols.length > HEATMAP_CLUSTER_MAX
                    ? `metacells in Metacell2's order (over ${fmt(HEATMAP_CLUSTER_MAX, 0)}, not clustered)`
@@ -5385,11 +5766,15 @@
                  : "<br>excluded: " + calls.reasons[i].map(r => REASONS[r].label).join(", ");
         });
 
-        // The bands, top to bottom: the status strip, the annotation strip, the body and the
-        // annotation strip again; without an annotation the body takes the strips' room
+        // The bands, top to bottom: the status strip, the cells filtered (with per-cell data), the
+        // annotation strip, the body and the annotation strip again; without an annotation (or
+        // per-cell data) the body takes the strips' room
         const ann = H.ann;
-        const band = ann ? { status: [0.965, 1], top: [0.925, 0.955], body: [0.06, 0.915], bottom: [0.02, 0.05] }
-                         : { status: [0.955, 1], body: [0, 0.94] };
+        const ms = calls.stats;
+        const band = ann && filt ? { status: [0.965, 1], filt: [0.93, 0.96], top: [0.895, 0.925], body: [0.06, 0.885], bottom: [0.02, 0.05] }
+                   : ann ? { status: [0.965, 1], top: [0.925, 0.955], body: [0.06, 0.915], bottom: [0.02, 0.05] }
+                   : filt ? { status: [0.955, 1], filt: [0.915, 0.95], body: [0, 0.905] }
+                   : { status: [0.955, 1], body: [0, 0.94] };
         const traces = [{
             type: "heatmap", x: H.cols.map((_, c) => c), y: [0], z: [status], zmin: 0, zmax: 2, showscale: false,
             colorscale: [[0, COLORS.kept], [0.33, COLORS.kept], [0.34, COLORS.excluded], [0.66, COLORS.excluded],
@@ -5401,6 +5786,15 @@
             yaxis: { domain: [band.status[0] + 0.005, band.status[1]], showticklabels: false, showgrid: false, zeroline: false,
                      ticks: "", fixedrange: true },
         };
+        if (filt) {
+            // The share of each metacell's cells the cell level filters: white none, dark orange all
+            const text = H.cols.map((i, c) => `<b>${esc(m.id[i])}</b>: ${fmt(ms.n_filtered[i], 0)} of ${fmt(ms.n_all[i], 0)} cells ` +
+                                                `filtered at the cell level (${fmt(ms.filtered_pct[i] || 0, 1)} %)` + clickText[c]);
+            traces.push({ type: "heatmap", yaxis: "y5", x: H.cols.map((_, c) => c), y: [0], z: [H.cols.map(i => ms.filtered_pct[i] || 0)],
+                          zmin: 0, zmax: 100, colorscale: FILTERED_SCALE, showscale: false, text: [text],
+                          hovertemplate: "%{text}<extra></extra>", xgap: n > 200 ? 0 : 1 });
+            axes.yaxis5 = { domain: band.filt, showticklabels: false, showgrid: false, zeroline: false, ticks: "", fixedrange: true };
+        }
         if (ann) {
             // The categories as a discrete scale: category k at k + 0.5, unlisted at K + 0.5
             const K = ann.categories.length;
@@ -5432,9 +5826,10 @@
             traces.push({
                 type: "heatmap", yaxis: "y2", x: H.cols.map((_, c) => c), y: H.rows.map((_, k) => k), z,
                 colorscale: [[0, "rgba(0,0,0,0)"], [1, "rgba(0,0,0,0)"]], showscale: false, hoverongaps: false,
-                text: H.rows.map((j, k) => ids.map(id => `<b>${esc(geneLabel(U, j))}</b> in ${esc(id)}` +
-                    (H.grouped ? `<br>a marker of ${esc(ann.categories[H.rowGroup[k]])}` : ""))),
-                hovertemplate: `%{text}<br>${valueName} %{z:.2f}<br>click to colour the UMAP by this gene<extra></extra>`,
+                text: H.rows.map((j, k) => ids.map((id, c) => `<b>${esc(geneLabel(U, j))}</b> in ${esc(id)}` +
+                    (H.rowGroup ? `<br>a marker of ${esc(ann.categories[H.rowGroup[k]])}` : "") +
+                    `<br>${valueName} ${fmt(z[k][c], 2)}` + clickText[c])),
+                hovertemplate: `%{text}<extra></extra>`,
             });
         } else {
             traces.push({ type: "scatter", mode: "markers", yaxis: "y2", x: [0], y: [0], hoverinfo: "skip",
@@ -5448,12 +5843,6 @@
                        tickfont: { size: nRows > 80 ? 7 : nRows > 40 ? 9 : 10 } }
                    : { showticklabels: false });
 
-        // Lines between the categories, across the strips and the body
-        const shapes = H.grouped ? H.groups.slice(1).map(g => ({
-            type: "line", xref: "x", yref: "paper", x0: g.start - 0.5, x1: g.start - 0.5, y0: band.bottom[0], y1: band.top[1],
-            line: { color: "rgba(40,40,40,0.35)", width: 1 },
-        })) : [];
-
         // The strips are traces on column positions; the body is an image under the same x axis,
         // so they line up whatever the width. Nothing zooms.
         Plotly.react(el, traces, layout(Object.assign({
@@ -5464,30 +5853,20 @@
             images: H.image ? [{ source: H.image, xref: "x", x: -0.5, sizex: n, xanchor: "left",
                                  yref: "paper", y: band.body[1], sizey: band.body[1] - band.body[0], yanchor: "top",
                                  sizing: "stretch", layer: "below" }] : [],
-            shapes,
             annotations: [{ text: count(n, "metacell"), showarrow: false, xref: "paper", yref: "paper", x: 0.5, y: 0,
                             yanchor: "top", yshift: -6, font: { size: 11 } }],
         }, axes)), Object.assign({}, PLOT_CONFIG, { displayModeBar: false }));
 
         el._ids = H.cols.map(i => m.id[i]);
         el._rows = H.rows;
-        // The strips: the status strip (trace 0) and, with an annotation, the two around the body
-        el._strips = ann ? 3 : 1;
-        if (!el._bound && typeof el.on === "function") {
-            el.on("plotly_click", ev => {
-                const p = ev && ev.points && ev.points[0];
-                if (!p) return;
-                // A strip (status or annotation) blacklists; a square colours the UMAP by its gene
-                if (p.curveNumber < el._strips) {
-                    const id = el._ids[Math.round(Number(p.x))];
-                    if (id != null) markMetacells([id], "toggle");
-                } else if (p.curveNumber === el._hoverTrace) {
-                    const j = el._rows[Math.round(Number(p.y))];
-                    if (j != null) showGeneOnMap(j);
-                }
-            });
-            el._bound = true;
-        }
+        // The strips: the status strip (trace 0), the cells filtered and, with an annotation, the
+        // two around the body
+        el._strips = 1 + (filt ? 1 : 0) + (ann ? 2 : 0);
+        // Where the column highlight runs: from the status strip's top to the lowest strip's bottom
+        el._hlSpan = [ann ? band.bottom[0] : band.body[0], band.status[1]];
+        el._nCols = n;
+        // Clicks: bindHeatHighlight, from the pointer; the gene names are clickable where shown
+        el._labels = labels;
     }
 
     // The settings that exclude metacell i, the blacklist aside: such a metacell is not offered
@@ -5543,6 +5922,7 @@
             mito_pct: ms.mito_pct[i],
             rrna_pct: ms.rrna_pct[i],
             doublet_pct: ms.doublet_pct[i], ambient_pct: ms.alpha_hat_mean[i] == null ? null : 100 * ms.alpha_hat_mean[i],
+            filtered_pct: ms.filtered_pct[i], whitelist_pct: ms.whitelist_pct[i],
             marker_lfc: ms.max_lfc[i], n_genes_lfc1: ms.n_genes_lfc1[i],
             markers: (m.markers[i] || []).join(", "),
             dominant: dominantMember(s, i),
@@ -5571,6 +5951,7 @@
         // [key, header, numeric, explanation]: a numeric column's header is right-aligned over its values
         const cols = [
             ["id", "Metacell"], ["status", "Status"], ["n_cells_all", "Cells", true], ["n_cells", "Cells kept", true],
+            ["filtered_pct", "Filtered cells %", true, "the share of the metacell's cells the cell level excludes"],
             ["umis", "UMIs", true], ["median_umis", "Median UMIs per cell", true],
             ["mito_pct", "Mito %", true],
             ["rrna_pct", "rRNA %", true], ["doublet_pct", "Doublet %", true], ["ambient_pct", "Ambient %", true],
@@ -5579,6 +5960,12 @@
             ["n_genes_lfc1", "Genes log2 FC > 1", true, "genes enriched over 2-fold over the median metacell, on all cells"],
             ["markers", "Top markers"],
         ];
+        // The whitelist's share, where the sample has one
+        const white = !!(s.cells && s.cells.published);
+        if (white) {
+            cols.splice(cols.findIndex(c => c[0] === "ambient_pct") + 1, 0, ["whitelist_pct", "Whitelist %", true,
+                "the share of the metacell's kept cells that are in the provided cell whitelist"]);
+        }
         // A pooled group: which of its samples each metacell mostly comes from
         const pooled = !!(s.members && s.members.length);
         if (pooled) {
@@ -5611,10 +5998,12 @@
             return `<tr><td class="check">${box}</td>` +
                 `<td>${esc(r.id)}</td><td>${statusCell}</td>` +
                 `<td class="num">${fmt(r.n_cells_all, 0)}</td><td class="num">${fmt(r.n_cells, 0)}</td>` +
+                `<td class="num">${fmt(r.filtered_pct, 1)}</td>` +
                 `<td class="num">${fmt(r.umis, 0)}</td><td class="num">${fmt(r.median_umis, 0)}</td>` +
                 `<td class="num">${fmt(r.mito_pct, 2)}</td>` +
                 `<td class="num">${fmt(r.rrna_pct, 2)}</td><td class="num">${fmt(r.doublet_pct, 1)}</td>` +
-                `<td class="num">${fmt(r.ambient_pct, 1)}</td><td class="num">${fmt(r.marker_lfc, 2)}</td>` +
+                `<td class="num">${fmt(r.ambient_pct, 1)}</td>` + (white ? `<td class="num">${fmt(r.whitelist_pct, 1)}</td>` : "") +
+                `<td class="num">${fmt(r.marker_lfc, 2)}</td>` +
                 `<td class="num">${fmt(r.n_genes_lfc1, 0)}</td>` +
                 (pooled ? `<td class="num" title="${esc(memberMix(s, r.i))}">` +
                           `${r.dominant ? `${esc(r.dominant.name)} ${fmt(r.dominant.pct, 0)}` : "–"}</td>` : "") +
@@ -5655,6 +6044,7 @@
         };
         document.getElementById("heat-genes").onchange = (e) => { const v = Number(e.target.value); if (v) { _heat.n = v; scheduleRender(); } };
         document.getElementById("heat-col").onchange = (e) => { _heat.col = e.target.value; scheduleRender(); };
+        bindHeatHighlight();
         document.getElementById("heat-fcmin").onchange = (e) => {
             _heat.fcMin = Number(e.target.value);
             if (_heat.fcClip <= _heat.fcMin) _heat.fcClip = HEAT_FC_CLIP.find(v => v > _heat.fcMin);
@@ -6067,8 +6457,8 @@
                        `${fmt(e.umis, 0)} UMIs (${share})` + (nBack ? `<br>${count(nBack, "gene")} kept all the same` : "") +
                        `<br>click to ${d === sel ? "deselect" : "list its genes beside it"}`,
             };
-        }), range ? "Percentage of the selected genes' UMIs on genes with the domain"
-                  : "Percentage of the sample's UMIs on genes with the domain", {
+        }), range ? "% of the selected genes' UMIs in all called cells on genes with the domain"
+                  : "% of all called cells' UMIs (before any filtering) on genes with the domain", {
             selected: shown.findIndex(([d]) => d === sel),
             // Room for the longest note in a column a third of the page wide
             xmax: Math.max(1e-9, ...shown.map(([, e]) => pct(e.umis, total))) * 1.6,
@@ -6434,7 +6824,9 @@
             (fr ? `Ranked by their mean share of a metacell's UMIs, over ${over}` : `Ranked by their UMIs in ${over}`) +
             (listed.length > g.length ? `; the ${fmt(g.length, 0)} with most of ${count(listed.length, "gene")}. ` : ". ") +
             (!P ? "This sample's summary holds no metacell profiles, so there are no correlations." :
-             nMissing ? `${count(nMissing, "gene")} without a stored metacell profile ${nMissing === 1 ? "comes" : "come"} last, blank.` : "");
+             (nMissing ? `${count(nMissing, "gene")} without a stored metacell profile ${nMissing === 1 ? "comes" : "come"} last, blank. ` : "") +
+             (fr ? `The Σ under the bars counts the genes with a profile, over ${over}` +
+                   (d != null ? `; the domain card counts every gene of the domain over all called cells, before any filtering.` : ".") : ""));
         el.classList.toggle("hidden", !g.length);
         if (!g.length) { purgePlot(el); el._genes = []; return g; }
 
@@ -6466,6 +6858,27 @@
         // Each bar's share, and beside it the gene's UMIs over the same metacells
         const barText = (j) => share(j) == null ? "" : `${fmt(share(j), 2)} % · ${fmtShort(umisOf(j))}`;
         const maxShare = Math.max(1e-9, ...g.map(j => share(j) || 0));
+        // What the genes shown add up to: their UMIs over those of the same metacells (or of all
+        // called cells, without profiles); the summed mean share is kept for the tests
+        const withShare = g.filter(j => share(j) != null);
+        const sumShare = withShare.reduce((a, j) => a + share(j), 0);
+        const sumUmis = withShare.reduce((a, j) => a + (umisOf(j) || 0), 0);
+        const allUmis = fr ? cm.idx.reduce((a, i) => a + (s.metacells.umis[i] || 0), 0) : total;
+        const nNoShare = g.length - withShare.length;
+        // Short lines: the bars' column is narrow
+        // The pooled share only: what excluding these genes would take out of the matrix. (The
+        // bars' sum, the mean share per metacell, weighs a small metacell as much as a large one.)
+        // With a domain selected, the domain card's figure under it: every gene of the domain, over
+        // all called cells, so the two differ by the genes without a profile and the cells filtered
+        const dCard = d != null ? listedDomainStats(s) : null;
+        const dEntry = dCard ? dCard.stats.get(d) : null;
+        const sumText = `Σ ${count(withShare.length, "gene")} shown: ${fmt(pct(sumUmis, allUmis), 1)} %` +
+            `<br>of the UMIs, ${fmtShort(sumUmis)} of ${fmtShort(allUmis)}` +
+            `<br>in ${esc(over)}` + (nNoShare ? `<br>(${fmt(nNoShare, 0)} without profile left out)` : "") +
+            (dEntry ? `<br><br>Domain card: ${fmt(pct(dEntry.umis, dCard.total), 1)} %` +
+                      `<br>all ${count(dEntry.genes, "gene")}, all called cells` : "");
+        el._sum = { genes: withShare.length, share: sumShare, umis: sumUmis, of: allUmis,
+                    card: dEntry ? { genes: dEntry.genes, pct: pct(dEntry.umis, dCard.total) } : null };
         Plotly.react(el, [{
             type: "bar", orientation: "h", xaxis: "x", yaxis: "y", x: g.map(share), y: idx,
             marker: { color: g.map(j => geneColour(calls.reasons[j])), opacity: g.map(j => xs < 0 || j === jSel ? 1 : 0.35),
@@ -6497,7 +6910,8 @@
             margin: { l: 10, r: 10, t: 6, b: 10 },
             // Room after the longest bar for its note
             xaxis: { domain: [0, 0.3], range: [0, maxShare * 2.3], fixedrange: true, nticks: 3, tickfont: { size: 9 },
-                     title: { text: fr ? "Mean % of a metacell's UMIs · UMIs" : "% of UMIs · UMIs", font: { size: 11 } },
+                     title: { text: (fr ? "Mean % of a metacell's UMIs · UMIs" : "% of UMIs · UMIs") +
+                                    `<br>${sumText}`, font: { size: 11 } },
                      automargin: true },
             xaxis2: { domain: [0.34, 1], tickvals: idx, ticktext: g.map(label), tickangle: -90, tickfont: font,
                       showgrid: false, zeroline: false, fixedrange: true, automargin: true },
@@ -7154,6 +7568,11 @@
                     min_median_umis: st.minMedianUmis,
                     min_max_log2fc: st.minMaxLfc,
                     min_fc_genes: st.minFcGenes,
+                    max_doublet_scrublet_pct: st.maxDoubletScrublet,
+                    max_doublet_scdblfinder_pct: st.maxDoubletScdbl,
+                    max_doublet_both_pct: st.maxDoubletBoth,
+                    min_whitelist_pct: st.minWhitelist,
+                    max_cells_filtered_pct: st.maxCellsFiltered,
                     blacklist: [...st.blacklist].sort(),
                     // Only those a threshold would exclude: a stale override never leaves the page
                     keep_anyway: s.metacells.id.filter((_, i) => calls.overridden[i]).sort(),
@@ -7270,6 +7689,11 @@
                 minMedianUmis: num(mr.min_median_umis),
                 minMaxLfc: num(mr.min_max_log2fc),
                 minFcGenes: num(mr.min_fc_genes),
+                maxDoubletScrublet: num(mr.max_doublet_scrublet_pct),
+                maxDoubletScdbl: num(mr.max_doublet_scdblfinder_pct),
+                maxDoubletBoth: num(mr.max_doublet_both_pct),
+                minWhitelist: num(mr.min_whitelist_pct),
+                maxCellsFiltered: num(mr.max_cells_filtered_pct),
                 blacklist: new Set(mr.blacklist || []),
                 keepAnyway: new Set((Array.isArray(mr.keep_anyway) ? mr.keep_anyway : []).concat(legacyWhite)),
                 cells: defaultCellState(),

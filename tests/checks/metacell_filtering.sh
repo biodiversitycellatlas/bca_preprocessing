@@ -559,6 +559,34 @@ assert "report_payload.cell_reads" \
     "reads per cell, saturation 1 - UMIs / reads; borrowed by the alevin-fry run" \
     "$REPORT"
 
+# The raw barcodes behind the "UMIs per cell" card: every barcode of the CellReads.stats with
+# a UMI, empty droplets too, binned on log10 UMIs; the not-in-passlist row left out
+assert "report_payload.raw_umi_hist" \
+    "((lambda p: (lambda c: (lambda h: (
+        h['n_barcodes'] == len(F.barcodes()) + F.N_EMPTY and sum(h['counts']) == h['n_barcodes']
+        and h['counts'][0] == F.N_EMPTY + sum(1 for row in F.counts() if row.sum() == 1)
+        and h['source'] == 'S1_starsolo' and c['S1_alevinfry']['raw_umi_hist']['n_barcodes'] == h['n_barcodes'],
+        {k: h[k] for k in ('n_barcodes', 'source', 'step')}))(c['S1_starsolo']['raw_umi_hist']))(
+        {s['id']: s['cells'] for s in p['samples']}))($PAYLOAD_EXPR))" \
+    "every raw barcode with a UMI binned, empty droplets in the first bin; borrowed by the alevin-fry run" \
+    "$REPORT"
+
+# Each cell's place on the metacells' UMAP (project_cells): with the planted groups far apart,
+# every grouped cell lands nearest its own metacell, and every cell is placed
+assert "project_cells" \
+    "((lambda X, g: (lambda order: (lambda c: (lambda xy: (
+        np.isfinite(xy).all()
+        and all(min(c, key=lambda k: (xy[i, 0] - c[k][0]) ** 2 + (xy[i, 1] - c[k][1]) ** 2) == g[i]
+                for i in range(len(g)) if g[i] in c),
+        f'{int(np.isfinite(xy).all(axis=1).sum())} of {len(g)} cells placed'))(
+        qcs.project_cells(X, g, order, qcs.group_indicator(g, order) @ X,
+                          pd.DataFrame({'x': [c[k][0] for k in F.GROUPS], 'y': [c[k][1] for k in F.GROUPS]}, index=F.GROUPS),
+                          np.ones(X.shape[1], bool))))(
+        dict(zip(F.GROUPS, [(0, 0), (10, 0), (0, 10)]))))(qcs.group_order(g)))(
+        __import__('scipy.sparse').sparse.csr_matrix(F.counts()), np.asarray(F.groups(), dtype=object)))" \
+    "each cell placed among the metacells most like it, nearest its own" \
+    ""
+
 # Each cell's mapped, mtDNA and rRNA reads from CALC_READ_METRICS' barcode reads, joined by
 # barcode: the only source of a cell's rRNA share, as rRNA regions are never counted genes.
 # The alevin-fry run borrows them as it borrows the reads.
@@ -823,9 +851,19 @@ if [[ "$HAVE_NODE" -eq 1 ]]; then
     # The marker heatmap's fold-change view: without an annotation it keeps the enrichment
     # view's rows and columns, its values the fold change over the gene's median metacell
     assert "report_js.heatmap_fc" \
-        "((lambda h: (len(h) > 0 and all(not v['annotated'] and not v['grouped'] and v['same_as_lfc'] and v['fc_direct']
+        "((lambda h: (len(h) > 0 and all(not v['annotated'] and v['same_as_lfc'] and v['fc_direct']
                                          for v in h.values()), h))(load(A[0])['heatmap_fc']))" \
         "the fold-change heatmap without an annotation: the markers, as fold change" \
+        "$PANEL"
+
+    # The metacells' per-caller doublet shares, whitelist share and cells filtered match a
+    # direct count; the UMIs card has the raw barcodes behind it; the heatmap a strip of the
+    # cells filtered; the co-expression bars their sum
+    assert "report_js.views" \
+        "((lambda v: (len(v) > 0 and all(x['per_caller'] and x['filtered'] and x['whitelist'] and x['filtered_rule']
+                                         and x['raw_background'] and x['heat_filtered_strip'] and x['heat_strip_iff_filtered'] and x['coexp_sum']
+                                         for x in v.values()), v))(load(A[0])['views']))" \
+        "per-caller doublets, whitelist and filtered cells per metacell; raw barcodes and sum drawn; the filtered strip and its key only while cells are filtered" \
         "$PANEL"
 
     # The marker heatmap's columns are clustered (average linkage on 1 - r): three groups

@@ -34,7 +34,9 @@ Outputs, under ``--prefix``:
 
     _mc2_cells.h5ad       every called cell: X raw counts, obs['metacell'] plus the
                           per-cell QC, the doublet and CellSweep annotations,
-                          layers['cellsweep'] when present, uns['mc_fingerprint']
+                          layers['cellsweep'] when present, uns['mc_fingerprint'],
+                          obsm['X_mc_umap'] each cell's place on the metacells' UMAP
+                          (metacell_qc_summary.project_cells) when there is one
     _mc2_metacells.h5ad   one row per group: X summed raw UMIs over all genes, obs
                           the per-group QC and UMAP coordinates
     _mc_summary.json      the report's payload for this sample

@@ -91,6 +91,13 @@ N_PROFILED_GENES = 500
 N_VARIABLE_GENES = 1000
 VARIABLE_MIN_UMIS_PER_METACELL = 1.0
 
+# Each cell's place on Metacell2's UMAP (project_cells), kept with the cells
+CELL_UMAP_OBSM = "X_mc_umap"
+PROJECT_N_GENES = 1000      # the genes that vary most across the metacells
+PROJECT_N_NEAR = 30         # a grouped cell is compared with its metacell's nearest metacells
+PROJECT_TOP_K = 5           # and placed by the most similar of them
+PROJECT_OWN_WEIGHT = 0.5    # the pull of the cell's own metacell
+
 
 # --------------------------------------------------------------------------
 # Genes
@@ -350,6 +357,108 @@ def specificity(sums):
     return [_r(t, 3) if p > 0 else None for t, p in zip(tau, peak)]
 
 
+def _unit_rows(M):
+    """Rows centred and scaled to unit length, so a dot product is Pearson r; a constant row stays 0."""
+    M = M - M.mean(axis=1, keepdims=True)
+    norm = np.sqrt((M * M).sum(axis=1, keepdims=True))
+    return np.divide(M, norm, out=np.zeros_like(M), where=norm > 1e-12)
+
+
+def project_cells(X, groups, order, sums, umap, usable, n_genes=PROJECT_N_GENES,
+                  n_near=PROJECT_N_NEAR, top_k=PROJECT_TOP_K, own_weight=PROJECT_OWN_WEIGHT, chunk=None):
+    """
+    Each cell's position on Metacell2's UMAP of the metacells, as an (n_cells, 2) float
+    array (NaN where a cell cannot be placed), or None without a UMAP of at least two
+    metacells. Metacell2 lays out only the metacells; the cells are placed the way
+    metacell1 and MCView do, so that they share the metacells' coordinates:
+
+      - genes: the n_genes whose log2 fraction varies most across the real metacells
+        (usable genes only, i.e. not mitochondrial)
+      - profiles: log2(CP10k + 1) on those genes, for the cells and the metacells; r is
+        Pearson's between a cell and a metacell
+      - a grouped cell is compared with the n_near metacells nearest its own on the UMAP,
+        and lands at own_weight x its own metacell + the rest x the mean of the top_k most
+        similar of them, weighted by r^2 (r > 0)
+      - a cell of a pseudo-group (no metacell) is compared with every metacell and lands at
+        the weighted mean of its top_k; with no positive r it is not placed
+
+    Work is in chunks of cells, never a dense cells x genes matrix.
+    """
+    if umap is None:
+        return None
+    real = [i for i, g in enumerate(order) if g not in PSEUDO_GROUPS and g in umap.index]
+    if len(real) < 2:
+        return None
+    coords = umap.loc[[order[i] for i in real], ["x", "y"]].to_numpy(dtype=float)
+    keep = np.isfinite(coords).all(axis=1)
+    real = [i for i, k in zip(real, keep) if k]
+    coords = coords[keep]
+    n_real = len(real)
+    if n_real < 2:
+        return None
+
+    # The genes: most variable log2 fraction across the metacells
+    frac = cp10k(as_csr(sums)[real]).toarray() / 1e4
+    lf = np.log2(frac + MARKER_EPS)
+    var = lf.var(axis=0)
+    var[~np.asarray(usable, dtype=bool)] = -1
+    var[frac.sum(axis=0) <= 0] = -1
+    genes = np.argsort(-var)[:min(n_genes, int((var >= 0).sum()))]
+    if len(genes) < 2:
+        return None
+    M = _unit_rows(np.log2(1e4 * frac[:, genes] + 1).astype(np.float32))
+
+    # Each metacell's nearest on the UMAP, itself first
+    near_k = min(n_near, n_real)
+    near = np.empty((n_real, near_k), dtype=np.int64)
+    for start in range(0, n_real, 1024):
+        d = ((coords[start:start + 1024, None, :] - coords[None, :, :]) ** 2).sum(axis=2)
+        part = np.argpartition(d, near_k - 1, axis=1)[:, :near_k]
+        near[start:start + 1024] = np.take_along_axis(part, np.argsort(np.take_along_axis(d, part, axis=1), axis=1), axis=1)
+
+    position = {g: k for k, g in enumerate(order[i] for i in real)}
+    own = np.array([position.get(str(g), -1) for g in groups], dtype=np.int64)
+    X = as_csr(X)
+    totals = np.asarray(X.sum(axis=1)).ravel()
+    totals[totals == 0] = 1.0
+    n = X.shape[0]
+    out = np.full((n, 2), np.nan)
+    if chunk is None:
+        chunk = max(64, int(2e7 // (near_k * len(genes))))
+
+    def place(cand, r):
+        # cand, r: (cells, m) candidate metacells and their r; the top_k by r, weighted by r^2
+        k = min(top_k, cand.shape[1])
+        top = np.argpartition(-r, k - 1, axis=1)[:, :k]
+        rt = np.take_along_axis(r, top, axis=1)
+        w = np.where(rt > 0, rt * rt, 0.0)
+        ct = coords[np.take_along_axis(cand, top, axis=1)]
+        wsum = w.sum(axis=1)
+        mean = np.einsum("ck,ckd->cd", w, ct) / np.where(wsum > 0, wsum, 1.0)[:, None]
+        return mean, wsum > 0
+
+    for start in range(0, n, chunk):
+        idx = np.arange(start, min(n, start + chunk))
+        block = X[idx][:, genes].toarray().astype(np.float32)
+        Z = _unit_rows(np.log2(1e4 * block / totals[idx, None] + 1).astype(np.float32))
+        o = own[idx]
+        grouped = o >= 0
+        if grouped.any():
+            g = np.flatnonzero(grouped)
+            cand = near[o[g]]
+            r = np.einsum("cg,cng->cn", Z[g], M[cand])
+            mean, ok = place(cand, r)
+            ownxy = coords[o[g]]
+            out[idx[g]] = np.where(ok[:, None], own_weight * ownxy + (1 - own_weight) * mean, ownxy)
+        if (~grouped).any():
+            p = np.flatnonzero(~grouped)
+            r = Z[p] @ M.T
+            cand = np.broadcast_to(np.arange(n_real), r.shape)
+            mean, ok = place(cand, r)
+            out[idx[p[ok]]] = mean[ok]
+    return out
+
+
 def _r(value, digits=4):
     """A float for the JSON, NaN and inf as null."""
     if value is None:
@@ -427,7 +536,7 @@ def summarize_groups(adata, info, qc, mode, umap=None):
     return records, order, sums, marker_idx
 
 
-def summarize_cells(adata, qc, order, mode):
+def summarize_cells(adata, qc, order, mode, xy=None):
     """
     Per-cell arrays in obs order, all aligned to ``barcodes``:
 
@@ -440,7 +549,8 @@ def summarize_cells(adata, qc, order, mode):
         and scdblfinder_score (each tool's score, null without it), published (1 for a cell
         of the sample's published list, 0 for one not in it, null for a pooled member
         without a list; absent without any list) and published_annotations (the list's
-        annotations, see published_annotations)
+        annotations, see published_annotations), x and y (the cell's place on Metacell2's
+        UMAP, see project_cells; null where it has none, and absent without a UMAP)
 
     The report filters single cells on these and re-sums each metacell over the cells
     it keeps; ``apply_metacell_filter.py`` takes the barcodes it excludes as listed.
@@ -483,6 +593,9 @@ def summarize_cells(adata, qc, order, mode):
         "scrublet_score": scores.get("scrublet"),
         "scdblfinder_score": scores.get("scdblfinder"),
     }
+    if xy is not None:
+        out["x"] = [_r(v, 3) for v in xy[:, 0]]
+        out["y"] = [_r(v, 3) for v in xy[:, 1]]
     if PUBLISHED_COL in adata.obs.columns:
         out["published"] = [None if pd.isna(v) else int(bool(v)) for v in adata.obs[PUBLISHED_COL].astype(object)]
         out["published_annotations"] = published_annotations(adata)
@@ -639,6 +752,23 @@ def summarize_members(adata, order):
     return members, [int(v) for v in cell_member], [[int(v) for v in row] for row in counts]
 
 
+def cell_positions(adata, info, order, sums, umap):
+    """
+    The cells' places on the UMAP: obsm[CELL_UMAP_OBSM] where the object has them (an
+    object re-summarised), else projected (project_cells) and stored there, so the cells
+    h5ad written after keeps them. None without a UMAP.
+    """
+    xy = adata.obsm[CELL_UMAP_OBSM] if CELL_UMAP_OBSM in adata.obsm else None
+    if xy is not None and np.asarray(xy).shape == (adata.n_obs, 2):
+        return np.asarray(xy, dtype=float)
+    xy = project_cells(adata.X, adata.obs[METACELL_COL].astype(str).to_numpy(), order, sums, umap,
+                       ~info["is_mito"].to_numpy())
+    if xy is not None:
+        adata.obsm[CELL_UMAP_OBSM] = xy
+        logger.info(f"Placed {int(np.isfinite(xy[:, 0]).sum())} of {adata.n_obs} cells on the metacells' UMAP")
+    return xy
+
+
 def build_summary(adata, info, how, sample_id, mapping_method, removed=False, umap=None,
                   status="ok", reason=None, params=None):
     """The report's payload for one sample (see the module docstring)."""
@@ -650,7 +780,7 @@ def build_summary(adata, info, how, sample_id, mapping_method, removed=False, um
     genes = summarize_genes(adata, info, tau=specificity(sums[real]) if real else None)
 
     members, cell_member, member_counts = summarize_members(adata, order)
-    cells = summarize_cells(adata, qc, order, mode)
+    cells = summarize_cells(adata, qc, order, mode, xy=cell_positions(adata, info, order, sums, umap))
     if members is not None:
         cells["member"] = cell_member
         for rec, row in zip(groups, member_counts):

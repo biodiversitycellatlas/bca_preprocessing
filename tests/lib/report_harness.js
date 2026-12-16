@@ -108,6 +108,7 @@ function element(id) {
 const elements = new Map();
 const document = {
   activeElement: null,
+  addEventListener() {},
   body: element("body"),
   getElementById(id) {
     if (id === "report-data") return { textContent: dataMatch[1] };
@@ -565,18 +566,24 @@ const selection = vm.runInContext(
             }
             if (!s.expression) continue;
             const lfc = heatmapData(s, { mode: "lfc", n: 5, fcMin: 2, fcClip: 6 });
+            // The fold-change view, in the enrichment view's clustered order
             const fc = heatmapData(s, { mode: "fc", n: 2, fcMin: 1.5, fcClip: 6 });
+            const fcc = fc;
             const ann = fc.ann;
-            const codes = fc.cols.map(i => { const c = ann ? ann.perMetacell[i].code : null; return c == null ? 1e9 : c; });
             const v0 = fc.rows.length ? Array.from(fc.value(0)) : [];
             heatFc[s.id] = {
-                annotated: !!ann, grouped: fc.grouped, rows: fc.rows.length,
-                same_cols: JSON.stringify(fc.cols.slice().sort()) === JSON.stringify(lfc.cols.slice().sort()),
-                cols_by_category: codes.every((c, k) => k === 0 || c >= codes[k - 1]),
-                rows_by_category: !fc.rowGroup || fc.rowGroup.every((g, k) => k === 0 || g >= fc.rowGroup[k - 1]),
+                annotated: !!ann, rows: fc.rows.length,
                 per_category_max: fc.rowGroup ? Math.max(0, ...Object.values(fc.rowGroup.reduce((a, g) => (a[g] = (a[g] || 0) + 1, a), {}))) : null,
                 // Without an annotation the fold-change view keeps the enrichment view's rows and columns
                 same_as_lfc: JSON.stringify([fc.rows, fc.cols]) === JSON.stringify([lfc.rows, lfc.cols]),
+                // Clustered: the enrichment view's columns as they are, each row at or after the
+                // one above in the column it peaks in
+                clustered_cols: JSON.stringify(fcc.cols) === JSON.stringify(lfc.cols),
+                clustered_diagonal: (() => {
+                    const peak = fcc.rows.map(j => { const p = geneProfile(s, j); let b = 0;
+                        fcc.cols.forEach((i, c) => { if (p[i] > p[fcc.cols[b]]) b = c; }); return b; });
+                    return peak.every((v, k) => k === 0 || v >= peak[k - 1]);
+                })(),
                 // A fold change is over the gene's median over the real metacells, worked out here
                 fc_direct: !fc.rows.length || (() => {
                     const prof = geneProfile(s, fc.rows[0]);
@@ -585,20 +592,37 @@ const selection = vm.runInContext(
                 })(),
             };
             _heat.mode = "fc"; renderActive();
-            // A click on either annotation strip blacklists a metacell, a second takes it off;
-            // a square does not
+            // A click anywhere in a metacell's column blacklists it, a second takes it off; a
+            // shift-click after a click does the same to every metacell in between, leaving
+            // alone those a setting excludes
             if (ann) {
                 const hel = document.getElementById("plot-heatmap");
-                const calls = metacellCalls(s, sstate());
-                const c = fc.cols.findIndex(i => !filteredBy(calls, i).length);
-                const id = hel._ids[c];
-                const before = sstate().blacklist.has(id);
-                fire("plot-heatmap", "plotly_click", { points: [{ curveNumber: 1, x: c, y: 0 }] });
-                const top = sstate().blacklist.has(id) !== before;
-                fire("plot-heatmap", "plotly_click", { points: [{ curveNumber: 2, x: c, y: 0 }] });
-                const bottom = sstate().blacklist.has(id) === before;
-                fire("plot-heatmap", "plotly_click", { points: [{ curveNumber: hel._hoverTrace, x: c, y: 0 }] });
-                heatFc[s.id].strip_click = top && bottom && sstate().blacklist.has(id) === before;
+                const st = sstate();
+                const ids = hel._ids;
+                const index = new Map(s.metacells.id.map((id, i) => [id, i]));
+                const free = (c) => !filteredBy(metacellCalls(s, st), index.get(ids[c])).length;
+                const blBefore = [...st.blacklist];
+                const c0 = ids.findIndex((id, c) => free(c) && !st.blacklist.has(id));
+                // The far end free too, so a click there blacklists it
+                let c1 = Math.min(ids.length - 1, c0 + 6);
+                while (c1 > c0 && !free(c1)) c1--;
+                const range = ids.slice(c0, c1 + 1);
+                const freeIn = range.map((_, k) => free(c0 + k));
+                heatColumnClick(c0, false);
+                const one = st.blacklist.has(ids[c0]) && st.blacklist.size === blBefore.length + 1;
+                heatColumnClick(c1, true);
+                const added = range.every((id, k) => st.blacklist.has(id) === (freeIn[k] || blBefore.includes(id)));
+                heatColumnClick(c0, false);
+                heatColumnClick(c1, true);
+                const removed = range.every(id => !st.blacklist.has(id));
+                // Backwards from the far end: a click there, then a shift-click on the near one
+                heatColumnClick(c1, false);
+                heatColumnClick(c0, true);
+                const backwards = range.every((id, k) => st.blacklist.has(id) === freeIn[k]);
+                st.blacklist.clear();
+                blBefore.forEach(id => st.blacklist.add(id));
+                heatFc[s.id].strip_click = one && added && removed && backwards && freeIn.some(Boolean);
+                heatFc[s.id].range_click = { one, added, removed, backwards, n: range.length, free: freeIn.filter(Boolean).length };
             }
             _heat.mode = "lfc"; renderActive();
         }
@@ -607,6 +631,86 @@ const selection = vm.runInContext(
         __summary.qc_legend = qcLegend;
         __summary.annotation = annotation;
         __summary.heatmap_fc = heatFc;
+
+        // Per sample with per-cell data: the metacells' per-caller doublet shares, whitelist share
+        // and cells filtered, each checked against a direct count; the UMIs card's raw barcodes;
+        // the UMAP's cells behind the metacells, which a lasso leaves alone; the heatmap's strip
+        // of cells filtered; the co-expression bars' sum
+        const newViews = {};
+        for (const s of okSamples.filter(x => x.cells)) {
+            state.sample = s.id;
+            const st = sstate();
+            const keep = { minUmis: st.cells.minUmis, maxCellsFiltered: st.maxCellsFiltered };
+            st.cells.minUmis = quantile(s.cells.umis, 0.3);
+            state.tab = "cells"; renderActive();
+            const cumi = document.getElementById("plot-cumi")._data;
+            state.tab = "metacells"; renderActive();
+            const calls = metacellCalls(s, st), ms = calls.stats, cc = calls.cells, C = s.cells;
+            const v = { per_caller: true, filtered: true, whitelist: true };
+            s.metacells.id.forEach((_, g) => {
+                let ev = 0, sc = 0, sd = 0, both = 0, all = 0, out = 0, withList = 0, listed = 0;
+                for (let i = 0; i < C.group.length; i++) {
+                    if (C.group[i] !== g) continue;
+                    all++;
+                    if (cc.mask[i]) { out++; continue; }
+                    const b = C.doublet_callers ? C.doublet_callers[i] : null;
+                    if (b != null) { ev++; if (b & 1) sc++; if (b & 2) sd++; if (b === 3) both++; }
+                    if (C.published && C.published[i] != null) { withList++; if (C.published[i] === 1) listed++; }
+                }
+                const same = (a, b) => (a == null && b == null) || (a != null && b != null && Math.abs(a - b) < 1e-9);
+                if (C.doublet_callers && !(same(ms.doublet_scrublet_pct[g], ev ? 100 * sc / ev : null)
+                    && same(ms.doublet_scdbl_pct[g], ev ? 100 * sd / ev : null)
+                    && same(ms.doublet_both_pct[g], ev ? 100 * both / ev : null))) v.per_caller = false;
+                if (!same(ms.filtered_pct[g], all ? 100 * out / all : null) || ms.n_all[g] !== all) v.filtered = false;
+                if (C.published && !same(ms.whitelist_pct[g], withList ? 100 * listed / withList : null)) v.whitelist = false;
+            });
+            // A threshold on the cells filtered excludes exactly the metacells above it
+            st.maxCellsFiltered = 10;
+            const c2 = metacellCalls(s, st);
+            v.filtered_rule = s.metacells.id.every((_, g) => s.metacells.pseudo[g] || c2.stats.n_cells[g] === 0 ||
+                c2.reasons[g].includes("cells_filtered") === (c2.stats.filtered_pct[g] > 10));
+            v.raw_background = !C.raw_umi_hist || (cumi[0].name === "raw barcodes" && cumi[0].type === "scatter");
+            const scat = document.getElementById("plot-scatter");
+            v.umap_cells = !scat._data || !scat._data.length || scat._data[0].name !== "cells"
+                ? null : { n: scat._data[0].x.length, hover: scat._data[0].hoverinfo };
+            if (scat._handlers && scat._handlers.plotly_selected) {
+                const before = [...st.blacklist].sort().join();
+                scat._handlers.plotly_selected({ points: [{ curveNumber: 0, customdata: undefined }] });
+                v.lasso_ignores_cells = [...st.blacklist].sort().join() === before;
+            }
+            const hel = document.getElementById("plot-heatmap");
+            v.heat_strips = hel._strips;
+            // The strip of cells filtered, and its key, only while the cell level filters a cell
+            // of a metacell shown: with the cut above, and with the sample's own settings again
+            const stripShown = (calls) => {
+                const want = !!(calls.cells && hel._ids && s.metacells.id.some((id, i) =>
+                    hel._ids.includes(id) && calls.stats.n_filtered[i] > 0));
+                const has = !!(hel._data || []).find(t => t.yaxis === "y5");
+                const key = document.getElementById("heat-key").innerHTML.includes("Cells filtered");
+                return { want, has, key };
+            };
+            const withCut = stripShown(calls);
+            v.heat_filtered_strip = withCut.want && withCut.has && withCut.key;
+            state.tab = "genes"; renderActive();
+            const sum = document.getElementById("plot-coexp")._sum;
+            v.coexp_sum = !!sum && sum.genes > 0 && sum.share > 0 && sum.umis > 0 && sum.umis <= sum.of * (1 + 1e-9);
+            Object.assign(st.cells, { minUmis: keep.minUmis });
+            st.maxCellsFiltered = keep.maxCellsFiltered;
+            // Nothing filtered at the cell level at all: no strip, no key
+            const cellsKeep = JSON.stringify(st.cells);
+            Object.assign(st.cells, defaultCellState());
+            state.tab = "metacells"; renderActive();
+            const none = stripShown(metacellCalls(s, st));
+            Object.assign(st.cells, JSON.parse(cellsKeep));
+            state.tab = "metacells"; renderActive();
+            const own = stripShown(metacellCalls(s, st));
+            v.heat_strip_iff_filtered = none.has === none.want && none.key === none.want && own.has === own.want && own.key === own.want;
+            v.heat_strip_none = none;
+            newViews[s.id] = v;
+        }
+        state.sample = firstSample;
+        state.tab = "metacells"; renderActive();
+        __summary.views = newViews;
         state.sample = firstSample;
 
         // The marker heatmap's columns: average linkage lays out three groups planted at

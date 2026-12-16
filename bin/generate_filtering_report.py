@@ -8,7 +8,9 @@ Fills the template ``filtering_report.html`` with one JSON payload, assembled fr
     *_mt_rrna_metrics.txt      CALC_READ_METRICS (BAM), STARsolo samples only
     *_antisense_metrics.txt    CALC_READ_METRICS (STARsolo CellReads.stats), STARsolo samples only
     CellReads.stats            STARsolo's per-barcode read counts, given as id=path pairs, for
-                               the reads and sequencing saturation of every cell
+                               the reads and sequencing saturation of every cell, and the
+                               UMIs of every raw barcode (cells.raw_umi_hist, the background
+                               of the report's "UMIs per cell")
     *_barcode_reads.tsv.gz     CALC_READ_METRICS' mapped, mtDNA and rRNA reads per barcode,
                                given as id=path pairs, for each cell's mtDNA and rRNA share of
                                its reads: the QC dashboard's per-cell numbers. rRNA regions
@@ -53,6 +55,7 @@ import datetime
 import gzip
 import json
 import logging
+import math
 import os
 import re
 import sys
@@ -443,7 +446,14 @@ METACELL_KEYS = ["id", "pseudo", "n_cells", "umis", "median_umis", "mito_pct", "
                  "member_counts"]
 CELL_KEYS = ["barcodes", "group", "umis", "n_genes", "mito_umis", "rrna_umis", "doublet", "alpha",
              "doublet_callers", "scrublet_score", "scdblfinder_score", "member",
-             "published", "published_annotations"]
+             "published", "published_annotations", "x", "y"]
+
+# The raw barcodes' UMIs (every barcode of CellReads.stats, empty droplets too) as a histogram
+# of log10 UMIs, for the report's "UMIs per cell" background: fine bins, re-binned there
+RAW_HIST_STEP = 0.02
+RAW_HIST_MAX_LOG10 = 7.0
+# CellReads.stats' first row sums the reads of every barcode not in the passlist
+CELLREADS_NOT_PASSLIST = "CBnotInPasslist"
 
 
 def build_universes(summaries):
@@ -504,6 +514,30 @@ def build_universes(summaries):
     return universes, domains, per_sample
 
 
+def raw_umi_histogram(stats_list, source):
+    """
+    The UMIs of every barcode in one or more parsed CellReads.stats (parse_cellreads) as
+    ``{lo, step, counts, n_barcodes, source}``: counts per log10-UMI bin of RAW_HIST_STEP
+    from 0 (1 UMI); barcodes with no UMI and the not-in-passlist row are left out. None
+    without a barcode with UMIs.
+    """
+    n_bins = int(round(RAW_HIST_MAX_LOG10 / RAW_HIST_STEP))
+    counts = [0] * n_bins
+    n = 0
+    for stats in stats_list:
+        for barcode, (_reads, umis) in stats.items():
+            if barcode == CELLREADS_NOT_PASSLIST or not umis or umis < 1:
+                continue
+            k = min(n_bins - 1, int(math.log10(umis) / RAW_HIST_STEP))
+            counts[k] += 1
+            n += 1
+    if not n:
+        return None
+    while counts and counts[-1] == 0:
+        counts.pop()
+    return {"lo": 0.0, "step": RAW_HIST_STEP, "counts": counts, "n_barcodes": n, "source": source}
+
+
 def cells_block(s, cellreads_files, cache, barcode_reads_files=None, br_cache=None):
     """
     The summary's per-cell arrays, with the reads and saturation of each cell from
@@ -528,6 +562,11 @@ def cells_block(s, cellreads_files, cache, barcode_reads_files=None, br_cache=No
             s["sample"]["id"], cells["barcodes"], cellreads_files, cache)
         out["mapped_reads"], out["mt_reads"], out["rrna_reads"], out["mt_rrna_source"] = cell_mt_rrna_for(
             s["sample"]["id"], cells["barcodes"], barcode_reads_files, br_cache)
+    # The raw barcodes of the same CellReads.stats the cells' reads came from (a pooled
+    # group's: each member's, summed)
+    sources = out["reads_source"].split(", ") if out["reads_source"] else []
+    out["raw_umi_hist"] = raw_umi_histogram([cache[c] for c in sources if c in cache],
+                                            out["reads_source"]) if sources else None
     return out
 
 

@@ -636,11 +636,11 @@ EOF
         "$PANEL"
 
     assert "report_js.heatmap_fc" \
-        "((lambda h: (lambda s, a: (s['annotated'] and s['grouped'] and s['same_cols'] and s['cols_by_category']
-                                    and s['rows_by_category'] and s['rows'] > 0 and s['per_category_max'] <= 2
+        "((lambda h: (lambda s, a: (s['annotated'] and s['rows'] > 0 and s['per_category_max'] <= 2
+                                    and s['clustered_cols'] and s['clustered_diagonal']
                                     and s['fc_direct'] and s['strip_click'] and not a['annotated'] and a['same_as_lfc'], h))(
             h['S1_starsolo'], h['S1_alevinfry']))(load(A[0])['heatmap_fc']))" \
-        "the fold-change heatmap groups the metacells by cell type, its few markers each; a click on its cell-type strips blacklists" \
+        "the fold-change heatmap, clustered as the enrichment view, its few markers per type down the diagonal; a click in a metacell's column blacklists it, a shift-click the range since the last" \
         "$PANEL"
 
     assert "report_js.cells" \
