@@ -1,11 +1,19 @@
 name: nf-core linting
-# This workflow is triggered on pushes and PRs to the repository.
+# This workflow is triggered on pushes and PRs to main, and on releases.
 # It runs the `nf-core pipelines lint` and markdown lint tests to ensure
-# that the code meets the nf-core guidelines.
+# that the code meets the nf-core guidelines, `nextflow lint` on the pipeline's
+# own scripts and configs. pre-commit also runs ruff and shellcheck.
 on:
   pull_request:
+    branches: [main]
+  push:
+    branches: [main]
   release:
     types: [published]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   pre-commit:
@@ -71,3 +79,21 @@ jobs:
           path: |
             lint_log.txt
             lint_results.md
+
+  nextflow-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out pipeline code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The latest release: 25.10's linter does not see the classes in lib/ and
+      # reports every use of them as an error
+      - name: Install Nextflow
+        uses: nf-core/setup-nextflow@c66f1bfa2dc817ae23f4b34eaa26fa5f1453ca71 # v3.1.0
+        with:
+          version: latest-stable
+          java-version: "21"
+
+      # Fails on errors only; warnings are listed
+      - name: Run nextflow lint
+        run: nextflow lint -o concise -exclude submodules -exclude examples -exclude tests .

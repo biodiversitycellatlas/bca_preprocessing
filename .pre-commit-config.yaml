@@ -25,3 +25,17 @@ repos:
               subworkflows/nf-core/.*|
               .*\.snap$
           )$
+
+  # Code linters. ruff's rules are in ruff.toml.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      - id: ruff-check
+        name: ruff (bin/, tests/lib/)
+        files: ^(bin|tests/lib)/.*\.py$
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+        files: ^(bin/.*\.sh|tests/.*\.sh|submit_nextflow\.sh)$
+        args: [--severity=warning]

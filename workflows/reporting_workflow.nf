@@ -176,6 +176,10 @@ workflow reporting_workflow {
         // variable called like a function. ch_mapping_stats_files is assigned without 'def', as
         // Nextflow 24.04 fails to compile this declaration with it.
         def recalled  = params.cellfilter_method in ["second_derivative", "manual_cutoff"]
+        def published = params.cellfilter_method == "published_barcodes"
+        // The cell call's statistics, under the directory its own module publishes them to:
+        // filtered_secondderiv/ for a cutoff, filtered_published/ for a published cell list
+        def call_dir  = { f -> f.name.endsWith('_published_statistics.json') ? 'filtered_published' : 'filtered_secondderiv' }
         def star_dir  = { meta -> "mapping_STARsolo/${meta.id}" }
         def gene_dir  = { meta -> "mapping_STARsolo/${meta.id}/${meta.id}_Solo.out/GeneFull_Ex50pAS" }
         def af_counts = { meta -> "mapping_alevin/${meta.id}/${meta.id}_counts" }
@@ -187,12 +191,15 @@ workflow reporting_workflow {
                 cell_stats.map      { meta, f -> ["${gene_dir.call(meta)}/CellReads.stats", f] },
                 starsolo_raw_mtx.map { meta, dir -> ["${gene_dir.call(meta)}/raw", dir] },
 
-                // The cell set: FILTER_MATRICES' matrix when cells are re-called, STARsolo's own otherwise
+                // The cell set: FILTER_MATRICES' matrix when cells are re-called, SUBSET_PUBLISHED_CELLS'
+                // for a published cell list, STARsolo's own otherwise
                 star_filtered_mtx.map { meta, dir ->
-                    [recalled ? "${gene_dir.call(meta)}/filtered_secondderiv/filtered" : "${gene_dir.call(meta)}/filtered", dir]
+                    [recalled ? "${gene_dir.call(meta)}/filtered_secondderiv/filtered"
+                        : published ? "${gene_dir.call(meta)}/filtered_published/filtered"
+                        : "${gene_dir.call(meta)}/filtered", dir]
                 },
                 ch_star_logs.join(secondderiv_stats).map { meta, _log, f ->
-                    ["${gene_dir.call(meta)}/filtered_secondderiv/${f.name}", f]
+                    ["${gene_dir.call(meta)}/${call_dir.call(f)}/${f.name}", f]
                 },
                 matrix_stats.map { meta, f -> ["${gene_dir.call(meta)}/${f.name}", f] },
 
@@ -201,7 +208,7 @@ workflow reporting_workflow {
                 af_cell_meta.map   { meta, f -> ["${af_counts.call(meta)}/cell_meta.tsv", f] },
                 ch_af_mat_cols.map { meta, f -> ["${af_counts.call(meta)}/alevin/quants_mat_cols.txt", f] },
                 af_meta_info.join(secondderiv_stats).map { meta, _info, f ->
-                    ["${af_counts.call(meta)}/alevin/filtered_secondderiv/${f.name}", f]
+                    ["${af_counts.call(meta)}/alevin/${call_dir.call(f)}/${f.name}", f]
                 },
 
                 vendor_results.map { pipeline, meta, f ->

@@ -112,7 +112,8 @@ process ALEVIN_FRY {
     def observed_permit = cb_code || permit_from_reads
 
     def whitelists = (bc_whitelist instanceof List ? bc_whitelist : [bc_whitelist]).findAll { it }
-    def recalls_cells = params.cellfilter_method in ['second_derivative', 'manual_cutoff']
+    // A published cell list is taken from the unfiltered matrix as well: the knee could drop listed cells
+    def recalls_cells = params.cellfilter_method in ['second_derivative', 'manual_cutoff', 'published_barcodes']
     def knee_reason = !recalls_cells ? "cellfilter_method '${params.cellfilter_method}' uses alevin-fry's own knee as the cell call"
         : !whitelists && !observed_permit ? "no barcode whitelist for protocol '${meta.protocol}'"
         : ''

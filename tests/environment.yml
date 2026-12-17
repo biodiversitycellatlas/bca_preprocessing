@@ -1,0 +1,38 @@
+# Environment for the test suite (tests/run_tests.sh), as CI builds it.
+#
+# One environment covers every check that .github/workflows/tests.yml runs, so
+# that no case is skipped for a missing tool. The pins follow the modules'
+# environment.yml files the checked scripts run in. Python 3.11 is the
+# metacells module's (modules/local/tools/metacells/run), so mc2_smoke can run.
+#
+# Locally:
+#   micromamba create -n bca-tests -f tests/environment.yml
+#   micromamba run -n bca-tests bash tests/run_tests.sh --strict ...
+name: bca-tests
+channels:
+  - conda-forge
+  - bioconda
+
+dependencies:
+  - conda-forge::python=3.11
+  - conda-forge::pip
+  # bin/ scripts and fixtures
+  - conda-forge::numpy
+  - conda-forge::pandas<3
+  - conda-forge::scipy
+  - conda-forge::h5py
+  - conda-forge::anndata
+  - conda-forge::scanpy
+  - conda-forge::matplotlib-base
+  - bioconda::pysam=0.23.*
+  # command-line tools the checks call
+  - bioconda::samtools=1.23
+  - bioconda::cutadapt=5.2
+  - conda-forge::pigz=2.8
+  - conda-forge::gawk=5.3.1
+  # runs filtering_report.html's script (tests/lib/report_harness.js)
+  - conda-forge::nodejs
+
+  - pip:
+      - metacells>=0.9,<0.10
+      - seqspec

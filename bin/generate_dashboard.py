@@ -47,6 +47,9 @@ _SOLO_GENE_DIRS: List[str] = ["GeneFull_Ex50pAS", "Gene"]
 # Subdirectory of a gene-model directory holding the second-derivative outputs.
 _SECONDDERIV_DIR: str = "filtered_secondderiv"
 
+# Subdirectory holding a published cell list's (cellfilter_method = "published_barcodes").
+_PUBLISHED_DIR: str = "filtered_published"
+
 # Candidate locations for optional cell-filtering outputs (checked in order).
 _CELLSWEEP_ROOTS:  List[str] = ["cell_filtering/cellsweep", "cellsweep"]
 
@@ -606,10 +609,12 @@ def mt_rrna_values(stats: Dict[str, str]) -> Dict[str, Optional[str]]:
 def parse_starsolo_intronic(path: Optional[str]) -> Any:
     """Compute intronic fraction from a STARsolo ``CellReads.stats`` file.
 
-    STARsolo records the region flags (``exonic``, ``intronic``, ``exonicAS``,
-    ``intronicAS``, ``mito``) only for reads with a unique genomic alignment, so
-    ``genomeU`` is the denominator; ``genomeM`` reads can never appear in the
-    numerator and would deflate the fraction.  The ``CBnotInPasslist`` summary
+    STARsolo sets the region flags (``exonic``, ``intronic``, ``exonicAS``,
+    ``intronicAS``, ``mito``) from all of a read's alignments, so multimapping
+    reads are flagged too; ``genomeU`` counts the uniquely mapped reads and
+    ``genomeM`` the multimapping ones, and the denominator is both. Over
+    ``genomeU`` alone the fraction is inflated, and for a barcode of mostly
+    multimapping reads goes above 1.  The ``CBnotInPasslist`` summary
     row aggregates reads whose barcode was not in the passlist and is skipped.
 
     Columns are resolved by header name rather than position, since the column
@@ -634,19 +639,27 @@ def parse_starsolo_intronic(path: Optional[str]) -> Any:
                 return "N/A"
 
             i_intronic, i_genome_u = idx["intronic"], idx["genomeU"]
-            needed = max(i_intronic, i_genome_u)
+            i_genome_m = idx.get("genomeM")
+            if i_genome_m is None:
+                sys.stderr.write(
+                    f"Warning: no 'genomeM' column in {path}; the intronic fraction is "
+                    "over uniquely mapped reads only\n"
+                )
+            needed = max(i_intronic, i_genome_u, i_genome_m if i_genome_m is not None else 0)
 
             intronic_sum = 0
-            genome_unique = 0
+            genome_mapped = 0
             for line in fh:
                 parts = line.rstrip("\n").split("\t")
                 if len(parts) <= needed or parts[0] == "CBnotInPasslist":
                     continue
                 intronic_sum += int(parts[i_intronic])
-                genome_unique += int(parts[i_genome_u])
+                genome_mapped += int(parts[i_genome_u])
+                if i_genome_m is not None:
+                    genome_mapped += int(parts[i_genome_m])
 
-        if genome_unique > 0:
-            return intronic_sum / genome_unique
+        if genome_mapped > 0:
+            return intronic_sum / genome_mapped
     except Exception:
         pass
     return "N/A"
@@ -1200,6 +1213,10 @@ def _discover_starsolo_samples(
                 candidate = _probe(os.path.join(sd_path, fname))
                 if candidate:
                     files.setdefault(key, candidate)
+            # A published cell list as the cell call (cellfilter_method = "published_barcodes")
+            candidate = _probe(os.path.join(gene_path, _PUBLISHED_DIR, f"{analytical_id}_published_statistics.json"))
+            if candidate:
+                files.setdefault("sd_stats", candidate)
 
             # With a multi-gene matrix (star_soloMultiMappers EM etc.) the cutoff was read off
             # a curve derived from that matrix, <id>_<type>_UMIperCellSorted.txt; it replaces
@@ -1327,6 +1344,11 @@ def _discover_alevinfry_samples(
             candidate = _probe(os.path.join(sd_path, fname))
             if candidate:
                 files[key] = candidate
+        candidate = _probe(os.path.join(
+            sample_path, f"{analytical_id}_counts", "alevin", _PUBLISHED_DIR, f"{analytical_id}_published_statistics.json"
+        ))
+        if candidate:
+            files["sd_stats"] = candidate
 
         # Per-cell metrics JSON (same location as STARsolo)
         pc = _probe(os.path.join(
@@ -1785,7 +1807,7 @@ def main() -> None:
     global_cols = [
         "Sample", "Mapper", "% Mapped Reads", "N cells", "Saturation",
         "Reads Needed for Target Saturation", "Noise (% UMIs non-cell barcodes)",
-        "Median Transcripts Per Cell", "% intronic reads (of uniquely mapped reads)",
+        "Median Transcripts Per Cell", "% intronic reads (of mapped reads)",
         "% rRNA reads (of mapped reads)", "% rRNA reads (of uniquely mapped reads)",
         "% mtDNA reads (of mapped reads)", "% mtDNA reads (of mapped reads, called cells)",
     ]
@@ -1930,6 +1952,15 @@ def main() -> None:
         # has to label differently.
         total_genes_scope = "reference" if using_alevin else "detected"
         sd_stats = _safe_read_json(files.get("sd_stats"))
+        # cellfilter_method = "published_barcodes" writes the same statistics for the cells of
+        # the sample's published list (SUBSET_PUBLISHED_CELLS), without a cutoff
+        published_list = None
+        if sd_stats and sd_stats.get("cell_call") == "published_barcodes":
+            published_list = {
+                "n_listed":         sd_stats.get("n_listed", sd_stats.get("n_listed_in_matrix")),
+                "n_without_counts": sd_stats.get("n_listed_without_counts"),
+                "n_not_found":      sd_stats.get("n_listed_not_on_axis"),
+            }
         if sd_stats:
             sd_cutoff     = sd_stats.get("umi_threshold_applied")
             umi_threshold = sd_cutoff if sd_cutoff is not None else umi_threshold
@@ -2096,6 +2127,7 @@ def main() -> None:
                 "umi_threshold":  umi_threshold,
                 "secondderiv_cutoff": sd_cutoff,
                 "starsolo_cutoff":    starsolo_cutoff,
+                "published_list":     published_list,
             },
             "taxonomy_sankey": extract_sankey_data(files.get("sankey")),
             "per_cell_sampling": per_cell_sampling,

@@ -11,6 +11,8 @@ include { SECONDDERIV_CELLCALLING        } from '../../../modules/local/custom/d
 include { FILTER_MATRICES                } from '../../../modules/local/custom/dashboard/2nd_deriv/filter_mtx/main'
 include { SUBSET_VELOCYTO_MATRICES       } from '../../../modules/local/custom/manipulate/subset_velocyto/main'
 include { SUBSET_STARSOLO_CELLS          } from '../../../modules/local/custom/manipulate/subset_starsolo_cells/main'
+include { SUBSET_PUBLISHED_CELLS         } from '../../../modules/local/custom/manipulate/subset_published_cells/main'
+include { runPublishedBarcodeLists       } from '../utils_nfcore_bca_pipeline'
 
 
 /*
@@ -18,7 +20,9 @@ include { SUBSET_STARSOLO_CELLS          } from '../../../modules/local/custom/m
     SUBWORKFLOW TO CALL CELLS ON A MAPPER'S MATRIX, FOR STARSOLO AND ALEVIN-FRY ALIKE
         "second_derivative" and "manual_cutoff" both re-call cells on a UMI threshold
         and filter the matrix on it; they differ only in where that threshold comes
-        from. Every other cellfilter_method leaves the mapper's own cell call standing.
+        from. "published_barcodes" keeps the cells of each sample's published list (the
+        samplesheet's 'published_barcodes') instead, on the same raw matrix. The other
+        method, "star_solocellfilter", leaves the mapper's own cell call standing.
 
         The two mappers differ only in what they hand over:
           - STARsolo: its raw matrix, its own UMI-per-cell curve, CellReads.stats for the
@@ -83,6 +87,26 @@ workflow cellcalling_workflow {
             ch_secondderiv_knee   = SECONDDERIV_CELLCALLING.out.json_data
             ch_secondderiv_cutoff = SECONDDERIV_CELLCALLING.out.cutoff
             ch_versions           = ch_versions.mix(SECONDDERIV_CELLCALLING.out.versions, FILTER_MATRICES.out.versions)
+
+        } else if (params.cellfilter_method == "published_barcodes") {
+            // The publication's cells, taken from the raw matrix the cutoff methods filter,
+            // so a list naming cells the mapper's own call left out still finds them.
+            // Statistics go out with the second-derivative ones: they share their schema
+            // (secondderiv_filter_matrices.py / secondderiv_alevin.py filter --cells), and
+            // their file name, <id>_published_statistics.json, tells the two apart.
+            // PIPELINE_INITIALISATION made sure every sample has a list.
+            def lists = runPublishedBarcodeLists()
+            def ch_with_list = matrix.map { meta, raw_dir -> [meta, raw_dir, lists[meta.base_id ?: meta.id]] }
+            def ch_published_input = mapper == 'starsolo'
+                ? ch_with_list.join(cellreads_stats)
+                : ch_with_list.map { meta, raw_dir, list_file -> [meta, raw_dir, list_file, []] }
+
+            SUBSET_PUBLISHED_CELLS(ch_published_input.map { meta, raw_dir, list_file, cellreads ->
+                [meta, mapper, raw_dir, list_file, cellreads, matrixName(mapper, meta)] })
+
+            ch_filtered_mtx      = SUBSET_PUBLISHED_CELLS.out.filtered_matrix
+            ch_secondderiv_stats = SUBSET_PUBLISHED_CELLS.out.filter_stats
+            ch_versions          = ch_versions.mix(SUBSET_PUBLISHED_CELLS.out.versions)
 
         } else {
             // The mapper's own cell call: as it is for a unique-gene matrix (and alevin-fry),

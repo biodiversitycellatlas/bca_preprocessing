@@ -19,8 +19,9 @@ Writes two key,value CSV files and one per-barcode table:
 
 ``--out-antisense``
     The antisense share of gene-overlapping reads, from STARsolo's
-    ``CellReads.stats`` rather than from the BAM. STARsolo flags every read with a
-    unique genomic alignment as exonic, intronic, exonicAS or intronicAS against
+    ``CellReads.stats`` rather than from the BAM. STARsolo flags every mapped read,
+    unique or multimapping (from all its alignments), as exonic, intronic, exonicAS
+    or intronicAS against
     the same GeneFull_Ex50pAS model and strand it counts the matrix with, so the
     numbers describe exactly the reads behind the matrix, introns included.
     Written only for a stranded run (Forward or Reverse).
@@ -701,8 +702,9 @@ def write_antisense_rows(out, counts, suffix):
 def write_antisense(args, cells):
     """Antisense share of gene-overlapping reads, from CellReads.stats.
 
-    STARsolo flags only reads with a unique genomic alignment, against the gene
-    model of the feature the file belongs to (GeneFull_Ex50pAS), on the strand set
+    STARsolo flags every mapped read, multimappers included (from all their
+    alignments), against the gene model of the feature the file belongs to
+    (GeneFull_Ex50pAS), on the strand set
     by --soloStrand. The four flags are mutually exclusive. GeneFull_Ex50pAS leaves
     exonicAS reads out of the matrix; intronicAS reads may still be counted in it.
     """
@@ -718,7 +720,7 @@ def write_antisense(args, cells):
     library, in_cells, n_rows_cells = sums
 
     with MetricsWriter(args.out_antisense) as out:
-        out.text("Source", f"STARsolo {os.path.basename(args.cellreads)} (GeneFull_Ex50pAS), uniquely mapped reads")
+        out.text("Source", f"STARsolo {os.path.basename(args.cellreads)} (GeneFull_Ex50pAS), mapped reads")
         out.text("STARsolo strand", args.strand)
         write_antisense_rows(out, library, "")
         if cells is not None:

@@ -139,7 +139,7 @@ NF="$WORKDIR/nf"
 mkdir -p "$NF"
 # The directives size threads and time with lib/BcaResources.groovy (the shipped entries;
 # these inputs stay under the thresholds, so 1 CPU and 30 min)
-rm -rf "$NF/lib"
+rm -rf "${NF:?}/lib"
 cp -r "$PROJECT_ROOT/lib" "$NF/lib"
 cat >"$NF/main.nf" <<NF
 include { MERGE_FASTQS } from '$MODULE'

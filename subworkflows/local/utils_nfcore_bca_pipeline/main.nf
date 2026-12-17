@@ -278,7 +278,7 @@ workflow PIPELINE_INITIALISATION {
         error("Unknown 'run_method' = '${params.run_method}'. Use one of: ${valid_run_methods.join(', ')}.")
     }
 
-    def valid_cellfilter_methods = ["star_solocellfilter", "second_derivative", "manual_cutoff"]
+    def valid_cellfilter_methods = ["star_solocellfilter", "second_derivative", "manual_cutoff", "published_barcodes"]
     if (!(params.cellfilter_method in valid_cellfilter_methods)) {
         error("Unknown 'cellfilter_method' = '${params.cellfilter_method}'. Use one of: ${valid_cellfilter_methods.join(', ')}.")
     }
@@ -287,6 +287,9 @@ workflow PIPELINE_INITIALISATION {
     // Fail fast on mapping-rate check settings, and clear verdicts left by an earlier
     // attempt of this session (-resume) so they cannot cancel a rerun with new settings
     //
+    if (!(params.published_barcodes_min_match instanceof Number) || params.published_barcodes_min_match < 0 || params.published_barcodes_min_match > 1) {
+        error("'published_barcodes_min_match' = '${params.published_barcodes_min_match}' must be a fraction between 0 and 1.")
+    }
     if (!(params.mapping_rate_action in MappingRateCheck.VALID_ACTIONS)) {
         error("Unknown 'mapping_rate_action' = '${params.mapping_rate_action}'. Use one of: ${MappingRateCheck.VALID_ACTIONS.join(', ')}.")
     }
@@ -451,6 +454,31 @@ workflow PIPELINE_INITIALISATION {
             "'${params.cellfilter_method}'. Those cutoffs will be ignored; set " +
             "'cellfilter_method' to 'manual_cutoff' to apply them."
         )
+    }
+
+    //
+    // Published cell lists: the cells a publication kept, one file per sample
+    //
+    // Under cellfilter_method = 'published_barcodes' they are the cell call, so every sample
+    // needs one; under any other method a list only annotates the sample's objects. The
+    // files are resolved like the FASTQs, and kept out of meta for the same reason as the
+    // sample groups below: adding a list to a finished run must not re-map every sample.
+    // The workflows read them again through runPublishedBarcodeLists().
+    //
+    def published_lists = publishedBarcodeLists(samplesheet_rows, samples_file.parent)
+
+    if (params.cellfilter_method == "published_barcodes") {
+        def without_list = samplesheet_rows
+            .collect { row -> row.sample?.toString()?.trim() }
+            .findAll { sample -> sample && !published_lists.containsKey(sample) }
+            .unique()
+        if (without_list) {
+            error(
+                "'cellfilter_method' = 'published_barcodes' keeps the cells listed in the samplesheet's 'published_barcodes'\n" +
+                "column, but no list is given for: ${without_list.join(', ')}. Give every sample a list, or use another\n" +
+                "cellfilter_method to only annotate the samples that have one."
+            )
+        }
     }
 
     //
@@ -727,6 +755,17 @@ def runProtocols() {
 }
 
 //
+// The samplesheet's published cell lists, as [sample: file] (publishedBarcodeLists). Read
+// again here, like runProtocols(), so the workflows that use them need no channel threaded
+// through every mapping pass; PIPELINE_INITIALISATION has already stopped the run on a
+// list that cannot be found.
+//
+def runPublishedBarcodeLists() {
+    def samples_file = file(params.input)
+    return publishedBarcodeLists(samples_file.splitCsv(header: true, sep: ','), samples_file.parent)
+}
+
+//
 // The sample groups of the samplesheet, as [qc_report: [sample: group], filtering_report: [sample: group]]
 //
 // An empty column leaves a sample ungrouped. Every row of a sample must give the same
@@ -792,6 +831,40 @@ def sampleGroups(List rows) {
 }
 
 //
+// The samplesheet's 'published_barcodes' lists, as [sample: file]
+//
+// A sample's rows (e.g. its lanes) must agree on the list. Paths are read like the FASTQs'
+// (resolveSamplesheetPath); one that names no file, or several, fails the run here rather
+// than when the list is first read, which can be hours in.
+//
+def publishedBarcodeLists(rows, sheet_dir) {
+    def lists    = [:]
+    def problems = []
+    rows.withIndex().each { row, idx ->
+        def sample = row.sample?.toString()?.trim()
+        def value  = row.published_barcodes?.toString()?.trim()
+        if (!sample || !value) {
+            return
+        }
+        def resolved = resolveSamplesheetPath(value, sheet_dir)
+        if (resolved.files.size() != 1) {
+            problems << "line ${idx + 2} (${sample}): 'published_barcodes' = '${value}' " +
+                (resolved.files ? "names ${resolved.files.size()} files, not one" : "not found (looked for ${resolved.tried.join(' and ')})")
+            return
+        }
+        def list_file = resolved.files[0]
+        if (lists.containsKey(sample) && lists[sample].toUriString() != list_file.toUriString()) {
+            problems << "line ${idx + 2} (${sample}): another 'published_barcodes' than on an earlier row of this sample"
+            return
+        }
+        lists[sample] = list_file
+    }
+    if (problems) {
+        error("The samplesheet's published cell lists cannot be used:\n  " + problems.join("\n  "))
+    }
+    return lists
+}
+
 // Resolve one samplesheet path to the files it names
 //
 // An absolute path or a URI (s3://, https://, ...) is used as it is, and '~/' is expanded to

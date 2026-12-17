@@ -68,19 +68,29 @@ Cases:
                     lists and staged paths; an unreadable one counts as plain
   plain_sizing      MERGE_FASTQS's form: gzipped-only input keeps 1 CPU and the 30 min floor,
                     a plain FASTQ steps up the CPUs and the time limit
-  bamsort_derived   STAR's BAM sort budget is the allocation minus index and slack
+  bamsort_derived   STAR's BAM sort budget is the allocation minus index and slack, at most
+                    half of what the index leaves
+  bamsort_held      with held_per_gb, what STAR holds at sort time grows with the input
+  bamsort_least     an allocation below the estimate still leaves the least sort budget
   bamsort_pinned    params.star_limitBAMsortRAM is used verbatim
   bamsort_no_memory no allocation to derive from leaves STAR its own default
   bamsort_unmeasured  an unmeasurable index falls back to a fraction, not a guess
   bamsort_floor     an index larger than the allocation floors at 1 GB
-  retry_by_exit     a retry doubles time after exit 140, memory after 137, both otherwise
+  retry_by_exit     a retry doubles time after exit 140, memory after 137 or 75 (STAR's sort
+                    budget), both otherwise
+  star_sort_retry   STARSOLO_ALIGN's errorStrategy retries exit 75, not STAR's own 102
   retry_via_task    attemptMemory/attemptTime, the modules' form, read attempt and trace from the task
+  retry_final       the last attempt after an earlier retry grows memory and time, whatever the failure
+  star_memory       STARSOLO_ALIGN's request covers index, held memory and the least sort budget
   as_strings        "8 GB" and "131m" read back as bytes and milliseconds
   prior_time        a GeneExt re-mapping's limit is the earlier pass's time x prior_factor
   star_elapsed      STAR's run time is read from Log.final.out, also across New Year
   config_shape      the dynamic_memory, dynamic_time and dynamic_cpus maps in
                     nextflow.config parse and are complete
-  star_memory_keys  STARSOLO_ALIGN and STARSOLO_ALIGN_BAM_ONLY are both shipped
+  star_memory_keys  STARSOLO_ALIGN and STARSOLO_ALIGN_BAM_ONLY are both shipped, the first with held_per_gb
+  bamsort_marsseq   the shipped STARSOLO_ALIGN entry leaves a 25.4 GiB MARS-seq sample (xenboc_SRR21093361)
+                    a sort budget above its largest bin, 3697083660 bytes; at 0.12 GB per GB it was short
+  geneext_memory_key GENE_EXT has a dynamic_memory entry, at least the old flat 6 GB at its reference size
 EOF
 }
 
@@ -116,7 +126,7 @@ WORKDIR="$BCA_TEST_LOGDIR/dynamic_resources"
 # The inputs below take ~2.3 GB, and every run gets its own log directory, so left
 # behind they fill the disk within a few runs. They are deleted on any exit (pass,
 # fail or interrupt); Spec.groovy, results.tsv and stderr.log stay for inspection.
-FIXTURES=(small_input big_reference kraken_db solo_out solo_gz fastqs star_logs)
+FIXTURES=(small_input big_reference kraken_db solo_out solo_gz fastqs star_logs marsseq)
 remove_fixtures() {
     local d
     for d in "${FIXTURES[@]}"; do rm -rf "${WORKDIR:?}/$d"; done
@@ -131,6 +141,11 @@ head -c 2097152 /dev/zero >"$WORKDIR/kraken_db/hash.k2d"
 head -c 1048576 /dev/zero >"$WORKDIR/kraken_db/taxo.k2d"
 head -c 4194304 /dev/zero >"$WORKDIR/kraken_db/seqid2taxid.map"
 head -c 8388608 /dev/zero >"$WORKDIR/kraken_db/library/library.fna"
+# The sizes of a MARS-seq sample whose BAM sort was short (xenboc_SRR21093361): 25.36 GiB of
+# FASTQ and a 0.65 GB genome index. Sparse files: only their sizes are read.
+mkdir -p "$WORKDIR/marsseq/index"
+truncate -s 27231194361 "$WORKDIR/marsseq/reads.fastq.gz"
+truncate -s 648205971 "$WORKDIR/marsseq/index/SA"
 # A STARsolo Solo.out: 3 MB in the files a step reads, a 4 MB matrix next to them it does not.
 mkdir -p "$WORKDIR/solo_out/Gene/raw"
 head -c 2097152 /dev/zero >"$WORKDIR/solo_out/Gene/raw/matrix.mtx"
@@ -399,9 +414,23 @@ check("plain_sizing", sized == [1, "30m", 8, "120m"],
 // STAR simply allocates past the cgroup limit and the task is killed.
 def GB       = 1024L * 1024 * 1024
 def alloc    = new MemoryUnit("32 GB")
-def derived  = BcaResources.bamSortRam(0, alloc, bigRef)          // 32 - 2 - 4 slack
-check("bamsort_derived", derived.bytes == 26L * GB,
-      derived.bytes + " (want " + (26L * GB) + "); note: " + derived.note)
+def derived  = BcaResources.bamSortRam(0, alloc, bigRef)          // min(32 - 2 - 4 slack, (32 - 2) / 2)
+check("bamsort_derived", derived.bytes == 15L * GB,
+      derived.bytes + " (want " + (15L * GB) + "); note: " + derived.note)
+
+// What STAR still holds when it sorts (solo structures) grows with the input: 40 GB per
+// GB of the 256 MB input is 10 GB, so 14 - 2 index - 10 held leaves 2 GB to sort in.
+def heldSpec = [exponent: 1.0d, ref_gb: 0.25d, mem_gb: 4, floor_gb: 1, cap_gb: 48, held_per_gb: 40]
+def held = BcaResources.bamSortRam(0, new MemoryUnit("14 GB"), bigRef, heldSpec, input)
+def heldNoInput = BcaResources.bamSortRam(0, new MemoryUnit("14 GB"), bigRef, heldSpec, Paths.get("does-not-exist"))
+check("bamsort_held", held.bytes == 2L * GB && heldNoInput.bytes == 6L * GB,
+      held.bytes + " (want " + (2L * GB) + "; note: " + held.note + "), unmeasured input " +
+      heldNoInput.bytes + " (want " + (6L * GB) + ", the 4 GB slack and half of 12; note: " + heldNoInput.note + ")")
+
+// An allocation set below that (a config override) still leaves the least sort budget,
+// 2 GB: running short is then an OOM kill, retried, not STAR's own error, which is not.
+def least = BcaResources.bamSortRam(0, new MemoryUnit("12 GB"), bigRef, heldSpec, input)
+check("bamsort_least", least.bytes == 2L * GB, least.bytes + " (want " + (2L * GB) + "); note: " + least.note)
 
 // A pinned param wins outright: it is how a user answers a STAR error that names
 // the exact figure it wants.
@@ -438,12 +467,23 @@ def retries = [
     chained:  [memAfter(prevTrace(140, 22, 131), 3), timeAfter(prevTrace(140, 22, 131), 3)],
     // a previous trace without requests falls back to the plain ladder
     noTrace:  [memAfter([exit: 140], 2), timeAfter([exit: 140], 2)],
+    // STAR's sort budget fell short of its largest bin (STARSOLO_ALIGN exits 75 for it)
+    starSort: [memAfter(prevTrace(BcaResources.STAR_SORT_EXIT_CODE, 11, 131), 2),
+               timeAfter(prevTrace(BcaResources.STAR_SORT_EXIT_CODE, 11, 131), 2)],
 ]
 def wantRetries = [first: [11L, 131L], timeout: [11L, 262L], oom: [22L, 131L], other: [22L, 262L],
-                   chained: [22L, 262L], noTrace: [22L, 262L]]
+                   chained: [22L, 262L], noTrace: [22L, 262L], starSort: [22L, 131L]]
 check("retry_by_exit", retries == wantRetries,
       retries.collect { k, v -> k + "=" + v[0] + "GB/" + v[1] + "m" }.join(", ") +
       " (want " + wantRetries.collect { k, v -> k + "=" + v[0] + "GB/" + v[1] + "m" }.join(", ") + ")")
+
+// STARSOLO_ALIGN's errorStrategy: its sort error is retried, STAR's own exit 102 (also
+// a bad parameter) is not, and a low mapping rate still stops the run.
+def strategies = [BcaResources.STAR_SORT_EXIT_CODE, 102, 137, 42].collect {
+    MappingRateCheck.errorStrategy([exitStatus: it], [mapping_rate_action: 'abort'])
+}
+check("star_sort_retry", BcaResources.STAR_SORT_EXIT_CODE == 75 && strategies == ['retry', 'finish', 'retry', 'terminate'],
+      "exit 75, 102, 137, 42: " + strategies.join(", ") + " (want retry, finish, retry, terminate)")
 
 // The module-facing form takes the task itself (a Map standing in for TaskConfig).
 def viaTask = [
@@ -456,6 +496,44 @@ def viaTask = [
 ]
 def wantViaTask = ["2048 MB", "2048 MB", "4096 MB", "240m", "480m", "240m"]
 check("retry_via_task", viaTask == wantViaTask, viaTask.join(", ") + " (want " + wantViaTask.join(", ") + ")")
+
+// The last attempt after an earlier retry grows both, whatever the failure; a process
+// with a single retry keeps its one retry selective. A mapping that timed out twice
+// at 13 GB (105m, then 210m) gets 26 GB and 420m on its third attempt, not 13 GB.
+def finals = [
+    BcaResources.isFinalRetry([attempt: 3, maxRetries: 2]),
+    BcaResources.isFinalRetry([attempt: 4, maxRetries: 3]),
+    BcaResources.isFinalRetry([attempt: 2, maxRetries: 1]),
+    BcaResources.isFinalRetry([attempt: 2, maxRetries: 2]),
+    BcaResources.isFinalRetry([attempt: 3, maxRetries: 3]),
+    BcaResources.isFinalRetry([attempt: 3]),
+    BcaResources.isFinalRetry(null),
+]
+def finalViaTask = [
+    BcaResources.attemptMemory([attempt: 3, maxRetries: 2, previousTrace: prevTrace(140, 13, 210)], "13 GB"),
+    BcaResources.attemptTime([attempt: 3, maxRetries: 2, previousTrace: prevTrace(140, 13, 210)], "105m"),
+    BcaResources.attemptTime([attempt: 3, maxRetries: 2, previousTrace: prevTrace(137, 26, 105)], "105m"),
+    BcaResources.attemptMemory([attempt: 2, maxRetries: 2, previousTrace: prevTrace(140, 13, 105)], "13 GB"),
+    BcaResources.attemptMemory([attempt: 2, maxRetries: 1, previousTrace: prevTrace(140, 13, 105)], "13 GB"),
+]
+def wantFinals = [true, true, false, false, false, false, false]
+def wantFinalViaTask = ["26624 MB", "420m", "210m", "13312 MB", "13312 MB"]
+check("retry_final", finals == wantFinals && finalViaTask == wantFinalViaTask,
+      finals.join(", ") + " (want " + wantFinals.join(", ") + "); " +
+      finalViaTask.join(", ") + " (want " + wantFinalViaTask.join(", ") + ")")
+
+// STARSOLO_ALIGN's request: the size-based one (4 GB here), raised to index 2 + held 10
+// + least sort 2 = 14 GB, within cap_gb; unchanged without held_per_gb or a measurable input.
+def starMem = [
+    BcaResources.starMemory(heldSpec, input, 32, bigRef),
+    BcaResources.starMemory(heldSpec + [cap_gb: 12], input, 32, bigRef),
+    BcaResources.starMemory(heldSpec + [mem_gb: 20], input, 32, bigRef),
+    BcaResources.starMemory(heldSpec - [held_per_gb: 40], input, 32, bigRef),
+    BcaResources.starMemory(heldSpec, Paths.get("does-not-exist"), 32, bigRef),
+    BcaResources.starMemory(null, input, 32, bigRef),
+]
+def wantStarMem = ["14 GB", "12 GB", "20 GB", "4 GB", "32 GB", "32 GB"]
+check("star_memory", starMem == wantStarMem, starMem.join(", ") + " (want " + wantStarMem.join(", ") + ")")
 
 // The strings this class writes read back as the values it meant.
 def asStrings = [BcaResources.asBytes("8 GB"), BcaResources.asBytes("512 MB"), BcaResources.asBytes("1024"),
@@ -525,9 +603,32 @@ check("config_shape", shipped.size() > 0 && incomplete.isEmpty() && shippedTime.
 // silently fall back to the 32 GB label. The full pass must not ask for less.
 def starFull = shipped.STARSOLO_ALIGN, starBam = shipped.STARSOLO_ALIGN_BAM_ONLY
 check("star_memory_keys", starFull?.mem_gb && starBam?.mem_gb && starFull.floor_gb >= starBam.floor_gb &&
-      starFull.mem_gb >= starBam.mem_gb && shippedTime.STARSOLO_ALIGN?.prior_factor instanceof Number,
+      starFull.mem_gb >= starBam.mem_gb && shippedTime.STARSOLO_ALIGN?.prior_factor instanceof Number &&
+      starFull.held_per_gb instanceof Number && starFull.held_per_gb > 0,
       "STARSOLO_ALIGN " + starFull + ", STARSOLO_ALIGN_BAM_ONLY " + starBam +
       ", prior_factor " + shippedTime.STARSOLO_ALIGN?.prior_factor)
+
+// xenboc_SRR21093361 (MARS-seq, 25.36 GiB of FASTQ, 0.65 GB index) was given 24 GB and a
+// sort budget of 3336642316 bytes; STAR's largest bin was 3697083660 and it stopped. With
+// the least sort budget at 0.12 GB per GB the numbers come back exactly; the shipped
+// entry must leave more than the largest bin.
+def marsIn  = work.resolve("marsseq").resolve("reads.fastq.gz")
+def marsIdx = work.resolve("marsseq").resolve("index")
+def marsBudget = { Map s ->
+    def mem = BcaResources.starMemory(s, marsIn, 32, marsIdx)
+    [mem, BcaResources.bamSortRam(0, new MemoryUnit(mem), marsIdx, s, marsIn)]
+}
+def marsOld = marsBudget(starFull + [sort_per_gb: 0.12d])
+def marsNew = marsBudget(starFull)
+check("bamsort_marsseq", marsOld[0] == "24 GB" && marsOld[1].bytes == 3336642316L &&
+      marsNew[1].bytes > 3697083660L,
+      "at 0.12: " + marsOld[0] + ", " + marsOld[1].note + " (want 24 GB, 3336642316); shipped: " +
+      marsNew[0] + ", " + marsNew[1].note + " (want above 3697083660)")
+
+// GENE_EXT had a flat 6 GB, which MACS2 outgrew; its entry must not ask for less at its reference size.
+def geneExt = shipped.GENE_EXT
+check("geneext_memory_key", geneExt?.mem_gb && geneExt.mem_gb >= 6 && (geneExt.floor_gb ?: 0) >= 6,
+      "GENE_EXT " + geneExt)
 GROOVY
 
 # The JVM needs native paths and the platform's classpath separator, which under

@@ -55,6 +55,16 @@ DOUBLET_ONE_TOOL = 4
 # assume the two axes line up.
 CS_DROPPED_GENE = 4
 
+# A called cell the clustering's filters left out (run_cellsweep.py labels it so), and a
+# cell CellSweep's burn-in moves to another cell type than its input cluster
+UNCLUSTERED_CELL = 2
+MOVED_CELLS = [3]
+
+# CellSweep's cell types in the order of its uns['celltype_names'] (z_hat is the 1-based
+# row), and its global contamination fraction
+CS_CELLTYPE_NAMES = ["0", "1", "unclustered"]
+CS_BETA = 0.0125
+
 
 def barcode(i):
     return f"CELL{i:03d}"
@@ -85,7 +95,24 @@ def is_empty(c):
 
 
 def celltype(c):
-    return "empty" if is_empty(c) else str(c % 2)
+    if is_empty(c):
+        return "empty"
+    return "unclustered" if c == UNCLUSTERED_CELL else str(c % 2)
+
+
+def fitted_celltype(c):
+    """The cell type CellSweep fitted the cell to: its input one, but for MOVED_CELLS."""
+    if c in MOVED_CELLS:
+        return "0" if celltype(c) == "1" else "1"
+    return celltype(c)
+
+
+def z_hat(c):
+    return -1 if is_empty(c) else CS_CELLTYPE_NAMES.index(fitted_celltype(c)) + 1
+
+
+def contamination_fraction(c):
+    return round((1 - CS_BETA) * alpha_hat(c) + CS_BETA, 6)
 
 
 def raw_matrix():
@@ -223,6 +250,8 @@ def write_cellsweep_h5ad(path, aligned=False):
                 "is_empty": [is_empty(cell_of[bc]) for bc in obs_order],
                 "celltype": [celltype(cell_of[bc]) for bc in obs_order],
                 "alpha_hat": [alpha_hat(cell_of[bc]) for bc in obs_order],
+                "contamination_fraction": [contamination_fraction(cell_of[bc]) for bc in obs_order],
+                "z_hat": [z_hat(cell_of[bc]) for bc in obs_order],
             },
             index=pd.Index(obs_order),
         ),
@@ -231,6 +260,8 @@ def write_cellsweep_h5ad(path, aligned=False):
             index=pd.Index(var_order),
         ),
     )
+    adata.uns["celltype_names"] = np.array(CS_CELLTYPE_NAMES)
+    adata.uns["beta_hat"] = CS_BETA
     adata.write_h5ad(path)
 
 

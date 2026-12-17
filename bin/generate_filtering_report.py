@@ -8,7 +8,21 @@ Fills the template ``filtering_report.html`` with one JSON payload, assembled fr
     *_mt_rrna_metrics.txt      CALC_READ_METRICS (BAM), STARsolo samples only
     *_antisense_metrics.txt    CALC_READ_METRICS (STARsolo CellReads.stats), STARsolo samples only
     CellReads.stats            STARsolo's per-barcode read counts, given as id=path pairs, for
-                               the reads and sequencing saturation of every cell
+                               the reads and sequencing saturation of every cell, and the
+                               UMIs of every raw barcode (cells.raw_umi_hist, the background
+                               of the report's "UMIs per cell")
+    *_barcode_reads.tsv.gz     CALC_READ_METRICS' mapped, mtDNA and rRNA reads per barcode,
+                               given as id=path pairs, for each cell's mtDNA and rRNA share of
+                               its reads: the QC dashboard's per-cell numbers. rRNA regions
+                               (ref_gtf_addfeature, ref_fasta_addfeature) are counted from
+                               reads only, never as genes, so without these files a cell's
+                               rRNA share is unknown
+
+Both files cover every raw barcode, not only the called cells. A sample annotated with
+a published cell list has the listed cells the pipeline did not call in its summary
+(cells.published_missed); each is looked up in the same files as the sample's cells, so
+the report can show them beside the cells it called (cells.published_missed: UMIs,
+genes, reads, saturation, mapped/mtDNA/rRNA reads, and n_not_seen, those with no read).
 
 the samplesheet's expected cells per sample (``--expected_cells``), shown beside the
 called cells, and the default thresholds the report's sliders start at. The page does the
@@ -44,8 +58,10 @@ import argparse
 import base64
 import csv
 import datetime
+import gzip
 import json
 import logging
+import math
 import os
 import re
 import sys
@@ -90,9 +106,14 @@ ANTISENSE_KEYS = (
 # into the matrix (unique-gene reads, in preference order) and their deduplicated UMIs
 CELLREADS_READ_COLUMNS = ("countedU", "featureU")
 CELLREADS_UMI_COLUMN = "nUMIunique"
+# ... and the genes those UMIs fall on, read where the file has it (the listed cells the
+# pipeline did not call have no matrix row to count genes from)
+CELLREADS_GENES_COLUMN = "nGenesUnique"
 # The share of a sample's cells that must be found in a CellReads.stats before its reads
 # are used; below it the barcodes are not the same cells (another mapper's barcode form)
 CELLREADS_MIN_MATCH = 0.9
+# Columns of CALC_READ_METRICS' <id>_barcode_reads.tsv.gz, in the order they are read
+BARCODE_READS_COLUMNS = ("MappedReads", "MTReads", "rRNAReads")
 
 
 # --------------------------------------------------------------------------
@@ -203,8 +224,9 @@ def parse_expected_cells(pairs):
 
 def parse_cellreads(path):
     """
-    ``{barcode: (reads, umis)}`` from a STARsolo CellReads.stats: the reads counted into
-    the matrix and their unique UMIs. Empty when the file lacks the columns.
+    ``{barcode: (reads, umis, genes)}`` from a STARsolo CellReads.stats: the reads counted
+    into the matrix, their unique UMIs and the genes these fall on (None without the
+    column). Empty when the file lacks the reads or UMI columns.
     """
     out = {}
     with open(path, newline="") as fh:
@@ -216,9 +238,11 @@ def parse_cellreads(path):
                            "no per-cell reads from it")
             return out
         umi_col = header.index(CELLREADS_UMI_COLUMN)
+        genes_col = header.index(CELLREADS_GENES_COLUMN) if CELLREADS_GENES_COLUMN in header else None
         for rec in reader:
             try:
-                out[rec[0]] = (float(rec[reads_col]), float(rec[umi_col]))
+                genes = float(rec[genes_col]) if genes_col is not None else None
+                out[rec[0]] = (float(rec[reads_col]), float(rec[umi_col]), genes)
             except (IndexError, ValueError):
                 continue
     return out
@@ -247,6 +271,75 @@ def cell_reads_for(sample_id, barcodes, cellreads_files, cache):
         saturation = [round(1.0 - f[1] / f[0], 4) if f and f[0] > 0 else None for f in found]
         return reads, saturation, cid
     return None, None, None
+
+
+def parse_barcode_reads(path):
+    """
+    ``{barcode: (mapped, mt, rrna)}`` from CALC_READ_METRICS' ``<id>_barcode_reads.tsv.gz``:
+    reads with a CB tag at their primary alignment, and how many of them lie on the
+    mitochondrial contigs and in rRNA regions. Empty when the file lacks the columns.
+    """
+    out = {}
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rt", newline="") as fh:
+        reader = csv.reader(fh, delimiter="\t")
+        header = next(reader, None) or []
+        cols = [c for c in BARCODE_READS_COLUMNS if c in header]
+        if len(cols) < len(BARCODE_READS_COLUMNS):
+            logger.warning(f"{path} lacks one of {BARCODE_READS_COLUMNS}; no per-cell mtDNA or rRNA reads from it")
+            return out
+        idx = [header.index(c) for c in BARCODE_READS_COLUMNS]
+        for rec in reader:
+            try:
+                out[rec[0]] = tuple(int(rec[i]) for i in idx)
+            except (IndexError, ValueError):
+                continue
+    return out
+
+
+def cell_mt_rrna_for(sample_id, barcodes, barcode_reads_files, cache):
+    """
+    ``(mapped, mt, rrna, source_id)`` per cell from the sample's barcode reads, or those of
+    the STARsolo run of the same sample, matched the way cell_reads_for matches
+    CellReads.stats. All None when no file matches.
+    """
+    for cid in starsolo_candidates(sample_id):
+        if cid not in barcode_reads_files:
+            continue
+        if cid not in cache:
+            cache[cid] = parse_barcode_reads(barcode_reads_files[cid])
+        table = cache[cid]
+        found = [table.get(b) for b in barcodes]
+        n_found = sum(1 for f in found if f is not None)
+        if not barcodes or n_found < CELLREADS_MIN_MATCH * len(barcodes):
+            logger.info(f"{sample_id}: {cid}'s barcode reads hold {n_found} of {len(barcodes)} cells; not used")
+            continue
+        cols = [[f[k] if f else None for f in found] for k in range(3)]
+        return cols[0], cols[1], cols[2], cid
+    return None, None, None, None
+
+
+def group_cell_mt_rrna(members, barcodes, cell_member, barcode_reads_files, cache):
+    """
+    ``(mapped, mt, rrna, source)`` per cell of a pooled group, each cell looked up in its own
+    member's barcode reads under its original barcode; as group_cell_reads.
+    """
+    n = len(barcodes)
+    out = [[None] * n for _ in range(3)]
+    sources = []
+    for k, m in enumerate(members):
+        idx = [i for i in range(n) if cell_member[i] == k]
+        own = [barcodes[i].rpartition(":")[2] for i in idx]
+        *cols, src = cell_mt_rrna_for(m["id"], own, barcode_reads_files, cache)
+        if cols[0] is None:
+            continue
+        sources.append(src)
+        for c in range(3):
+            for i, v in zip(idx, cols[c]):
+                out[c][i] = v
+    if not sources:
+        return None, None, None, None
+    return out[0], out[1], out[2], ", ".join(sources)
 
 
 def group_featurecounts(members, mt_files, antisense_files):
@@ -364,7 +457,15 @@ METACELL_KEYS = ["id", "pseudo", "n_cells", "umis", "median_umis", "mito_pct", "
                  "rrna_pct", "n_doublets", "doublet_pct", "alpha_hat_mean", "x", "y", "markers", "max_lfc", "n_genes_lfc1",
                  "member_counts"]
 CELL_KEYS = ["barcodes", "group", "umis", "n_genes", "mito_umis", "rrna_umis", "doublet", "alpha",
-             "doublet_callers", "scrublet_score", "scdblfinder_score", "member"]
+             "doublet_callers", "scrublet_score", "scdblfinder_score", "member",
+             "published", "published_annotations", "x", "y"]
+
+# The raw barcodes' UMIs (every barcode of CellReads.stats, empty droplets too) as a histogram
+# of log10 UMIs, for the report's "UMIs per cell" background: fine bins, re-binned there
+RAW_HIST_STEP = 0.02
+RAW_HIST_MAX_LOG10 = 7.0
+# CellReads.stats' first row sums the reads of every barcode not in the passlist
+CELLREADS_NOT_PASSLIST = "CBnotInPasslist"
 
 
 def build_universes(summaries):
@@ -425,12 +526,39 @@ def build_universes(summaries):
     return universes, domains, per_sample
 
 
-def cells_block(s, cellreads_files, cache):
+def raw_umi_histogram(stats_list, source):
+    """
+    The UMIs of every barcode in one or more parsed CellReads.stats (parse_cellreads) as
+    ``{lo, step, counts, n_barcodes, source}``: counts per log10-UMI bin of RAW_HIST_STEP
+    from 0 (1 UMI); barcodes with no UMI and the not-in-passlist row are left out. None
+    without a barcode with UMIs.
+    """
+    n_bins = int(round(RAW_HIST_MAX_LOG10 / RAW_HIST_STEP))
+    counts = [0] * n_bins
+    n = 0
+    for stats in stats_list:
+        for barcode, (_reads, umis, _genes) in stats.items():
+            if barcode == CELLREADS_NOT_PASSLIST or not umis or umis < 1:
+                continue
+            k = min(n_bins - 1, int(math.log10(umis) / RAW_HIST_STEP))
+            counts[k] += 1
+            n += 1
+    if not n:
+        return None
+    while counts and counts[-1] == 0:
+        counts.pop()
+    return {"lo": 0.0, "step": RAW_HIST_STEP, "counts": counts, "n_barcodes": n, "source": source}
+
+
+def cells_block(s, cellreads_files, cache, barcode_reads_files=None, br_cache=None, stripped_cache=None):
     """
     The summary's per-cell arrays, with the reads and saturation of each cell from
-    CellReads.stats where a matching one was given; None for a summary without them
-    (written before per-cell arrays, or a skipped sample).
+    CellReads.stats, and its mapped, mtDNA and rRNA reads from the barcode reads, where a
+    matching file was given; None for a summary without them (written before per-cell
+    arrays, or a skipped sample).
     """
+    barcode_reads_files = barcode_reads_files or {}
+    br_cache = {} if br_cache is None else br_cache
     cells = s.get("cells")
     if not cells:
         return None
@@ -439,9 +567,135 @@ def cells_block(s, cellreads_files, cache):
     if members and cells.get("member") is not None:
         out["reads"], out["saturation"], out["reads_source"] = group_cell_reads(
             members, cells["barcodes"], cells["member"], cellreads_files, cache)
+        out["mapped_reads"], out["mt_reads"], out["rrna_reads"], out["mt_rrna_source"] = group_cell_mt_rrna(
+            members, cells["barcodes"], cells["member"], barcode_reads_files, br_cache)
     else:
         out["reads"], out["saturation"], out["reads_source"] = cell_reads_for(
             s["sample"]["id"], cells["barcodes"], cellreads_files, cache)
+        out["mapped_reads"], out["mt_reads"], out["rrna_reads"], out["mt_rrna_source"] = cell_mt_rrna_for(
+            s["sample"]["id"], cells["barcodes"], barcode_reads_files, br_cache)
+    # The raw barcodes of the same CellReads.stats the cells' reads came from (a pooled
+    # group's: each member's, summed)
+    sources = out["reads_source"].split(", ") if out["reads_source"] else []
+    out["raw_umi_hist"] = raw_umi_histogram([cache[c] for c in sources if c in cache],
+                                            out["reads_source"]) if sources else None
+    out["published_missed"] = missed_cells_block(s, cells, cellreads_files, cache, barcode_reads_files,
+                                                 br_cache, {} if stripped_cache is None else stripped_cache)
+    return out
+
+
+def _lookup(table, barcode, stripped_of):
+    """``table[barcode]``, else the one entry that is the same once '_' is removed (STARsolo
+    joins split-pool barcode segments with '_', alevin-fry and some lists do not)."""
+    hit = table.get(barcode)
+    if hit is not None:
+        return hit
+    stripped = stripped_of()
+    key = stripped.get(barcode.replace("_", ""))
+    return table.get(key) if key is not None else None
+
+
+def _stripped_index(table):
+    """``{barcode without '_': barcode}`` of a parsed file; None for two that collide."""
+    out = {}
+    for b in table:
+        key = b.replace("_", "")
+        out[key] = None if key in out else b
+    return out
+
+
+def missed_cells_block(s, cells, cellreads_files, cache, barcode_reads_files, br_cache, stripped_cache):
+    """
+    The listed cells the pipeline did not call (the summary's cells.published_missed),
+    each looked up in the raw barcodes of the files its sample's cells were read from:
+    UMIs, genes, counted reads and saturation from CellReads.stats, and mapped, mtDNA and
+    rRNA reads from the barcode reads. ``n_not_seen`` counts those not in CellReads.stats
+    at all (no read with the barcode); a metric is None where no file of the sample matched
+    its cells. None for a summary without the block. Shown by the report only: they are
+    not cells of the object, so no filter or export counts them.
+    """
+    missed = (s.get("cells") or {}).get("published_missed")
+    if not missed:
+        info = s["sample"].get("published_list") or {}
+        if (info.get("n_listed") or 0) > (info.get("n_in_object") or 0):
+            logger.warning(
+                f"{s['sample']['id']}: {info['n_listed'] - info['n_in_object']} listed cells were not called, but its "
+                "summary does not name them (made before they were recorded), so the report cannot show them. "
+                "Run bin/annotate_published_results.py on the results; a -resume run reuses the old objects, as "
+                "Nextflow does not track changes to bin/ scripts.")
+        return None
+    barcodes = list(missed.get("barcodes") or [])
+    member = missed.get("member")
+    n = len(barcodes)
+    out = {
+        "barcodes": barcodes, "member": member, "annotations": missed.get("annotations") or {},
+        "umis": [None] * n, "n_genes": [None] * n, "reads": [None] * n, "saturation": [None] * n,
+        "mapped_reads": [None] * n, "mt_reads": [None] * n, "rrna_reads": [None] * n,
+        "n_not_seen": None, "source": None,
+    }
+    if not n:
+        return out
+
+    # The parts to look up, each with the sample whose files its cells were read from
+    members = s["sample"].get("members")
+    if members and member is not None and cells.get("member") is not None:
+        parts = []
+        for k, m in enumerate(members):
+            idx = [i for i in range(n) if member[i] == k]
+            if not idx:
+                continue
+            called = [b.rpartition(":")[2] for b, cm in zip(cells["barcodes"], cells["member"]) if cm == k]
+            parts.append((m["id"], idx, [barcodes[i].rpartition(":")[2] for i in idx], called))
+    else:
+        parts = [(s["sample"]["id"], list(range(n)), barcodes, cells["barcodes"])]
+
+    def stripped(kind, cid, table):
+        def get():
+            if (kind, cid) not in stripped_cache:
+                stripped_cache[(kind, cid)] = _stripped_index(table)
+            return stripped_cache[(kind, cid)]
+        return get
+
+    sources, not_seen, looked = [], 0, False
+    for sample_id, idx, own, called in parts:
+        _r, _s, cid = cell_reads_for(sample_id, called, cellreads_files, cache)
+        if cid is not None:
+            looked = True
+            sources.append(cid)
+            table = cache[cid]
+            get = stripped("cellreads", cid, table)
+            for i, b in zip(idx, own):
+                f = _lookup(table, b, get)
+                if f is None:
+                    not_seen += 1
+                    continue
+                reads, umis, genes = f
+                out["umis"][i] = int(umis)
+                out["n_genes"][i] = int(genes) if genes is not None else None
+                out["reads"][i] = int(reads)
+                out["saturation"][i] = round(1.0 - umis / reads, 4) if reads > 0 else None
+        *_cols, bid = cell_mt_rrna_for(sample_id, called, barcode_reads_files, br_cache)
+        if bid is not None:
+            table = br_cache[bid]
+            get = stripped("barcode_reads", bid, table)
+            for i, b in zip(idx, own):
+                f = _lookup(table, b, get)
+                if f is not None:
+                    out["mapped_reads"][i], out["mt_reads"][i], out["rrna_reads"][i] = f
+    for key in ("n_genes", "mapped_reads"):
+        if all(v is None for v in out[key]):
+            out[key] = None
+    if out["mapped_reads"] is None:
+        out["mt_reads"] = out["rrna_reads"] = None
+    if looked:
+        out["n_not_seen"] = not_seen
+        out["source"] = ", ".join(sources)
+        logger.info(f"{s['sample']['id']}: {n} listed cells not called, {n - not_seen} of them among the raw "
+                    f"barcodes of {out['source']}")
+    else:
+        for key in ("umis", "reads", "saturation"):
+            out[key] = None
+        logger.info(f"{s['sample']['id']}: {n} listed cells not called; no CellReads.stats to look them up in")
     return out
 
 
@@ -458,6 +712,8 @@ def expression_block(expression, keep):
 
 ANNOTATION_STAT_KEYS = ["annotation", "annotation_format", "annotation_rows", "annotation_rows_resolved",
                         "unresolved_examples", "gtf_id_examples", "n_genes_with_domains", "n_domains"]
+# What the gene table looked for, so the report can say why no gene is mitochondrial or rRNA
+REFERENCE_STAT_KEYS = ["mt_contig", "rrna_pattern", "n_mito", "n_rrna", "gtf_contigs", "n_gtf_contigs"]
 
 
 def load_annotation_stats(path):
@@ -466,22 +722,39 @@ def load_annotation_stats(path):
     stats are given or no annotation was. The report uses it to tell a missing
     annotation apart from one whose ids matched no gene.
     """
-    if not path:
-        return None
-    with open(path, encoding="utf-8") as fh:
-        stats = json.load(fh)
-    if not stats.get("annotation"):
+    stats = read_gene_table_stats(path)
+    if not stats or not stats.get("annotation"):
         return None
     stats["annotation"] = os.path.basename(stats["annotation"])
     return {k: stats.get(k) for k in ANNOTATION_STAT_KEYS}
 
 
+def read_gene_table_stats(path):
+    if not path:
+        return None
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def load_reference_stats(path):
+    """
+    The mitochondrial contigs and rRNA biotype the gene table looked for, with the GTF's
+    contigs; None without stats. The report names them when no gene matched.
+    """
+    stats = read_gene_table_stats(path)
+    if not stats:
+        return None
+    return {k: stats.get(k) for k in REFERENCE_STAT_KEYS}
+
+
 def build_payload(summaries, mt_files, antisense_files, defaults, run_info, expected_cells=None,
-                  cellreads_files=None, annotation=None):
+                  cellreads_files=None, annotation=None, barcode_reads_files=None, reference=None):
     universes, domains, per_sample = build_universes(summaries)
     expected_cells = expected_cells or {}
     cellreads_files = cellreads_files or {}
     cellreads_cache = {}
+    barcode_reads_cache = {}
+    stripped_cache = {}
 
     samples = []
     for s, placement in zip(summaries, per_sample):
@@ -492,7 +765,8 @@ def build_payload(summaries, mt_files, antisense_files, defaults, run_info, expe
             else featurecounts_for(sample["id"], mt_files, antisense_files)
         )
         sample["metacells"] = columnar(s.get("metacells") or [], METACELL_KEYS)
-        sample["cells"] = cells_block(s, cellreads_files, cellreads_cache)
+        sample["cells"] = cells_block(s, cellreads_files, cellreads_cache,
+                                      barcode_reads_files, barcode_reads_cache, stripped_cache)
 
         if placement is not None:
             u, keep = placement
@@ -516,6 +790,7 @@ def build_payload(summaries, mt_files, antisense_files, defaults, run_info, expe
         "defaults": defaults,
         "domains": domains,
         "annotation": annotation,
+        "reference": reference,
         "universes": universes,
         "samples": samples,
     }
@@ -573,6 +848,9 @@ def main():
                         help="The samplesheet's expected cells as id=n pairs, for the samples that give one")
     parser.add_argument("--cellreads_stats", nargs="*", default=[],
                         help="STARsolo CellReads.stats files as id=path pairs, for per-cell reads and saturation")
+    parser.add_argument("--barcode_reads", nargs="*", default=[],
+                        help="CALC_READ_METRICS' <id>_barcode_reads.tsv.gz files as id=path pairs, for each "
+                             "cell's mtDNA and rRNA reads")
     parser.add_argument("--attempted", nargs="*", default=[],
                         help="Every METACELL2 input as id=mapping_method:member1,member2 (members for a "
                              "pooled group only); one without a summary is listed as failed")
@@ -614,6 +892,8 @@ def main():
         parse_expected_cells(args.expected_cells),
         parse_pairs(args.cellreads_stats, "--cellreads_stats"),
         load_annotation_stats(args.gene_table_stats),
+        parse_pairs(args.barcode_reads, "--barcode_reads"),
+        load_reference_stats(args.gene_table_stats),
     )
 
     with open(args.template, encoding="utf-8") as fh:
@@ -632,9 +912,10 @@ def main():
     n_failed = sum(1 for s in payload["samples"] if s.get("status") == "failed")
     n_cells = sum(1 for s in payload["samples"] if s.get("cells"))
     n_reads = sum(1 for s in payload["samples"] if s.get("cells") and s["cells"]["reads"])
+    n_mt_rrna = sum(1 for s in payload["samples"] if s.get("cells") and s["cells"].get("mt_reads"))
     logger.info(
         f"Wrote {args.output}: {len(payload['samples'])} samples ({n_ok} with metacells, {n_failed} failed, {n_cells} with "
-        f"per-cell data, {n_reads} with per-cell reads), {len(payload['universes'])} gene universe(s), "
+        f"per-cell data, {n_reads} with per-cell reads, {n_mt_rrna} with per-cell mtDNA/rRNA reads), {len(payload['universes'])} gene universe(s), "
         f"{len(payload['domains'])} domains; {len(data) / 1e6:.1f} MB of data"
     )
 

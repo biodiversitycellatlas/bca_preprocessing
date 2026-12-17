@@ -120,6 +120,17 @@ Two exceptions: runs made before the pipeline gzipped its matrices, whose STARso
 were plain (the doublet callers' were gzipped then too), and alevin-fry's matrices, which
 are not gzipped.
 
+Some entries carry keys that `--dynamic` does not write, and that a generated file passed
+with `-c` therefore drops: `prior_factor` (`dynamic_time.STARSOLO_ALIGN`) and
+`held_per_gb` (`dynamic_memory.STARSOLO_ALIGN`). Copy them into the generated entries by
+hand. `held_per_gb` is what STAR still holds when it sorts the BAM, in GB per GB of
+gzipped FASTQ: the solo structures, which keep each read's barcode and UMI for the CB/UB
+tags. The memory request leaves room for it, and `--limitBAMsortRAM` is what remains (at
+most half of what the genome index leaves). Without it, STAR is assumed to hold a fixed
+4 GiB, which a 13.5 GB sample with Velocyto and EM multimappers exceeded by 5.6 GB.
+STAR's `Log.out` gives the figure to tune it on: `VmRSS` under the last
+`RAM after completing solo`, less the genome index.
+
 `dynamic_cpus` steps a CPU count up above an input size. It has four entries:
 
 - `STARSOLO_ALIGN: [ above_gb: 1.5, cpus: 16 ]` gives 16 cores to FASTQs above 1.5 GiB,

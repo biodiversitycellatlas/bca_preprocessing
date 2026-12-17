@@ -89,13 +89,15 @@ function load_list(s, line,   n) {
     # size[s] + 0: a number, so the first entry is seqs[s, 0], not seqs[s, ""]
     if (!((s, line) in idx)) { n = size[s] + 0; idx[s, line] = n; seqs[s, n] = line; size[s] = n + 1 }
 }
-function check_lists(   s, prod, cap) {
+function check_lists(   s, prod, cap, i) {
     prod = 1
     for (s = 1; s <= nseg; s++) {
         if (!size[s]) { printf "sci_cb_code.sh: list %d is empty\n", s > "/dev/stderr"; bad_list = 1; exit 3 }
         prod *= size[s]
     }
-    cap = 4 ^ digits
+    # 4 to the power digits by multiplication: busybox awk without libm, as Ubuntu builds it, has no ^ operator
+    cap = 1
+    for (i = 0; i < digits; i++) cap *= 4
     if (prod > cap) {
         printf "sci_cb_code.sh: the lists make %.0f barcode combinations, more than a %d-digit code holds (%.0f)\n", prod, digits, cap > "/dev/stderr"
         bad_list = 1; exit 3

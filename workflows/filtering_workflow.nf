@@ -9,6 +9,7 @@
 */
 
 include { MTX_TO_H5AD             } from '../modules/local/tools/scanpy/main'
+include { runPublishedBarcodeLists } from '../subworkflows/local/utils_nfcore_bca_pipeline'
 include { CELLSWEEP               } from '../modules/local/tools/cellsweep/main'
 include { MTX_TO_10X              } from '../modules/local/tools/mtx_to_10x/main'
 include { SCRUBLET                } from '../modules/local/tools/scrublet/main'
@@ -124,9 +125,10 @@ workflow filtering_workflow {
 
         def ch_all_matrices = ch_starsolo_raw.mix(ch_starsolo_filtered, ch_alevin_fry)
 
-        // Check the cell filtering method: unless this pipeline re-calls cells, alevin-fry's
-        // full matrix is already the mapper's own cell call (its permit list is then its knee)
-        def alevin_full_is_cell_called = !(params.cellfilter_method in ["second_derivative", "manual_cutoff"])
+        // Check the cell filtering method: unless this pipeline re-calls cells (on a cutoff, or
+        // to a published list), alevin-fry's full matrix is already the mapper's own cell call
+        // (its permit list is then its knee)
+        def alevin_full_is_cell_called = !(params.cellfilter_method in ["second_derivative", "manual_cutoff", "published_barcodes"])
 
         /*
          * RNA velocity outputs. These are a terminal deliverable, deliberately kept out of
@@ -333,9 +335,17 @@ workflow filtering_workflow {
             )
         }
 
-        def ch_h5ad = params.perform_cellsweep
+        def ch_h5ad_annotated = params.perform_cellsweep
             ? attach_annotation(ch_h5ad_input, ch_cellsweep_by_sample, sample_key)
             : ch_h5ad_input.map { row -> (row as List) + [[]] }
+
+        // The sample's published cell list, under any cellfilter_method: it marks which of
+        // the called cells the publication kept, and carries its annotations. Looked up by
+        // the samplesheet name, which every run of a sample (mapper, GeneExt pass) shares.
+        def published_lists = runPublishedBarcodeLists()
+        def ch_h5ad = ch_h5ad_annotated.map { row ->
+            (row as List) + [published_lists[row[0].base_id ?: row[0].id] ?: []]
+        }
 
         MTX_TO_H5AD(ch_h5ad)
         ch_versions = ch_versions.mix(MTX_TO_H5AD.out.versions)

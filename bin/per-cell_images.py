@@ -12,7 +12,8 @@ primary alignment, and matches the called-cell rows of ``_mt_rrna_metrics.txt``:
     rRNAPercent       % of MappedReads overlapping an rRNA region (any rRNA biotype, the
                       loci of ref_gtf_addfeature, and the whole of every contig of
                       ref_fasta_addfeature)
-    IntronicPercent   % of uniquely mapped reads STARsolo flags intronic (CellReads.stats)
+    IntronicPercent   % of mapped reads (unique and multimapping) STARsolo flags intronic
+                      (CellReads.stats)
     UnsplicedPercent  % of Velocyto UMIs classed unspliced, when Velocyto was run
 
 All percentages are written as 0-100.
@@ -101,10 +102,13 @@ def load_cellreads_intronic(solo_dir):
     """
     Per-barcode intronic read percentage from STARsolo's ``CellReads.stats``.
 
-    ``intronic / genomeU``: STARsolo flags reads intronic only when they have a
-    unique genomic alignment, so ``genomeU`` is the denominator, the same one the
-    dashboard and mapping_stats.tsv use for their library- and cell-level values.
-    Returns a Series indexed by barcode, or ``None`` when the file is absent.
+    ``intronic / (genomeU + genomeM)``. STARsolo flags a read intronic from all of
+    its alignments, so multimapping reads are flagged too, while ``genomeU`` counts
+    only the uniquely mapped ones and ``genomeM`` the multimapping ones. Over
+    ``genomeU`` alone the percentage went above 100 % for barcodes whose reads are
+    mostly multimappers (up to 8,800 % in empty droplets). The dashboard and
+    mapping_stats.tsv use the same denominator for their library- and cell-level
+    values. Returns a Series indexed by barcode, or ``None`` when the file is absent.
     """
     path = os.path.join(solo_dir, "GeneFull_Ex50pAS", "CellReads.stats")
     if not os.path.exists(path):
@@ -122,8 +126,13 @@ def load_cellreads_intronic(solo_dir):
     # Aggregate row for reads whose barcode is not in the passlist
     stats = stats.drop(index="CBnotInPasslist", errors="ignore")
     stats.index = stats.index.astype(str)
-    return compute_percentages(stats["genomeU"].to_numpy(), stats["intronic"].to_numpy(),
-                               index=stats.index)
+    mapped = stats["genomeU"].to_numpy()
+    if "genomeM" in stats.columns:
+        mapped = mapped + stats["genomeM"].to_numpy()
+    else:
+        print(f"Warning: no 'genomeM' column in {path}; the intronic percentage is over "
+              "uniquely mapped reads only and can exceed 100 %", file=sys.stderr)
+    return compute_percentages(mapped, stats["intronic"].to_numpy(), index=stats.index)
 
 
 def load_velocyto_unspliced(solo_dir):
@@ -226,7 +235,7 @@ def save_metrics(df, out_dir, prefix):
 PCT_COLUMNS = ("IntronicPercent", "UnsplicedPercent", "MTPercent", "rRNAPercent")
 
 AXIS_LABELS = {
-    "IntronicPercent": "Intronic reads (% of uniquely mapped reads)",
+    "IntronicPercent": "Intronic reads (% of mapped reads)",
     "UnsplicedPercent": "Unspliced UMIs (%, velocyto)",
     "MTPercent": "mtDNA reads (% of mapped reads)",
     "rRNAPercent": "rRNA reads (% of mapped reads)",

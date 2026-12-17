@@ -1,0 +1,80 @@
+name: Environments and containers
+# Checks that every module's environment.yml still solves and that its container
+# references still resolve. Channels and registries change while the repository
+# does not, so this also runs every week.
+on:
+  schedule:
+    # Mondays 05:00 UTC, against the default branch (main)
+    - cron: "0 5 * * 1"
+  pull_request:
+    branches: [main]
+    paths:
+      - "modules/**/environment.yml"
+      - "modules/**/main.nf"
+      - "tests/checks/conda_envs.sh"
+      - "tests/checks/containers.sh"
+      - ".github/workflows/envs.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NO_COLOR: "1"
+
+jobs:
+  containers:
+    name: Container references
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out pipeline code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Registry lookups of the docker images, no layers downloaded, plus the
+      # 'coverage' case (every module with an environment.yml has a container).
+      # The oras:// images of singularity/apptainer are reported as skipped:
+      # they cannot be checked without pulling them.
+      - name: Check the container references
+        run: bash tests/run_tests.sh containers -- --profiles docker --depth manifest
+
+      - name: Upload test logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: containers-logs
+          path: tests/.logs/
+          retention-days: 14
+
+  conda:
+    name: Conda environments
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - name: Check out pipeline code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install micromamba
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+        with:
+          init-shell: bash
+
+      # Resolves every environment.yml without installing it: catches unsolvable
+      # pins and packages dropped from a channel, not broken packages
+      - name: Solve every module environment
+        run: bash tests/run_tests.sh --strict conda_envs -- --profiles micromamba --solve-only --jobs 4
+
+      - name: Upload test logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: conda-envs-logs
+          path: tests/.logs/
+          retention-days: 14

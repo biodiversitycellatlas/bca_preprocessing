@@ -80,12 +80,12 @@ def parse_command_line_arguments(
 # they are summed over the called cells (CellReads.stats rows of the filtered
 # barcodes); sci-rocket writes the same columns from its own per-sample totals.
 # "mtDNA" names where the read maps -- the mitochondrial genome -- not the molecule.
-COL_EXONIC = "% exonic reads (of uniquely mapped reads, called cells)"
-COL_INTRONIC = "% intronic reads (of uniquely mapped reads, called cells)"
-COL_INTERGENIC = "% intergenic reads (of uniquely mapped reads, called cells)"
-COL_MTDNA = "% mtDNA reads (of uniquely mapped reads, called cells)"
-COL_EXONIC_AS = "% exonic antisense reads (of uniquely mapped reads, called cells)"
-COL_INTRONIC_AS = "% intronic antisense reads (of uniquely mapped reads, called cells)"
+COL_EXONIC = "% exonic reads (of mapped reads, called cells)"
+COL_INTRONIC = "% intronic reads (of mapped reads, called cells)"
+COL_INTERGENIC = "% intergenic reads (of mapped reads, called cells)"
+COL_MTDNA = "% mtDNA reads (of mapped reads, called cells)"
+COL_EXONIC_AS = "% exonic antisense reads (of mapped reads, called cells)"
+COL_INTRONIC_AS = "% intronic antisense reads (of mapped reads, called cells)"
 
 
 # ---------------------------------------------------------------------------
@@ -212,9 +212,18 @@ def load_secondderiv_stats(matrix_dir: Path) -> Dict[str, object]:
 
     Returns ``{}`` unless ``cellfilter_method = "second_derivative"`` was used, in
     which case the mapper's own cell set was replaced and these values describe
-    the cells that were actually retained.
+    the cells that were actually retained. ``"published_barcodes"`` replaces it as
+    well, with the cells of a published list, and writes the same statistics to
+    ``filtered_published`` instead (see ``cell_call_dir``).
     """
-    return _read_first_json(sorted((matrix_dir / "filtered_secondderiv").glob("*secondderiv_statistics.json")))
+    return _read_first_json(sorted((matrix_dir / "filtered_secondderiv").glob("*secondderiv_statistics.json"))
+                            + sorted((matrix_dir / "filtered_published").glob("*_published_statistics.json")))
+
+
+def cell_call_dir(matrix_dir: Path, stats: Dict[str, object]) -> Path:
+    """The directory holding the matrix of the cells *stats* describe (load_secondderiv_stats)."""
+    published = stats.get("cell_call") == "published_barcodes"
+    return matrix_dir / ("filtered_published" if published else "filtered_secondderiv")
 
 
 def load_matrix_stats(gene_dir: Path) -> Dict[str, object]:
@@ -339,7 +348,7 @@ def add_cellreads_metrics(read_stats: Path, barcodes: Path) -> Dict[str, str]:
     Compute CellReads-derived percentages as strings with '%' suffix.
 
     Percentages are computed over the called cells only (the barcodes in
-    *barcodes*), against ``genomeU`` as the denominator. Note that ``mito``
+    *barcodes*), against ``genomeU + genomeM`` as the denominator. Note that ``mito``
     overlaps ``exonic``/``intronic`` -- it is a chromosome-level flag, not a
     separate region category -- so it is reported alongside them rather than
     summed into a total.
@@ -371,12 +380,13 @@ def add_cellreads_metrics(read_stats: Path, barcodes: Path) -> Dict[str, str]:
         filtered_df = stats_df.loc[stats_df.index.intersection(filtered_cbs)]
         summed = filtered_df.sum(numeric_only=True)
 
-        # STARsolo records the region flags (exonic / intronic / exonicAS /
-        # intronicAS / mito) only for reads with a unique genomic alignment, so
-        # genomeU is the denominator. Including genomeM would add multimapped
-        # reads that can never appear in any numerator, deflating every
-        # percentage and inflating the intergenic residual below.
-        genome_total = summed.get("genomeU", 0) or None
+        # STARsolo sets the region flags (exonic / intronic / exonicAS /
+        # intronicAS / mito) from all of a read's alignments, so multimapping
+        # reads are flagged too, and the denominator is every mapped read:
+        # genomeU (unique) plus genomeM (multimapping). Over genomeU alone every
+        # percentage was inflated, and the intergenic residual below could go
+        # negative. The four region flags are exclusive, so it cannot now.
+        genome_total = (summed.get("genomeU", 0) + summed.get("genomeM", 0)) or None
 
         out: Dict[str, str] = {}
 
@@ -484,8 +494,8 @@ def parse_scirocket_run(js_path: Path) -> List[Dict[str, object]]:
         intronic_as = stats.get("total_intronicAS_reads", 0)
 
         # exonic / intronic / intergenic / exonicAS / intronicAS are mutually
-        # exclusive region categories that partition the uniquely-mapped genomic
-        # reads, so together they are the denominator. mito is a chromosome-level
+        # exclusive region categories that partition the mapped genomic reads,
+        # so together they are the denominator. mito is a chromosome-level
         # flag that overlaps them -- a mitochondrial read is also exonic or
         # intronic -- so including it would count those reads twice and deflate
         # every percentage. It is reported against the same denominator instead.
@@ -1003,7 +1013,7 @@ def process_star_samples(
         # only, so the cell set comes from the matrix that FILTER_MATRICES wrote.
         sd_stats = load_secondderiv_stats(gene_dir)
         if sd_stats:
-            filt_barcodes = gene_dir / "filtered_secondderiv" / "filtered" / "barcodes.tsv.gz"
+            filt_barcodes = cell_call_dir(gene_dir, sd_stats) / "filtered" / "barcodes.tsv.gz"
         else:
             filt_barcodes = gene_dir / "filtered" / "barcodes.tsv.gz"
 
@@ -1016,9 +1026,9 @@ def process_star_samples(
             )
 
         if sd_stats:
-            row["UMI cutoff used for cell calling"] = sd_stats.get(
-                "umi_threshold_applied", row.get("UMI cutoff used for cell calling")
-            )
+            # None for a published cell list, which has no cutoff: STARsolo's own stays shown
+            if sd_stats.get("umi_threshold_applied") is not None:
+                row["UMI cutoff used for cell calling"] = sd_stats["umi_threshold_applied"]
             for key, col_name in (
                 ("estimated_cells", "N cells"),
                 ("median_umis_per_cell", "Median UMI Counts per Cell"),

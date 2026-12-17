@@ -34,7 +34,9 @@ Outputs, under ``--prefix``:
 
     _mc2_cells.h5ad       every called cell: X raw counts, obs['metacell'] plus the
                           per-cell QC, the doublet and CellSweep annotations,
-                          layers['cellsweep'] when present, uns['mc_fingerprint']
+                          layers['cellsweep'] when present, uns['mc_fingerprint'],
+                          obsm['X_mc_umap'] each cell's place on the metacells' UMAP
+                          (metacell_qc_summary.project_cells) when there is one
     _mc2_metacells.h5ad   one row per group: X summed raw UMIs over all genes, obs
                           the per-group QC and UMAP coordinates
     _mc_summary.json      the report's payload for this sample
@@ -96,7 +98,9 @@ def log_memory(stage):
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024 ** 2  # kB on Linux
     except (ImportError, OSError):
         peak = None
-    fmt = lambda v: "?" if v is None else f"{v:.1f} GB"
+    def fmt(v):
+        return "?" if v is None else f"{v:.1f} GB"
+
     logger.info(f"Memory after {stage}: {fmt(current)} resident, {fmt(peak)} peak")
 
 
@@ -338,7 +342,7 @@ def main():
     parser.add_argument("--target_metacell_umis", type=int, default=30000,
                         help="Metacell2's target UMIs per metacell (its own default is 160,000)")
     parser.add_argument("--random_seed", type=int, default=42)
-    parser.add_argument("--min_cell_umis", type=float, default=200)
+    parser.add_argument("--min_cell_umis", type=float, default=100)
     parser.add_argument("--max_cell_umis", type=float, default=None)
     parser.add_argument("--max_excluded_genes_fraction", type=float, default=None,
                         help="Metacell2's cap on excluded-gene UMIs per cell; off by default (see above)")

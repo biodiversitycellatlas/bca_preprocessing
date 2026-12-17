@@ -1,0 +1,74 @@
+name: Test suite
+# Runs tests/run_tests.sh: the checks that need no sequencing data (Groovy lib units,
+# bin/ scripts on synthetic fixtures, the reports' JavaScript, -preview DAG checks).
+# The slow checks run elsewhere: conda_envs and containers in envs.yml,
+# nextflow_versions in e2e.yml. doublet_detection needs R with scDblFinder and
+# runs only locally (see tests/README.md).
+on:
+  pull_request:
+    branches: [main, dev]
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test-suite:
+    name: Test suite (Nextflow ${{ matrix.nextflow }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # The manifest's minimum, which is also the CRG HPC's version, and the latest release
+        nextflow: ["25.10.4", "latest-stable"]
+    defaults:
+      run:
+        # Runs every step in the activated test environment
+        shell: bash -el {0}
+    env:
+      NO_COLOR: "1"
+      NXF_ANSI_LOG: "false"
+    steps:
+      - name: Check out pipeline code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+
+      - name: Install Nextflow
+        uses: nf-core/setup-nextflow@c66f1bfa2dc817ae23f4b34eaa26fa5f1453ca71 # v3.1.0
+        with:
+          version: ${{ matrix.nextflow }}
+          java-version: "21"
+
+      # dynamic_resources and published_barcodes take Nextflow from $NXF_HOME/framework
+      - name: Cache the Nextflow framework
+        run: nextflow -version
+
+      - name: Set up the test environment
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+        with:
+          environment-file: tests/environment.yml
+          cache-environment: true
+          init-shell: bash
+
+      # --strict: a case skipped for a missing tool fails the run, so a broken
+      # environment cannot pass unnoticed
+      - name: Run the test suite
+        run: |
+          bash tests/run_tests.sh --strict \
+            --exclude conda_envs,containers,nextflow_versions,doublet_detection
+
+      - name: Upload test logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-logs-nextflow-${{ matrix.nextflow }}
+          path: tests/.logs/
+          retention-days: 14

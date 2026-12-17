@@ -6,7 +6,6 @@ The original pipeline can be found at: https://github.com/odomlab2/sci-rocket/
 
 import logging
 import pandas as pd
-import numpy as np
 
 def init_logger():
     """

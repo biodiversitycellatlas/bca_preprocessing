@@ -8,7 +8,7 @@ process GENERATE_FILTERING_REPORT {
     time   { BcaResources.attemptTime(task, '30m') }
     memory { BcaResources.attemptMemory(task, BcaResources.scaledMemory(
         params.dynamic_memory?.GENERATE_FILTERING_REPORT,
-        [summaries, mt_rrna_metrics, antisense_metrics, cellreads_stats], 1, 10)) }
+        [summaries, mt_rrna_metrics, antisense_metrics, cellreads_stats, barcode_reads], 1, 10)) }
 
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
         'oras://community.wave.seqera.io/library/python:3.14.2--0bd36b5fd9edb930' :
@@ -21,6 +21,8 @@ process GENERATE_FILTERING_REPORT {
     path(antisense_metrics)
     val(cellreads_ids)
     path(cellreads_stats, stageAs: 'cellreads*/*')
+    val(barcode_reads_ids)
+    path(barcode_reads, stageAs: 'barcodereads*/*')
     path(template, stageAs: 'filtering_report_template.html')
     path(logo)
     val(expected_cells)
@@ -48,6 +50,10 @@ process GENERATE_FILTERING_REPORT {
     def cellreads_args = [cellreads_ids, cellreads].transpose()
         .collect { id, f -> "${id}=${f}" }
         .join(' ')
+    def barcode_reads_list = barcode_reads instanceof List ? barcode_reads : [barcode_reads]
+    def barcode_reads_args = [barcode_reads_ids, barcode_reads_list].transpose()
+        .collect { id, f -> "${id}=${f}" }
+        .join(' ')
     """
     generate_filtering_report.py \\
         --template ${template} \\
@@ -55,6 +61,7 @@ process GENERATE_FILTERING_REPORT {
         --mt_rrna_metrics ${mt_rrna_metrics} \\
         --antisense_metrics ${antisense_metrics} \\
         --cellreads_stats ${cellreads_args} \\
+        --barcode_reads ${barcode_reads_args} \\
         --expected_cells ${expected_cells.join(' ')} \\
         --attempted ${attempted.join(' ')} \\
         --gene_table_stats ${gene_table_stats} \\

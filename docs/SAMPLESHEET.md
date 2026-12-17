@@ -11,7 +11,8 @@ The samplesheet lists the samples of a run, where their reads are, and how they 
 5. [Several rows for one sample](#several-rows-for-one-sample)
 6. [Combining samples](#combining-samples)
 7. [Several protocols in one run](#several-protocols-in-one-run)
-8. [Examples](#examples)
+8. [Published cell lists](#published-cell-lists)
+9. [Examples](#examples)
 
 ---
 
@@ -43,6 +44,7 @@ More samplesheets are in [`examples/`](../examples/README.md) and under [Example
 | `cram` | No | Unaligned CRAM or BAM files, in place of the three FASTQ columns. See [CRAM input](#cram-input). |
 | `expected_cells` | Yes | A positive whole number: the cells you expect. STARsolo's cell filter uses it, and the second-derivative cell calling only to break ties (CellSweep only for alevin-fry under `"star_solocellfilter"`, where it draws its own cell/empty line). Both reports show it next to the cells called. See [Cell calling](CONFIGURATION_PARAMETERS.md#cell-calling). |
 | `manual_cutoff` | With `cellfilter_method = "manual_cutoff"` | The UMI threshold of the sample's cells. With that method every sample needs one, or the run stops. With any other method the column is ignored, with a warning. |
+| `published_barcodes` | With `cellfilter_method = "published_barcodes"` | A file listing the cells a publication kept for this sample. Under that method these are the sample's cells. Under any other method the cells are called as usual, and the list marks which of them were published. See [Published cell lists](#published-cell-lists). |
 | `p5` | OAK, sci-RNA-seq3, ScaleBio | Depends on the protocol, see [Columns per protocol](#columns-per-protocol). |
 | `p7` | OAK, sci-RNA-seq3 | Depends on the protocol, see [Columns per protocol](#columns-per-protocol). |
 | `rt` | Parse, sci-RNA-seq3, ScaleBio; optional for SPLiT-seq | The sample's reverse-transcription wells or barcodes, in the protocol's notation. |
@@ -157,7 +159,7 @@ Unaligned CRAMs need no reference. For reference-compressed CRAMs, set `cram_ref
 Rows with the same `sample` name are merged before mapping: their reads are mapped as one sample. Use this for rows that hold **the same cells**, such as the lanes of a library or a top-up sequencing of it.
 
 - `expected_cells`, `manual_cutoff`, `p5`, `p7` and `rt` are taken from the sample's first row.
-- `qc_report` and `filtering_report` must be the same in every row of a sample.
+- `qc_report`, `filtering_report` and `published_barcodes` must be the same in every row of a sample.
 - A sample's rows must all use FASTQs or all use CRAMs.
 
 Rows that hold **different cells** must not share a name, see [Combining samples](#combining-samples).
@@ -273,6 +275,90 @@ bc_whitelist:
 - The variants of 10x Genomics (`10xv2`-`10xv4`), BD Rhapsody and MARS-seq can be mixed. The other platforms take run-wide inputs (ScaleBio's barcode lists, Parse's well list, the one `seqspec_file`), so a run holds at most one Parse, one ScaleBio and one seqspec protocol, which can be combined with any of the others.
 - One STAR index is built for all samples. sci-RNA-seq3 asks for other index settings than the other protocols, so a run that mixes it with them needs `star_genomeSAindexNbases` and `star_genomeSAsparseD` set. alevin-fry builds one salmon index per k-mer length the protocols need (ScaleBio uses 23), published as `salmon_index_k<k>`.
 - The run's protocols must all fit one `cram_type` when samples are read from CRAMs.
+
+
+## Published cell lists
+
+A publication's cell barcodes can be given per sample, in a `published_barcodes` column, to reproduce the cells it used:
+
+```csv
+sample,fastq_cDNA,fastq_BC_UMI,expected_cells,published_barcodes
+hoih23_1,data/H23_1_R2.fastq.gz,data/H23_1_R1.fastq.gz,4000,lists/H23_1.cells.tsv
+```
+
+The list is used in one of two ways, chosen by [`cellfilter_method`](CONFIGURATION_PARAMETERS.md#cell-calling):
+
+| `cellfilter_method` | Cells | What the list adds |
+|---------------------|-------|--------------------|
+| `"published_barcodes"` | Exactly the listed cells that have a UMI in the sample, for both mappers. No knee or cutoff is searched for. Every sample needs a list, or the run stops. | Each listed cell carries its published annotation. |
+| Any other method | Called as usual. Samples without a list are fine. | A column marking each cell as in the list or not, and the published annotation of the listed cells. The filtering report can colour cells by these and can keep only the listed cells. |
+
+CellSweep, doublet detection, Metacell2 and the reports run on the cells either way. The added columns are described in [output](output.md#anndata-conversion).
+
+### The file
+
+One file per sample, plain or gzipped:
+- **A plain list:** one barcode per line. A header line such as `barcode` or `cell_id` is allowed.
+- **A table:** tab- or comma-separated, barcodes in the first column, a header naming the columns. A header one field shorter than the rows, as R's `write.table` writes, is also read.
+
+Barcodes:
+- A trailing `-1` (any `-<digits>`) is removed, so Cell Ranger and Seurat barcodes match the pipeline's.
+- They must be spelled as the sample's barcodes are. A library prefix such as `H23_1_ACME_10x_10kc_` is not removed; take it off before the run, see the example below. Barcodes of several parts may be written with or without `_` between them.
+- A barcode listed twice is an error. After a prefix is removed, a duplicate usually means the file holds several libraries.
+
+Table columns:
+- Every column after the first becomes an annotation, for example `cell_type`. Empty values and `NA` are allowed.
+- A `color` or `colour` column gives the colour of the first annotation's categories. `<column>_color` gives the colours of `<column>`. Hex codes (`#CD6600`), and CSS and R colour names (`darkorange3`), are accepted. A category with two colours, or a value that is not a colour, leaves the palette out, with a warning; the report then uses its own colours.
+
+### How many cells must match
+
+At least half of the listed barcodes must be among the sample's barcodes (`published_barcodes_min_match`, default `0.5`), or the step stops. Its error names the likely cause: a prefix left on, other characters than A, C, G, T and N, or barcodes of another length. When fewer than all match, the counts are in `<id>_published_match.json` with examples of barcodes that were not found (filter mode), and in the AnnData object's `.uns["published_barcodes"]`.
+
+- Under `"published_barcodes"`, listed cells without a single UMI are left out and counted. This can happen when the publication was counted against another reference.
+- alevin-fry keeps every barcode on its whitelist for the list to pick from. A protocol without a whitelist falls back to alevin-fry's knee, which can drop listed cells.
+
+### From a table of several libraries
+
+Supplementary cell tables usually hold all the libraries of a species in one file, each cell named `<library>_<barcode>`. [`bin/published_lists_from_table.py`](../bin/published_lists_from_table.py) splits such a table into one list per sample. It needs only Python 3, no packages.
+
+```bash
+bin/published_lists_from_table.py --table GSE234601_Hhon.umimatrix.cell_annotations.tsv.gz \
+    --samplesheet hoihon01.csv --outdir published_lists/hoihon01 \
+    --samplesheet_out hoihon01.published.csv
+```
+
+- **Barcode:** the run of `A`, `C`, `G`, `T`, `N` that ends each cell name, with its `-1`. Everything before it is the library. Another barcode form needs `--barcode_regex`.
+- **Library to sample:** a library belongs to the sample whose FASTQ (or CRAM) folder or file name it starts with. `H13_4_ACME_10x_10kc_AAACCCAAGAGAAGGT-1` goes to the sample read from `H13_4_ACME_10x/H13_4_ACME_10x_S1_L001_R2_001.fastq.gz`. A folder that holds several samples' files names none of them. `--map LIBRARY=SAMPLE` assigns a library named otherwise.
+- **A table of one library:** its cells carry no library prefix, so no sample can be told from them. `--sample SAMPLE` gives every cell to that sample, and `--samplesheet_out` fills in its column as above.
+- **Output:** `<outdir>/<sample>.published.tsv.gz` for each sample with cells, with the table's columns (`cell_type`, `color`, ...). `--samplesheet_out` writes the samplesheet again with `published_barcodes` filled in.
+- **Warnings:** a library that matches no sample, and a sample that gets no cell. A library of two species, is in both species' tables, each holding only the cells assigned to that species. Its other cells are therefore not in the list. A sample may get no cell at all, if the publication did not use that library.
+
+### Adding a list to a finished run
+
+A list given under any `cellfilter_method` other than `"published_barcodes"` only annotates the cells already called, so a finished run does not need mapping or cell calling again:
+
+| The run's work directory | Do |
+|--------------------------|----|
+| Still there | Add the column and run again with `-resume`. The lists are not part of a task's `meta`, so only `MTX_TO_H5AD` and the steps after it run again (metacells, the reports). |
+| Gone | Run [`bin/annotate_published_results.py`](../bin/annotate_published_results.py) on the results directory. Nothing of the pipeline runs again. |
+
+```bash
+bin/annotate_published_results.py --results <outdir> --samplesheet hoihon01.published.csv --dry_run
+bin/annotate_published_results.py --results <outdir> --samplesheet hoihon01.published.csv
+```
+
+`annotate_published_results.py` changes the results in place, as a run given the lists would have written them:
+- `anndata/<id>/<id>.h5ad`, `metacells/<id>/<id>_mc2_cells.h5ad` and `_group_cells.h5ad`, and `metacell_filtering/<id>/<id>_final/<id>_final.h5ad` gain the list's columns. Only their `obs` and the list's `uns` entries are rewritten, so counts and layers stay as they were.
+- `metacells/<id>/<id>_mc_summary.json` is rebuilt. The metacells and the cells are the run's own, and its `fingerprint` does not change, so a selection already exported from the report still applies.
+- `filtering_report.html` is rebuilt with the thresholds of the previous report. The previous report is kept as `filtering_report.before_published.html`.
+
+Notes:
+- The samplesheet's sample names must be those of the run.
+- Every list is matched before anything is written. A list that matches none of its sample's cells stops the script, and nothing changes. `--dry_run` only prints how each list matched.
+- A sample without a list loses the annotation an earlier pass gave it, so running it again with the same samplesheet changes nothing.
+- It needs anndata and h5py: use the environment of the `METACELL2` module, e.g. its container or [`modules/local/tools/metacells/run/environment.yml`](../modules/local/tools/metacells/run/environment.yml).
+
+To change which cells are called, for example to keep only the listed cells, run with `cellfilter_method = "published_barcodes"` and [`run_method = "post_mapping"`](usage.md#re-running-after-mapping-post_mapping). This repeats cell calling and everything after it, but not mapping.
 
 
 ## Examples

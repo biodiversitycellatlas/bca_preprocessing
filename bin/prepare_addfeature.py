@@ -196,7 +196,7 @@ def classify(records, loci, lengths, hashes, slices):
 
 def classify_linked(name, seq, loci, lengths, slices):
     """Kept or duplicate, from the base loci the added GTF names like *name*."""
-    base_loci = sorted(l for l in loci if l[0] in lengths)
+    base_loci = sorted(locus for locus in loci if locus[0] in lengths)
     for contig, start, end, strand in base_loci:
         region = slices.get((contig, start, end), "")
         if strand == "-":

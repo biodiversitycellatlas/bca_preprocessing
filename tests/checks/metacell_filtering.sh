@@ -461,6 +461,7 @@ step "report.run" report "$PYTHON" "$REPORT_TOOL" \
     --mt_rrna_metrics "$FIX/S1_starsolo_mt_rrna_metrics.txt" \
     --antisense_metrics "$FIX/S1_starsolo_antisense_metrics.txt" \
     --cellreads_stats "S1_starsolo=$FIX/S1_starsolo_CellReads.stats" \
+    --barcode_reads "S1_starsolo=$FIX/S1_starsolo_barcode_reads.tsv.gz" \
     --max_mito_pct 20 --max_doublet_pct 50 --min_gene_umis 2 \
     --pfam_presets '^Ribosomal;^PF00125' --version test \
     --gene_table_stats "$WORKDIR/gene_table_stats.json" \
@@ -557,6 +558,62 @@ assert "report_payload.cell_reads" \
         f\"{len(c['S1_starsolo']['reads'])} cells with reads\"))({s['id']: s['cells'] for s in p['samples']}))($PAYLOAD_EXPR))" \
     "reads per cell, saturation 1 - UMIs / reads; borrowed by the alevin-fry run" \
     "$REPORT"
+
+# The raw barcodes behind the "UMIs per cell" card: every barcode of the CellReads.stats with
+# a UMI, empty droplets too, binned on log10 UMIs; the not-in-passlist row left out
+assert "report_payload.raw_umi_hist" \
+    "((lambda p: (lambda c: (lambda h: (
+        h['n_barcodes'] == len(F.barcodes()) + F.N_EMPTY and sum(h['counts']) == h['n_barcodes']
+        and h['counts'][0] == F.N_EMPTY + sum(1 for row in F.counts() if row.sum() == 1)
+        and h['source'] == 'S1_starsolo' and c['S1_alevinfry']['raw_umi_hist']['n_barcodes'] == h['n_barcodes'],
+        {k: h[k] for k in ('n_barcodes', 'source', 'step')}))(c['S1_starsolo']['raw_umi_hist']))(
+        {s['id']: s['cells'] for s in p['samples']}))($PAYLOAD_EXPR))" \
+    "every raw barcode with a UMI binned, empty droplets in the first bin; borrowed by the alevin-fry run" \
+    "$REPORT"
+
+# Each cell's place on the metacells' UMAP (project_cells): with the planted groups far apart,
+# every grouped cell lands nearest its own metacell, and every cell is placed
+assert "project_cells" \
+    "((lambda X, g: (lambda order: (lambda c: (lambda xy: (
+        np.isfinite(xy).all()
+        and all(min(c, key=lambda k: (xy[i, 0] - c[k][0]) ** 2 + (xy[i, 1] - c[k][1]) ** 2) == g[i]
+                for i in range(len(g)) if g[i] in c),
+        f'{int(np.isfinite(xy).all(axis=1).sum())} of {len(g)} cells placed'))(
+        qcs.project_cells(X, g, order, qcs.group_indicator(g, order) @ X,
+                          pd.DataFrame({'x': [c[k][0] for k in F.GROUPS], 'y': [c[k][1] for k in F.GROUPS]}, index=F.GROUPS),
+                          np.ones(X.shape[1], bool))))(
+        dict(zip(F.GROUPS, [(0, 0), (10, 0), (0, 10)]))))(qcs.group_order(g)))(
+        __import__('scipy.sparse').sparse.csr_matrix(F.counts()), np.asarray(F.groups(), dtype=object)))" \
+    "each cell placed among the metacells most like it, nearest its own" \
+    ""
+
+# Each cell's mapped, mtDNA and rRNA reads from CALC_READ_METRICS' barcode reads, joined by
+# barcode: the only source of a cell's rRNA share, as rRNA regions are never counted genes.
+# The alevin-fry run borrows them as it borrows the reads.
+assert "report_payload.cell_mt_rrna" \
+    "((lambda p: (lambda c: (
+        [list(t) for t in zip(c['S1_starsolo']['mapped_reads'], c['S1_starsolo']['mt_reads'], c['S1_starsolo']['rrna_reads'])]
+            == [list(t) for t in F.cell_mt_rrna_reads()]
+        and c['S1_starsolo']['mt_rrna_source'] == 'S1_starsolo'
+        and c['S1_alevinfry']['rrna_reads'] == c['S1_starsolo']['rrna_reads']
+        and c['S1_alevinfry']['mt_rrna_source'] == 'S1_starsolo'
+        and p['reference']['mt_contig'] is not None and 'gtf_contigs' in p['reference'],
+        f\"{len(c['S1_starsolo']['rrna_reads'])} cells with rRNA reads\"))({s['id']: s['cells'] for s in p['samples']}))($PAYLOAD_EXPR))" \
+    "mapped, mtDNA and rRNA reads per cell, borrowed by the alevin-fry run; the gene table's mt_contig carried" \
+    "$REPORT"
+
+# A pooled group's cells are looked up in their own member's barcode reads, under the
+# barcode without the '<sample>:' prefix; a member without a file leaves its cells None
+assert "report.group_mt_rrna" \
+    "((lambda g: (lambda r: (r[0] == [F.cell_mt_rrna_reads()[0][0], None, F.cell_mt_rrna_reads()[1][0]]
+                            and r[2][1] is None and r[3] == 'S1_starsolo', str(r)))(
+        (__import__('logging').disable(__import__('logging').CRITICAL),
+         g.group_cell_mt_rrna([{'id': 'S1_starsolo'}, {'id': 'S2_starsolo'}],
+                              ['S1:' + F.barcodes()[0], 'S2:X', 'S1:' + F.barcodes()[1]], [0, 1, 0],
+                              {'S1_starsolo': A[0]}, {}))[1]))(
+        __import__('generate_filtering_report')))" \
+    "each member's cells in its own file; a member without one stays None" \
+    "$FIX/S1_starsolo_barcode_reads.tsv.gz"
 
 # A CellReads.stats holding too few of a sample's cells names barcodes another way: unused.
 # The tool logs to stdout, which would land before the verdict, so logging is off here.
@@ -744,20 +801,78 @@ if [[ "$HAVE_NODE" -eq 1 ]]; then
         "dragging the threshold lines and clicking a bar move the thresholds, each line its own" \
         "$PANEL"
 
-    # The co-expression views: the r cut-off line drags and clamps, on the co-expressed genes'
-    # bars and on the curve; a curve point, a bar, a heatmap square and the finder (by name)
-    # open their gene; the band's upper end drags and the lower pushes it; a gene let go stays
-    # let go, and a plot cleared meanwhile binds its events again; the selected domain's head
-    # button takes it off the blacklist and puts it back; the gene table's top co-expressed
-    # genes are the curve's first; r is Pearson's; a top gene's share over one metacell is its
-    # CP10k there; blacklisting the module adds kept genes only
+    # The co-expression views: the r cut-off line drags and clamps on the curve; a curve point,
+    # a heatmap square and the finder (by name) open their gene; the band's upper end drags
+    # and the lower pushes it; a gene let go stays let go, and a plot cleared meanwhile binds
+    # its events again; the selected domain's head button takes it off the blacklist and puts
+    # it back; the gene table's top co-expressed genes are the curve's first; r is Pearson's;
+    # a top gene's bar over one metacell is its CP10k there, over two their mean, with the
+    # UMIs that makes; blacklisting the module adds kept genes only
     assert "report_js.coexpression" \
         "((lambda c: (c == {'cut': 0.46, 'fallback': True, 'clamped': 1, 'curve_cut': 0.33, 'curve_open': True,
-                            'bar_open': True, 'pearson': True, 'heatmap': True, 'pick': True, 'table': True,
+                            'pearson': True, 'heatmap': True, 'pick': True, 'table': True,
                             'band': True, 'domain': True, 'shares': True, 'module': True, 'deselect': True,
                             'rebind': True},
                        c))(load(A[0])['coexp']))" \
         "co-expressed genes, curve and heatmap over every real metacell when too few are kept" \
+        "$PANEL"
+
+    # With no gene open (the default) the genes by total UMIs take the curve's place, the
+    # heatmap's genes circled; a box over genes narrows the heatmap and the domains to them,
+    # Reset gives every gene back; a finder expression lists the matching domains' genes
+    assert "report_js.gene_views" \
+        "((lambda v: (v == {'default_none': True, 'gene_open': True, 'highlight': True, 'range': True,
+                            'reset': True, 'regex': True, 'map_apart': True}, v))(load(A[0])['gene_views']))" \
+        "no gene open by default; total UMIs per gene picks the heatmap's genes and their domains" \
+        "$PANEL"
+
+    # The cell scatter counts the cells inside its window, all of them unzoomed
+    assert "report_js.cells_in_view" \
+        "((lambda v: (v['all_inside'] and v['zoomed'] == v['direct'] and 0 < v['zoomed'] < v['shown']
+                      and v['text'] == f\"{v['zoomed']:,} of {v['shown']:,} cells in view\", v))(load(A[0])['in_view']))" \
+        "the cell scatter says how many cells its window shows" \
+        "$PANEL"
+
+    # The QC plot's colourings: the status by default, then every metric it offers; the
+    # pooled-free fixture offers no member colouring and, without a list, no annotation
+    assert "report_js.qc_colourings" \
+        "((lambda q: (all(c['status'] and not any(k == 'member' or k.startswith('pub:') for k in c)
+                          and sum(k.startswith('m:') for k in c) >= 4
+                          and all(len(c[k]) >= 1 for k in c) for c in q.values()) and len(q) > 0,
+                      {s: sorted(c) for s, c in q.items()}))(load(A[0])['qc_colourings']))" \
+        "the QC plot colours by status or by any of its metrics" \
+        "$PANEL"
+
+    assert "report_js.qc_legend" \
+        "((lambda q: (len(q) > 0 and all(q.values()), q))(load(A[0])['qc_legend']))" \
+        "a group hidden from the QC plot's legend stays hidden through a redraw, and shows again" \
+        "$PANEL"
+
+    # The marker heatmap's fold-change view: without an annotation it keeps the enrichment
+    # view's rows and columns, its values the fold change over the gene's median metacell
+    assert "report_js.heatmap_fc" \
+        "((lambda h: (len(h) > 0 and all(not v['annotated'] and v['same_as_lfc'] and v['fc_direct']
+                                         for v in h.values()), h))(load(A[0])['heatmap_fc']))" \
+        "the fold-change heatmap without an annotation: the markers, as fold change" \
+        "$PANEL"
+
+    # The metacells' per-caller doublet shares, whitelist share and cells filtered match a
+    # direct count; the UMIs card has the raw barcodes behind it; the heatmap a strip of the
+    # cells filtered; the co-expression bars their sum
+    assert "report_js.views" \
+        "((lambda v: (len(v) > 0 and all(x['per_caller'] and x['filtered'] and x['whitelist'] and x['filtered_rule']
+                                         and x['raw_background'] and x['heat_filtered_strip'] and x['heat_strip_iff_filtered'] and x['coexp_sum']
+                                         for x in v.values()), v))(load(A[0])['views']))" \
+        "per-caller doublets, whitelist and filtered cells per metacell; raw barcodes and sum drawn; the filtered strip and its key only while cells are filtered" \
+        "$PANEL"
+
+    # The marker heatmap's columns are clustered (average linkage on 1 - r): three groups
+    # planted at interleaved positions come out as three runs, and each sample's columns are
+    # its real metacells, reordered
+    assert "report_js.heatmap_clustered" \
+        "((lambda h: (h['planted_runs'] == 3 and h['planted_all'] and len(h['samples']) > 0
+                      and all(v == {'clustered': True, 'same_set': True} for v in h['samples'].values()), h))(load(A[0])['heatmap']))" \
+        "the marker heatmap orders the metacells by average-linkage clustering" \
         "$PANEL"
 
     # Every sample has its own settings at each level. With S1_starsolo's gene level pending,

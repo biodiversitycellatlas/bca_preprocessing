@@ -52,7 +52,7 @@ import json
 import logging
 import re
 import sys
-from collections import OrderedDict, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 
 import pandas as pd
 
@@ -132,6 +132,22 @@ def parse_gtf(gtf_path):
 def flag_mito(genes, mt_contigs):
     contigs = set(mt_contigs)
     return {gid: g["chrom"] in contigs for gid, g in genes.items()}
+
+
+# Contig names that suggest a mitochondrial genome, offered first when no gene matched mt_contig
+MITO_NAME_RE = re.compile(r"mito|^chrm$|^mt$|^m$|_mt$|^mt_|mtdna|chrmt", re.IGNORECASE)
+N_CONTIG_EXAMPLES = 20
+
+
+def contig_examples(genes, n=N_CONTIG_EXAMPLES):
+    """
+    Up to *n* of the GTF's contigs, as the report lists them when no gene lies on
+    mt_contig: names that look mitochondrial first, then the contigs with fewest genes (a
+    mitochondrial genome carries a few dozen), then by name.
+    """
+    per_contig = Counter(g["chrom"] for g in genes.values())
+    order = sorted(per_contig, key=lambda c: (not MITO_NAME_RE.search(c), per_contig[c], c))
+    return order[:n], len(per_contig)
 
 
 def flag_rrna(genes, rrna_pattern):
@@ -456,8 +472,11 @@ def main():
     table = build_table(genes, is_mito, is_rrna, domains, names)
     table.to_csv(args.output, sep="\t", index=False)
 
+    gtf_contigs, n_gtf_contigs = contig_examples(genes)
     stats = {
         "gtf": args.gtf,
+        "gtf_contigs": gtf_contigs,
+        "n_gtf_contigs": n_gtf_contigs,
         "n_genes": len(table),
         "n_mito": int(table["is_mito"].sum()),
         "n_rrna": int(table["is_rrna"].sum()),

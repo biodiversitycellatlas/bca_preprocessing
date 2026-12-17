@@ -1,0 +1,6 @@
+# ruff, as the pre-commit hook runs it (.pre-commit-config.yaml): pyflakes (F) and
+# pycodestyle's error rules (E4, E7, E9), which catch mistakes. Without a selection,
+# ruff also applies its style rules (annotations, f-strings, context managers ...),
+# which the existing scripts were not written to.
+[lint]
+select = ["E4", "E7", "E9", "F"]

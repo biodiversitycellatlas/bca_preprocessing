@@ -14,16 +14,19 @@ process STARSOLO_ALIGN {
     // same reads (prior_minutes, by base sample id) when that is known.
     // CPUs step up above a size in params.dynamic_cpus, and by default 8 while unset, and stay
     // the same on a retry. A retry doubles only what the failure called for: time after a
-    // wall-time kill (140), memory after an out-of-memory kill (137), both otherwise.
+    // wall-time kill (140), memory after an out-of-memory kill (137) or STAR's "not enough
+    // memory for BAM sorting" (exited as BcaResources.STAR_SORT_EXIT_CODE, see the script),
+    // both otherwise, and both on the third attempt. Memory also covers what STAR still holds when it sorts
+    // the BAM (held_per_gb in params.dynamic_memory, BcaResources.starMemory()).
     cpus   { BcaResources.tieredCpus(
         params.dynamic_cpus?.STARSOLO_ALIGN, [fastq_cDNA, fastq_BC_UMI], 1, 8) }
     time   { BcaResources.attemptTime(task,
         BcaResources.priorTime(params.dynamic_time?.STARSOLO_ALIGN, prior_minutes?.get(meta.base_id),
             BcaResources.scaledTime(params.dynamic_time?.STARSOLO_ALIGN, [fastq_cDNA, fastq_BC_UMI], 1, 7))) }
     memory { BcaResources.attemptMemory(task,
-        BcaResources.scaledMemory(
+        BcaResources.starMemory(
             bam_only ? params.dynamic_memory?.STARSOLO_ALIGN_BAM_ONLY : params.dynamic_memory?.STARSOLO_ALIGN,
-            [fastq_cDNA, fastq_BC_UMI], 1, 32, genome_index_files)) }
+            [fastq_cDNA, fastq_BC_UMI], 32, genome_index_files)) }
 
     // A third attempt: a sample that maps several times slower per GB than the time model
     // assumes needs more than one doubling
@@ -143,9 +146,12 @@ process STARSOLO_ALIGN {
     // If star_generateBAM is false, do not output BAM (omit --outSAMtype), 'bam_only' forces it back on.
     def outSAMtype_option = (params.star_generateBAM || bam_only) ? '--outSAMtype BAM SortedByCoordinate' : '--outSAMtype None'
 
-    // Calculated in BcaResources.bamSortRam(), which returns a note and the byte count.
-    // params.star_limitBAMsortRAM overrides whenever it is set to something non-zero.
-    def bamsort = BcaResources.bamSortRam(params.star_limitBAMsortRAM, task.memory, genome_index_files)
+    // Calculated in BcaResources.bamSortRam(), which returns a note and the byte count:
+    // the allocation less the index and what STAR still holds at sort time, estimated
+    // from the FASTQs. params.star_limitBAMsortRAM overrides whenever it is set to something non-zero.
+    def bamsort = BcaResources.bamSortRam(params.star_limitBAMsortRAM, task.memory, genome_index_files,
+        bam_only ? params.dynamic_memory?.STARSOLO_ALIGN_BAM_ONLY : params.dynamic_memory?.STARSOLO_ALIGN,
+        [fastq_cDNA, fastq_BC_UMI])
 
     // Mapping-rate check: STAR runs under bin/mapping_rate_guard.sh, which reads
     // Log.progress.out once mapping_rate_check_reads reads are processed, and Log.final.out
@@ -226,6 +232,7 @@ process STARSOLO_ALIGN {
     echo "SOLO_CELL_FILTER_ARGS: \${SOLO_CELL_FILTER_ARGS}"
 
     # Mapping step and generating count matrix using STAR
+    star_rc=0
     ${mapping_guard} STAR \\
         --runThreadN ${task.cpus} \\
         \${SOLO_TYPE_STRING} \\
@@ -249,7 +256,22 @@ process STARSOLO_ALIGN {
         --genomeChrSetMitochondrial ${params.mt_contig} \\
         --limitBAMsortRAM ${bamsort.bytes} \\
         --soloStrand ${star_soloStrand} \\
-        ${star_extraargs}
+        ${star_extraargs} \\
+        || star_rc=\$?
+
+    # STAR stops with "not enough memory for BAM sorting" when its largest sort bin is above
+    # --limitBAMsortRAM, with exit 102, as for a bad parameter. It is exited with
+    # ${BcaResources.STAR_SORT_EXIT_CODE} instead, which is retried with doubled memory and so
+    # a larger budget (lib/BcaResources.groovy). Every other exit, the mapping-rate check's
+    # included, passes through unchanged.
+    if [[ \$star_rc -ne 0 ]]; then
+        if grep -q "not enough memory for BAM sorting" ${meta.id}_Log.out 2>/dev/null; then
+            needed=\$(grep -m1 -o "Max memory needed for sorting = [0-9]*" ${meta.id}_Log.out | grep -o "[0-9]*\$" || true)
+            echo "STAR's largest sort bin (\${needed:-unknown} bytes) is above --limitBAMsortRAM ${bamsort.bytes}: exiting ${BcaResources.STAR_SORT_EXIT_CODE} to retry with more memory" >&2
+            exit ${BcaResources.STAR_SORT_EXIT_CODE}
+        fi
+        exit \$star_rc
+    fi
 
     # STAR insists on writing a raw matrix for the one feature it counted; nothing reads it
     # in this mode. Summary.csv and Barcodes.stats are kept as free QC on the alignment.

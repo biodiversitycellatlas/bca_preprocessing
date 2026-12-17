@@ -20,6 +20,7 @@ bash tests/run_tests.sh --list
 ```
 tests/
 ├── run_tests.sh                # entry point; discovers and runs the checks
+├── environment.yml             # every tool the checks use, as CI installs it
 ├── checks/                     # one file per check, discovered automatically
 │   ├── alevin_usa.sh
 │   ├── annotated_h5ad.sh
@@ -38,6 +39,7 @@ tests/
 │   ├── nextflow_versions.sh
 │   ├── parse_collapse.sh
 │   ├── parse_demux.sh
+│   ├── published_barcodes.sh
 │   ├── resource_efficiency.sh
 │   ├── sample_groups.sh
 │   ├── scalebio_demux.sh
@@ -61,6 +63,8 @@ tests/
     ├── make_group_fixture.py      # two samples of one filtering_report group, the
     │                              # second with every value shifted
     ├── make_metacell_fixture.py   # generates a sample with a planted metacell assignment
+    ├── make_published_fixture.py  # published cell lists in every format, and the matrices
+    │                              # they are matched against
     ├── make_seqspec_split_fixture.sh # split-barcode variant of the seqspec demo (e2e)
     ├── report_harness.js          # runs filtering_report.html's script to export a selection
     ├── make_trace_fixture.py      # generates synthetic runs with a known exponent
@@ -87,6 +91,34 @@ bash tests/checks/containers.sh --help
 
 The runner exits non-zero if any case failed, and prints the failures with a
 pointer to the relevant log.
+
+```bash
+# Every check except some
+bash tests/run_tests.sh --exclude conda_envs,containers
+
+# Also fail on any skipped case, except the ones allowed (a glob on CHECK/CASE)
+bash tests/run_tests.sh --strict --allow-skip 'metacell_filtering/mc2_smoke'
+```
+
+A check skips a case when a tool it needs is missing, so on a machine without it a run
+passes without having tested that case. `--strict` turns those skips into failures.
+
+## Continuous integration
+
+[`.github/workflows/tests.yml`](../.github/workflows/tests.yml) runs the suite on PRs
+to and pushes to `dev` and `main`, with `--strict`, on Nextflow 25.10.4 and on the
+latest release. It runs every check except `conda_envs` and `containers` (run weekly by
+[`envs.yml`](../.github/workflows/envs.yml)), `nextflow_versions` (the version matrix
+covers it) and `doublet_detection` (it needs R with scDblFinder). Its tools come from
+[`environment.yml`](environment.yml), which you can use locally as well:
+
+```bash
+micromamba create -n bca-tests -f tests/environment.yml
+micromamba run -n bca-tests bash tests/run_tests.sh --strict \
+    --exclude conda_envs,containers,nextflow_versions,doublet_detection
+```
+
+When a new check needs a tool, add it to `environment.yml`, or CI fails on the skip.
 
 ## `conda_envs`
 
@@ -585,6 +617,80 @@ from. A third sample, counted against a renamed gene, must be refused. Metacell2
 ```bash
 bash tests/run_tests.sh sample_groups
 bash tests/run_tests.sh sample_groups -- --python /path/to/env/bin/python --keep
+```
+
+## `published_barcodes`
+
+Checks the samplesheet's `published_barcodes` lists, from file to filtering report:
+
+- [`bin/published_barcodes.py`](../bin/published_barcodes.py) reads a list, matches it to a
+  sample's barcodes, and writes the cells to keep.
+- `secondderiv_filter_matrices.py` and `secondderiv_alevin.py` keep those cells
+  (`--cells`).
+- [`bin/mtx_to_h5ad.py`](../bin/mtx_to_h5ad.py) annotates the object.
+- [`bin/merge_group_h5ad.py`](../bin/merge_group_h5ad.py) pools the annotations of a group.
+- [`bin/filtering_report.html`](../bin/filtering_report.html) colours by them and exports the
+  `not_published` cells.
+- [`bin/apply_metacell_filter.py`](../bin/apply_metacell_filter.py) removes them.
+- [`bin/published_lists_from_table.py`](../bin/published_lists_from_table.py) splits a table of
+  several libraries into one list per sample.
+- [`bin/annotate_published_results.py`](../bin/annotate_published_results.py) adds lists to a
+  finished run's results.
+
+Each link can go wrong without raising:
+
+- a `-1` suffix or a library prefix left on matches no cell;
+- an annotation is carried by position and lands on the wrong cell;
+- a GEO table, whose header is one field short, is read as a plain list;
+- the report colours a group under the wrong category.
+
+[`lib/make_published_fixture.py`](lib/make_published_fixture.py) writes one list in every
+accepted form, plus lists that must be refused:
+
+- forms read: plain, gzipped, with a header, a GEO/R table with R colour names, comma-separated;
+- refused: a duplicate, a prefix left on, a ragged row, an empty file;
+- palettes that must be dropped with a warning: an unknown colour, a category given two colours.
+
+It also writes both mappers' raw matrices, a multi-gene matrix and `CellReads.stats`. The fixture
+writes the expected cells as functions of the planted indices, and the cases compare by barcode.
+
+The report cases run the page's own script through
+[`lib/report_harness.js`](lib/report_harness.js), and are skipped without node. The
+Nextflow cases run `-preview` on `examples/10x` with a generated samplesheet, in both modes and
+for every version in `--nxf-versions`. They check which cell call the DAG holds, and that a
+sample without a list (in filter mode) and a missing list file both stop the run with the
+sample's name.
+
+The `table` cases split an R-form table of three libraries. One library is named by its FASTQ
+folder, one by its file name in a folder shared with another sample, and one by no sample.
+They check that:
+
+- each sample gets exactly its cells, annotations and colours, and `H2_1` does not take `H2_10`;
+- the unmatched library and the sample without cells are named;
+- `--map` and `--samplesheet_out` work;
+- `--sample` gives a table of one library, its cells without a prefix, to the sample named.
+
+The `finished` cases build a finished run's results without lists (`anndata/`, a single and a
+pooled `metacells/` run, a `metacell_filtering/` object, read metrics, a report), and a
+reference made the same way with the lists. `annotate_published_results.py` must make the
+results equal the reference:
+
+- every h5ad's published columns and `uns`, by cell;
+- the summaries, whole, fingerprints included;
+- the report, which keeps the run's thresholds, version and expected cells.
+
+They also check that:
+
+- counts, layers and the velocity object stay untouched;
+- `--dry_run` and a list that matches nothing write nothing;
+- a second pass changes nothing;
+- a sample whose list is taken out loses its annotation.
+
+```bash
+bash tests/run_tests.sh published_barcodes -- --python /path/to/env/bin/python
+bash tests/run_tests.sh published_barcodes -- --python /path/to/env/bin/python \
+    --nxf-versions 25.10.9,26.10.3 --keep
+bash tests/run_tests.sh published_barcodes -- --no-nextflow
 ```
 
 ## `scalebio_demux`
