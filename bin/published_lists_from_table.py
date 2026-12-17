@@ -27,6 +27,8 @@ A/C/G/T/N at the end, with its '-1'), and the prefix is matched to a sample:
     --map       LIBRARY=SAMPLE pairs, tried first, for libraries named otherwise. A
                 library given several times goes to each sample named: two samples
                 that are the same cells (the library analysed twice) get the same list.
+    --sample    a table of one library, its cells named by barcode alone (or all with
+                the same prefix): every cell goes to this sample, nothing is matched.
 
 Each sample with cells gets ``<outdir>/<sample>.published.tsv.gz``: a header
 (``barcode`` and the table's own columns, colours included) and one row per cell, the
@@ -239,10 +241,11 @@ def split_name(name, barcode_re):
     return name[:m.start()].rstrip(KEY_BOUNDARY), m.group(0)
 
 
-def split_table(names_rows, keys, mapping, barcode_re):
+def split_table(names_rows, keys, mapping, barcode_re, only_sample=None):
     """
-    ``(per_sample, unmatched, no_barcode)``: ``{sample: [(barcode, values)]}`` in table
-    order, ``Counter`` of the prefixes no sample takes, and the names with no barcode.
+    ``(per_sample, unmatched, no_barcode, libraries)``: ``{sample: [(barcode, values)]}``
+    in table order, ``Counter`` of the prefixes no sample takes, the names with no barcode,
+    and ``{sample: [prefix, ...]}``. With ``only_sample`` every cell goes to that sample.
     """
     per_sample = OrderedDict()
     unmatched = Counter()
@@ -255,7 +258,10 @@ def split_table(names_rows, keys, mapping, barcode_re):
             continue
         prefix, barcode = parts
         if prefix not in library_of:
-            library_of[prefix] = match_library(prefix, keys, mapping) if prefix else None
+            if only_sample:
+                library_of[prefix] = (only_sample,)
+            else:
+                library_of[prefix] = match_library(prefix, keys, mapping) if prefix else None
         samples = library_of[prefix]
         if samples is None:
             unmatched[prefix] += 1
@@ -319,6 +325,9 @@ def main(argv=None):
     parser.add_argument("--map", action="append", default=[], metavar="LIBRARY=SAMPLE",
                         help="A table library and the sample it is, when no read file names it (repeatable; "
                              "a library given several times goes to each sample named)")
+    parser.add_argument("--sample", default=None,
+                        help="A table of one library: give every cell to this sample of the samplesheet, "
+                             "without matching names (not with --map)")
     parser.add_argument("--barcode_regex", default=DEFAULT_BARCODE_REGEX,
                         help=f"The barcode at the end of a cell name (default: {DEFAULT_BARCODE_REGEX!r})")
     parser.add_argument("--detected_samples", action="store_true",
@@ -330,9 +339,18 @@ def main(argv=None):
         barcode_re = re.compile(args.barcode_regex if args.barcode_regex.endswith("$") else args.barcode_regex + "$")
         fields, rows = read_samplesheet(args.samplesheet)
         mapping = parse_map(args.map)
+        if args.sample is not None:
+            if mapping:
+                raise TableError("--sample gives the whole table to one sample: leave out --map")
+            if args.sample not in {(row.get("sample") or "").strip() for row in rows}:
+                raise TableError(f"--sample {args.sample}: not a sample of {args.samplesheet}")
         keys = sample_keys(rows, mapping)
         names, names_rows = read_table(args.table)
-        per_sample, unmatched, no_barcode, libraries = split_table(names_rows, keys, mapping, barcode_re)
+        per_sample, unmatched, no_barcode, libraries = split_table(names_rows, keys, mapping, barcode_re,
+                                                                   only_sample=args.sample)
+        if args.sample is not None and len([p for p in libraries.get(args.sample, []) if p]) > 1:
+            logger.warning(f"--sample {args.sample}: the cell names carry several library prefixes "
+                           f"({', '.join(p for p in libraries[args.sample] if p)}); all are given to it")
         for sample, cells in per_sample.items():
             check_duplicates(sample, cells)
     except TableError as err:
@@ -345,7 +363,8 @@ def main(argv=None):
     for prefix, n in unmatched.most_common():
         if not prefix:
             logger.warning(f"{n} cells carry no library prefix, so no sample can be told from their names; "
-                           "left out. A table of one library is a list already: give it to its sample as it is.")
+                           "left out. A table of one library goes to its sample with --sample <sample>, or "
+                           "is a list already: give it to its sample as it is.")
             continue
         logger.warning(f"Library '{prefix}' ({n} cells) matches no sample of {args.samplesheet}; left out "
                        f"(--map {prefix}=<sample> assigns it)")

@@ -93,8 +93,8 @@ Cases:
   apply             apply_metacell_filter.py removes those cells
   table.*           a table of several libraries split into one list per sample by
                     FASTQ folder or file name ('H2_1' apart from 'H2_10'); a library
-                    of no sample and a sample without cells named; --map and
-                    --samplesheet_out
+                    of no sample and a sample without cells named; --map,
+                    --samplesheet_out, and --sample for a table of one library
   finished.*        annotate_published_results.py on a finished run's results (one
                     sample, one pooled group, a filtered object) gives the objects,
                     summaries and report of a run given the lists; counts and the
@@ -831,6 +831,26 @@ EOF
         "((lambda e, p: (p.barcodes == e['Plac02_mixed_10kc'], f'{len(p.barcodes)} cells'))(
             load(A[0] + '/expected.json'), pb.read_list(A[0] + '/lists_map/S_none.published.tsv.gz')))" \
         "--map gives a library named otherwise to its sample" \
+        "$T"
+    # A table of one library, its cells named by barcode alone: --sample gives it to one sample
+    "$PYTHON" - "$T" <<'EOF' >> "$BCA_TEST_LOGDIR/published_barcodes_table_fixture.log" 2>&1
+import sys, gzip, json
+t = sys.argv[1]
+e = json.load(open(f"{t}/expected.json"))["H2_10_10kc"]
+with gzip.open(f"{t}/one_library.tsv.gz", "wt") as fh:
+    fh.write("cell\tcell_type\n")
+    fh.writelines(f"{b}\tT{i % 3}\n" for i, b in enumerate(e))
+EOF
+    step "table.sample" table_sample "$PYTHON" "$TABLE_TOOL" --table "$T/one_library.tsv.gz" --samplesheet "$T/sheet.csv" \
+        --outdir "$T/lists_sample" --samplesheet_out "$T/sheet_sample.csv" --sample S_none
+    assert "table.sample" \
+        "((lambda e, p, rows: (p.barcodes == e['H2_10_10kc']
+                              and {r['sample']: r['published_barcodes'] for r in rows}
+                                  == {'S_H2_1': '', 'S_H2_10': '', 'S_none': A[0] + '/lists_sample/S_none.published.tsv.gz'},
+                              f'{len(p.barcodes)} cells to S_none only'))(
+            load(A[0] + '/expected.json'), pb.read_list(A[0] + '/lists_sample/S_none.published.tsv.gz'),
+            list(__import__('csv').DictReader(open(A[0] + '/sheet_sample.csv')))))" \
+        "--sample gives a table of one library, without prefixes, to that sample" \
         "$T"
 }
 

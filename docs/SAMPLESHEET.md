@@ -329,10 +329,9 @@ bin/published_lists_from_table.py --table GSE234601_Hhon.umimatrix.cell_annotati
 
 - **Barcode:** the run of `A`, `C`, `G`, `T`, `N` that ends each cell name, with its `-1`. Everything before it is the library. Another barcode form needs `--barcode_regex`.
 - **Library to sample:** a library belongs to the sample whose FASTQ (or CRAM) folder or file name it starts with. `H13_4_ACME_10x_10kc_AAACCCAAGAGAAGGT-1` goes to the sample read from `H13_4_ACME_10x/H13_4_ACME_10x_S1_L001_R2_001.fastq.gz`. A folder that holds several samples' files names none of them. `--map LIBRARY=SAMPLE` assigns a library named otherwise.
+- **A table of one library:** its cells carry no library prefix, so no sample can be told from them. `--sample SAMPLE` gives every cell to that sample, and `--samplesheet_out` fills in its column as above.
 - **Output:** `<outdir>/<sample>.published.tsv.gz` for each sample with cells, with the table's columns (`cell_type`, `color`, ...). `--samplesheet_out` writes the samplesheet again with `published_barcodes` filled in.
-- **Warnings:** a library that matches no sample, and a sample that gets no cell. A library of two species, such as GSE234601's `H1H13_1`, is in both species' tables, each holding only the cells assigned to that species. Its other cells are therefore not in the list. A sample may get no cell at all, if the publication did not use that library.
-
-The tables of [GSE234601](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE234601) are `GSE234601_<species>.umimatrix.cell_annotations.tsv.gz` (`Hhon`, `HoiH23`, `Tadh`, `TrH2`), under `https://ftp.ncbi.nlm.nih.gov/geo/series/GSE234nnn/GSE234601/suppl/`. The count matrices next to them are not needed.
+- **Warnings:** a library that matches no sample, and a sample that gets no cell. A library of two species, is in both species' tables, each holding only the cells assigned to that species. Its other cells are therefore not in the list. A sample may get no cell at all, if the publication did not use that library.
 
 ### Adding a list to a finished run
 

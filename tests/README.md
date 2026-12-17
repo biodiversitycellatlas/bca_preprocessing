@@ -667,7 +667,8 @@ They check that:
 
 - each sample gets exactly its cells, annotations and colours, and `H2_1` does not take `H2_10`;
 - the unmatched library and the sample without cells are named;
-- `--map` and `--samplesheet_out` work.
+- `--map` and `--samplesheet_out` work;
+- `--sample` gives a table of one library, its cells without a prefix, to the sample named.
 
 The `finished` cases build a finished run's results without lists (`anndata/`, a single and a
 pooled `metacells/` run, a `metacell_filtering/` object, read metrics, a report), and a
