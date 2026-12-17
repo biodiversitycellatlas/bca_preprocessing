@@ -1,8 +1,10 @@
 # Ignore all .log and nextflow files
 *.log
-.next*
+.nextflow*
 .DS*
 .pyc
+.vscode/
+.ruff_cache/
 
 # Ignore all files in the following directories
 logs/*
