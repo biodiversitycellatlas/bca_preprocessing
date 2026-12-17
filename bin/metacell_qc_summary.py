@@ -37,6 +37,11 @@ carry their member in ``obs['sample']``, which adds ``sample.members`` (each mem
 samplesheet name, analytical id and cells), ``cells.member`` (each cell's index into
 those) and, per metacell, ``member_counts`` (its cells per member). A plain sample has
 none of the three.
+
+A sample annotated with a published cell list also carries ``cells.published_missed``:
+the listed cells the pipeline did not call (see published_missed), which the report
+looks up among the raw barcodes. They are not cells of the object, so nothing else in
+the summary, the fingerprint included, depends on them.
 """
 
 import argparse
@@ -72,6 +77,12 @@ MEMBER_COL = "sample"
 # cell is in it, and the list's own annotations, obs['published_<column>']
 PUBLISHED_COL = "in_published_list"
 PUBLISHED_PREFIX = "published_"
+# How the list matched, in uns (a pooled group: one per member, 'published_barcodes:<sample>'),
+# with the listed cells the object lacks under its 'not_in_object' (published_barcodes.annotate)
+PUBLISHED_UNS = "published_barcodes"
+PUBLISHED_NOT_IN_OBJECT = "not_in_object"
+# The colour of a category only the missed cells have, where the list's palette has none
+PUBLISHED_EXTRA_COLOUR = "#9a9a9a"
 MEMBERS_UNS = "group_members"
 
 SUMMARY_SCHEMA = "bca_metacell_summary"
@@ -643,6 +654,57 @@ def published_list_info(uns):
     return {"n_listed": total("n_listed"), "n_in_object": total("n_in_object")}
 
 
+def published_missed(uns, annotations, members=None):
+    """
+    The listed cells the object lacks (published_barcodes.annotate's 'not_in_object'):
+    ``{barcodes, member, annotations: {column: codes}}``, barcodes as the list spells them
+    ('<sample>:<barcode>' in a pooled group, as its cells are named), member each one's
+    index into ``members`` (None for a plain sample), and codes indices into the
+    categories of ``annotations`` (summarize_cells' published_annotations, extended in
+    place with any category only these cells have). None without a list, or for a list
+    annotated before the missed cells were recorded.
+    """
+    if annotations is None:
+        return None
+    if members:
+        entries = [(k, m["sample"], uns.get(f"{PUBLISHED_UNS}:{m['sample']}")) for k, m in enumerate(members)]
+    else:
+        entries = [(None, None, uns.get(PUBLISHED_UNS))]
+
+    index = {col: {c: i for i, c in enumerate(a["categories"])} for col, a in annotations.items()}
+    barcodes, member = [], []
+    codes = {col: [] for col in annotations}
+    recorded = False
+    for k, sample, entry in entries:
+        block = entry.get(PUBLISHED_NOT_IN_OBJECT) if isinstance(entry, dict) else None
+        if not isinstance(block, dict) or "barcode" not in block:
+            continue
+        recorded = True
+        own = [str(b) for b in block["barcode"]]
+        barcodes += [f"{sample}:{b}" for b in own] if sample is not None else own
+        if k is not None:
+            member += [k] * len(own)
+        for col, a in annotations.items():
+            values = block.get(col)
+            if values is None or len(values) != len(own):
+                codes[col] += [None] * len(own)
+                continue
+            for v in values:
+                v = "" if v is None else str(v)
+                if not v:
+                    codes[col].append(None)
+                    continue
+                if v not in index[col]:
+                    index[col][v] = len(a["categories"])
+                    a["categories"].append(v)
+                    if a.get("colours") is not None:
+                        a["colours"].append(PUBLISHED_EXTRA_COLOUR)
+                codes[col].append(index[col][v])
+    if not recorded:
+        return None
+    return {"barcodes": barcodes, "member": member if members else None, "annotations": codes}
+
+
 def expression_profiles(sums, order, marker_idx, total_umi, n_top=N_PROFILED_GENES,
                         n_variable=N_VARIABLE_GENES):
     """
@@ -785,6 +847,9 @@ def build_summary(adata, info, how, sample_id, mapping_method, removed=False, um
         cells["member"] = cell_member
         for rec, row in zip(groups, member_counts):
             rec["member_counts"] = row
+    missed = published_missed(adata.uns, cells.get("published_annotations"), members)
+    if missed is not None:
+        cells["published_missed"] = missed
 
     return {
         "schema": SUMMARY_SCHEMA,

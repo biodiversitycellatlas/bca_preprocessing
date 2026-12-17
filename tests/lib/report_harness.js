@@ -197,6 +197,15 @@ const selection = vm.runInContext(
             const card = document.getElementById("plot-cpublished")._data;
             colourings[s.id]._published_card = card && typeof publishedKey === "function" && s.cells.published
                 ? card.map(t => ({ name: t.name, y: t.y, x: t.x })) : null;
+            // The listed cells not called: those the UMI histogram's overlay counts, and the
+            // per-annotation card's bars
+            const umiOverlay = (document.getElementById("plot-cumi")._data || []).find(t => t.name === "listed cells not called");
+            const perCategory = document.getElementById("plot-cpubcat")._data;
+            colourings[s.id]._missed = s.cells.published_missed ? {
+                umi_overlay: umiOverlay ? umiOverlay.y.slice(0, -1).reduce((a, v) => a + (v || 0), 0) : 0,
+                per_category: perCategory && !document.getElementById("panel-cpubcat").classList.contains("hidden")
+                    ? perCategory.map(t => ({ name: t.name, y: t.y, x: t.x })) : null,
+            } : null;
         }
         state.sample = shownSample; _xy.a.c = shownColour;
 

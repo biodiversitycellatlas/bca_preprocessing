@@ -435,11 +435,14 @@ python_cases() {
             and 'published_broad_cell_type_colors' not in a.uns and 'published_color' not in a.obs
             and a.uns['published_barcodes']['n_listed'] == len(F.listed_barcodes())
             and a.uns['published_barcodes']['n_in_object'] == len(F.called_and_listed())
+            and (lambda m, gone: list(m['barcode']) == gone and list(m['cell_type']) == [types[b] for b in gone]
+                 and list(m['broad_cell_type']) == [F.BROAD[types[b]] for b in gone] and 'color' not in m)(
+                a.uns['published_barcodes']['not_in_object'], [b for b in F.listed_barcodes() if b not in listed])
             and np.array_equal(np.asarray(a.X.todense()), values_of(list(a.obs_names))),
             f\"{int(a.obs['in_published_list'].sum())} of {a.n_obs} called cells listed, \"
             f\"{a.uns['published_barcodes']['n_listed_not_in_object']} listed not called\"))(
                 set(F.called_and_listed()), {b: t for b, t, *_ in F._rows()}))(read_h5ad(A[0])))" \
-        "the listed cells flagged and typed by name, NA otherwise; R's palette in category order; the counts" \
+        "the listed cells flagged and typed by name, NA otherwise; R's palette in category order; the counts; the listed cells not called kept by name in uns, typed" \
         "$WORKDIR/S1_annotated.h5ad"
 
     step "h5ad.filtered.run" h5ad_filtered "$PYTHON" "$H5AD_TOOL" \
@@ -502,6 +505,8 @@ a = ad.read_h5ad(sys.argv[1]); a.uns['published_cell_type_colors'] = ['#CD6600']
             and all(types[f'S2:{b}'] == 'gland_1' for b in gland)
             and list(a.uns['published_cell_type_colors']) == [F.R_COLOURS[t][1] for t in F.list_categories()]
             and a.uns['published_barcodes:S1']['n_listed'] == len(F.listed_barcodes())
+            and list(a.uns['published_barcodes:S1']['not_in_object']['barcode'])
+                == [b for b in F.listed_barcodes() if b not in set(F.called_and_listed())]
             and 'published_barcodes:S3' not in a.uns,
             f\"flags {str(a.obs['in_published_list'].dtype)}, categories {list(a.obs['published_cell_type'].cat.categories)}\"))(
                 a.obs['in_published_list'], a.obs['published_cell_type'],
@@ -552,7 +557,12 @@ a = ad.read_h5ad(sys.argv[2]); pb.annotate(a, pb.read_list(sys.argv[3])); a.writ
             c['published'] == [int(b in listed) for b in c['barcodes']]
             and [ann['categories'][k] if k is not None else None for k in ann['codes']]
                 == [F.mc_cell_type(g) if b in listed else None for b, g in zip(c['barcodes'], M.groups())]
-            and ann['colours'] is None and s['sample']['published_list']['n_listed'] == len(listed)
+            and ann['colours'] is None and s['sample']['published_list']['n_listed'] == len(listed) + len(F.MC_NOT_CALLED)
+            and (lambda m, want: m['barcodes'] == [b for b, _ in want] and m['member'] is None
+                 and [ann['categories'][k] if k is not None else None for k in m['annotations']['cell_type']] == [t for _, t in want])(
+                c['published_missed'], F.mc_not_called(M.barcodes(), M.groups()))
+            and (lambda r: r['barcodes'] == F.MC_NOT_CALLED and r['umis'] is None and r['n_not_seen'] is None)(
+                {x['id']: x for x in d['samples']}['S1_starsolo']['cells']['published_missed'])
             and 'published' not in a['cells'] and a['sample']['published_list'] is None
             and {x['id']: x['cells']['published'] for x in d['samples']} == {'S1_starsolo': c['published'], 'S1_alevinfry': None},
             f\"{sum(c['published'])} of {len(c['published'])} cells listed; types {ann['categories']}\"))(
@@ -560,7 +570,7 @@ a = ad.read_h5ad(sys.argv[2]); pb.annotate(a, pb.read_list(sys.argv[3])); a.writ
             load(A[0]), load(A[1]),
             json.loads(__import__('re').search(r'<script id=\"report-data\" type=\"application/json\">(.*?)</script>',
                                                open(A[2]).read(), __import__('re').S).group(1))))" \
-        "per cell: listed or not, and the list's cell type by name; the sample without a list has neither" \
+        "per cell: listed or not, and the list's cell type by name; the listed cells not called by name and type; the sample without a list has neither" \
         "$OUT/S1_starsolo_mc_summary.json" "$OUT/S1_alevinfry_mc_summary.json" "$REPORT"
 
     if [[ "$HAVE_NODE" -eq 0 ]]; then
@@ -602,6 +612,9 @@ EOF
 
     assert "report_js.card" \
         "((lambda c, listed, k: (c is not None and c[0]['y'][:2] == ['Included in the cell whitelist', 'Not found in the cell whitelist']
+                              and c[0]['y'][-1] == 'Listed, not called by the pipeline'
+                              and c[2]['name'] == 'not called' and c[2]['x'][-1] == len(F.MC_NOT_CALLED) and sum(c[2]['x'][:-1]) == 0
+                              and c[0]['x'][-1] == 0 and c[1]['x'][-1] == 0
                               and c[0]['x'][0] + c[1]['x'][0] == len(listed)
                               and c[1]['x'][1] == len(M.barcodes()) - len(listed)
                               and c[0]['x'][1] == 0
@@ -610,7 +623,7 @@ EOF
                               f\"kept {c[0]['x']}, excluded {c[1]['x']}; clicks {k}\"))(
             load(A[0])['colourings']['S1_starsolo']['_published_card'], set(F.mc_listed(M.barcodes())),
             load(A[0])['published_clicks']['S1_starsolo']))" \
-        "the card counts the listed cells and the others, every unlisted cell excluded; a click on a bar excludes or keeps its group" \
+        "the card counts the listed cells and the others, every unlisted cell excluded, and the listed cells not called apart; a click on a bar excludes or keeps its group" \
         "$PANEL"
 
     # A metacell's published annotation is the category most of its cells have (unlisted on a
@@ -905,7 +918,7 @@ a = ad.read_h5ad(sys.argv[1]); a[::2].copy().write_h5ad(sys.argv[2])
 
     # published_* obs columns, by cell, as comparable values
     local PUB="(lambda a: {c: [None if pd.isna(v) else (bool(v) if c == 'in_published_list' else str(v)) for v in a.obs[c].astype(object)] for c in a.obs.columns if c == 'in_published_list' or c.startswith('published_')})"
-    local UNS="(lambda a: {k: (list(map(str, v)) if k.endswith('_colors') else {kk: (str(vv) if kk == 'source' else vv) for kk, vv in dict(v).items()}) for k, v in a.uns.items() if k.startswith('published_')})"
+    local UNS="(lambda a: {k: (list(map(str, v)) if k.endswith('_colors') else {kk: (str(vv) if kk == 'source' else {c: list(map(str, x)) for c, x in dict(vv).items()} if isinstance(vv, dict) else vv) for kk, vv in dict(v).items()}) for k, v in a.uns.items() if k.startswith('published_')})"
 
     assert "finished.anndata" \
         "((lambda a, ref, raw, vel: (list(a.obs_names) == list(ref.obs_names) and $PUB(a) == $PUB(ref) and $UNS(a) == $UNS(ref)
@@ -950,10 +963,16 @@ a = ad.read_h5ad(sys.argv[1]); a[::2].copy().write_h5ad(sys.argv[2])
             and all(s['cells'].get('published') is None for s in old['samples'])
             and samples['S1_starsolo']['expected_cells'] == 100 and samples['G_starsolo']['expected_cells'] == 500
             and samples['S1_starsolo']['cells']['reads'] is not None and samples['S1_starsolo']['featurecounts'] is not None
-            and new['defaults'] == old['defaults'] and new['run']['pipeline_version'] == '9.9.9',
+            and new['defaults'] == old['defaults'] and new['run']['pipeline_version'] == '9.9.9'
+            and (lambda m: m['barcodes'] == F.MC_NOT_CALLED and m['umis'] == [1, 1, None] and m['n_genes'] == [1, 1, None]
+                 and m['reads'] == [2, 2, None] and m['saturation'] == [0.5, 0.5, None]
+                 and m['mapped_reads'] == [3, 3, None] and m['mt_reads'] == [0, 0, None] and m['rrna_reads'] == [1, 1, None]
+                 and m['n_not_seen'] == 1)(samples['S1_starsolo']['cells']['published_missed'])
+            and (lambda m: m['barcodes'] == [f'S2:{b}' for b in F.MC_NOT_CALLED] and m['member'] == [0, 0, 0]
+                 and m['umis'] is None and m['n_not_seen'] is None)(samples['G_starsolo']['cells']['published_missed']),
             f\"both samples carry the list; thresholds {new['defaults']['max_mito_pct']}/{new['defaults']['pfam_presets']} and version kept\"))(
                 {s['id']: s for s in new['samples']}))($DATA(A[0]), $DATA(A[1])))" \
-        "filtering_report.html rebuilt with the lists, the reads, expected cells and thresholds of the run; the old one kept" \
+        "filtering_report.html rebuilt with the lists, the reads, expected cells and thresholds of the run, and the listed cells not called with their raw barcodes' reads; the old one kept" \
         "$R/filtering_report.html" "$R/filtering_report.before_published.html"
 
     # The rebuilt page's own script: 'keep only listed cells' on the pooled group drops S2's
@@ -969,12 +988,16 @@ a = ad.read_h5ad(sys.argv[1]); a[::2].copy().write_h5ad(sys.argv[2])
                     {n for n, r in excluded.items() if 'not_published' in r} == {n for n, f in zip(g.obs_names, flags) if f is not True}
                     and any(f is None for f in flags)
                     and 'pub:cell_type' in p['colourings']['G_starsolo']
-                    and p['published_clicks']['G_starsolo']['no_list_kept'] == sum(f is False for f in flags),
+                    and p['published_clicks']['G_starsolo']['no_list_kept'] == sum(f is False for f in flags)
+                    and p['colourings']['S1_starsolo']['_missed']['umi_overlay'] == 2
+                    and any(n == 'Listed, not called by the pipeline (2)' for n in p['colourings']['S1_starsolo']['status'])
+                    and (lambda bars: sum(next(t for t in bars if t['name'] == 'not called')['x']) == len(F.MC_NOT_CALLED)
+                         and '(none given)' in bars[0]['y'])(p['colourings']['S1_starsolo']['_missed']['per_category']),
                     f\"{sum('not_published' in r for r in excluded.values())} of {g.n_obs} pooled cells exported as not_published, S3's too; \"
                     f\"{p['published_clicks']['G_starsolo']['no_list_kept']} once S3's bar is clicked\"))(
                         sel['samples']['G_starsolo']['excluded_cells'], $PUB(g)['in_published_list']))(
                     load(A[0]), load(A[1]), read_h5ad(A[2])))" \
-                "the rebuilt page offers the list and keeps only listed cells, a member without a list's excluded too unless its bar is clicked" \
+                "the rebuilt page offers the list and keeps only listed cells, a member without a list's excluded too unless its bar is clicked; it draws the listed cells not called" \
                 "$WORKDIR/finished_selection.json" "$WORKDIR/finished_panel.json" "$R/metacells/G_starsolo/G_starsolo_mc2_cells.h5ad"
         else
             record FAIL "finished.report_js" "see published_barcodes_finished_report_js.log"

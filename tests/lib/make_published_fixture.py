@@ -169,10 +169,24 @@ def mc_cell_type(group):
     return "type_" + group.strip("_").replace(".", "_")
 
 
+# Listed cells the metacell fixture's cell call did not make: two of its empty droplets
+# (in its CellReads.stats and barcode reads) and a barcode with no read at all
+MC_NOT_CALLED = ["EMPTY000", "EMPTY001", "NOREADSAAAAAAAAA"]
+
+
+def mc_not_called(mc_barcodes, mc_groups):
+    """``[(barcode, cell type or None)]`` of MC_NOT_CALLED: the first and last listed cells'
+    types, so no category is the uncalled cells' own, and none for the last."""
+    keep = set(mc_listed(mc_barcodes))
+    types = [mc_cell_type(g) for b, g in zip(mc_barcodes, mc_groups) if b in keep]
+    return list(zip(MC_NOT_CALLED, [types[0], types[-1], None]))
+
+
 def write_mc_list(path, mc_barcodes, mc_groups):
     keep = set(mc_listed(mc_barcodes))
     rows = [(b, mc_cell_type(g)) for b, g in zip(mc_barcodes, mc_groups) if b in keep]
-    _write(path, "cell_type\n" + "".join(f"{b}-1\t{t}\n" for b, t in rows))
+    rows += mc_not_called(mc_barcodes, mc_groups)
+    _write(path, "cell_type\n" + "".join(f"{b}-1\t{t or ''}\n" for b, t in rows))
 
 
 def _write_starsolo(d, matrix_cells_by_genes, bcs, em=None):

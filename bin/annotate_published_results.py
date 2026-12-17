@@ -25,7 +25,16 @@ it, this script makes the same additions to the published files:
                                               change, so a selection exported before still applies
     filtering_report.html                     rebuilt from the summaries and the run's read
                                               metrics with the current template; the previous one
-                                              is kept as filtering_report.before_published.html
+                                              is kept as filtering_report.before_published.html.
+                                              The listed cells the run did not call (kept in uns,
+                                              see published_barcodes.annotate) are looked up among
+                                              the raw barcodes of mapping_STARsolo/*/CellReads.stats
+                                              and rRNA_mtDNA/*_barcode_reads.tsv.gz, and drawn beside
+                                              the called cells
+    <samplesheet>.matches.tsv                 beside the samplesheet (or --summary): per object, its
+                                              called cells, those in the cell whitelist, not in it,
+                                              and of a sample without one, and the whitelist's
+                                              barcodes that are not among the called cells
 
 Only ``obs`` and the list's ``uns`` entries of an h5ad are rewritten (through h5py, on a
 copy that then replaces the file), so its counts and layers are untouched. Every list
@@ -276,17 +285,45 @@ def transfer(source, target):
     return target
 
 
+SUMMARY_COLUMNS = ("called cells", "in cell whitelist", "not in cell whitelist",
+                   "sample not in cell whitelist", "not in called cells")
+
+
 def counts(light):
-    """``(listed, in object, called but unlisted)`` of an annotated object, summed over members."""
+    """
+    ``(called cells, in cell whitelist, not in cell whitelist, sample not in cell whitelist,
+    not in called cells)`` of an annotated object, summed over members: the object's cells;
+    those of them in their sample's list, those not, and those of a sample without a list
+    (the first three add up to the called cells); and the listed barcodes that are no cell
+    of it.
+    """
     infos = [v for k, v in published_uns(light).items()
              if (k == pb.UNS_KEY or k.startswith(pb.UNS_KEY + mg.SEPARATOR)) and isinstance(v, dict)]
-    if not infos:
-        return None
     listed = sum(int(i.get("n_listed", 0)) for i in infos)
     found = sum(int(i.get("n_in_object", 0)) for i in infos)
-    flags = light.obs[pb.IN_LIST_COL].astype(object) if pb.IN_LIST_COL in light.obs.columns else []
-    unlisted = sum(1 for v in flags if not pd.isna(v) and not bool(v))     # a member without a list is NA
-    return listed, found, unlisted
+    if pb.IN_LIST_COL in light.obs.columns:
+        flags = light.obs[pb.IN_LIST_COL].astype(object)
+        no_list = sum(1 for v in flags if pd.isna(v))           # a member without a list is NA
+        in_list = sum(1 for v in flags if not pd.isna(v) and bool(v))
+        unlisted = len(flags) - no_list - in_list
+    else:
+        no_list, in_list, unlisted = light.n_obs, 0, 0
+    return light.n_obs, in_list, unlisted, no_list, listed - found
+
+
+def summary_path(samplesheet):
+    """Where the match summary goes: beside the samplesheet, named after it."""
+    stem = os.path.splitext(os.path.basename(samplesheet))[0]
+    return os.path.join(os.path.dirname(os.path.abspath(samplesheet)), f"{stem}.matches.tsv")
+
+
+def write_summary(path, results, targets):
+    """The match counts of every object, as tab-separated text."""
+    with open(path, "w", newline="") as fh:
+        writer = csv.writer(fh, delimiter="\t", lineterminator="\n")
+        writer.writerow(("object",) + SUMMARY_COLUMNS)
+        for t in targets:
+            writer.writerow([os.path.relpath(t.path, results)] + list(counts(t.light)))
 
 
 # --------------------------------------------------------------------------
@@ -542,6 +579,9 @@ def main(argv=None):
                         help="Warn when less than this share of a list is among the sample's cells "
                              "(published_barcodes_min_match; default 0.5)")
     parser.add_argument("--dry_run", action="store_true", help="Match every list and report; write nothing")
+    parser.add_argument("--summary", default=None,
+                        help="Where to write the match counts per object, tab-separated (default: beside the "
+                             "samplesheet, <samplesheet name>.matches.tsv)")
     parser.add_argument("--skip_report", action="store_true",
                         help="Annotate the objects and summaries but leave filtering_report.html as it is")
     parser.add_argument("--template", default=os.path.join(HERE, "filtering_report.html"),
@@ -566,16 +606,25 @@ def main(argv=None):
         logger.error(str(err))
         return 2
 
-    print(f"\n{'object':<70} {'listed':>8} {'in object':>10} {'unlisted':>9}")
+    widths = [len(c) for c in SUMMARY_COLUMNS]
+    print(f"\n{'object':<70} " + " ".join(f"{c:>{w}}" for c, w in zip(SUMMARY_COLUMNS, widths)))
     for t in targets:
         c = counts(t.light)
         rel = os.path.relpath(t.path, results)
-        print(f"{rel:<70} " + (f"{c[0]:>8} {c[1]:>10} {c[2]:>9}" if c else f"{'no list':>8}"))
+        print(f"{rel:<70} " + " ".join(f"{n:>{w}}" for n, w in zip(c, widths)))
     print()
 
     if args.dry_run:
         logger.info("Dry run: nothing written")
         return 0
+
+    try:
+        summary = args.summary or summary_path(args.samplesheet)
+        write_summary(summary, results, targets)
+        logger.info(f"Wrote the match summary to {summary}")
+    except OSError as err:
+        logger.error(f"Cannot write the match summary: {err}")
+        return 2
 
     try:
         written = 0

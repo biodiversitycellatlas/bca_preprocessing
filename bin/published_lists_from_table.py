@@ -23,7 +23,10 @@ A/C/G/T/N at the end, with its '-1'), and the prefix is matched to a sample:
     matching    the longest key the prefix starts with wins, provided the prefix goes
                 on with '_', '-' or '.' or ends there, so 'H2_1' does not take 'H2_10'.
                 'H13_4_ACME_10x_10kc' is H13_4_ACME_10x's; the '_10kc' is ignored.
-    --map       LIBRARY=SAMPLE pairs, tried first, for libraries named otherwise.
+                When no key fits as written, case is ignored: 'Ocupat01_OPB' is 'ocupat01'.
+    --map       LIBRARY=SAMPLE pairs, tried first, for libraries named otherwise. A
+                library given several times goes to each sample named: two samples
+                that are the same cells (the library analysed twice) get the same list.
 
 Each sample with cells gets ``<outdir>/<sample>.published.tsv.gz``: a header
 (``barcode`` and the table's own columns, colours included) and one row per cell, the
@@ -102,8 +105,9 @@ def file_keys(value):
 
 def sample_keys(rows, mapping):
     """
-    ``{key: sample}``: each sample's name and the names its read files give, without the
-    keys two samples share; ``mapping`` (--map) is added on top and wins.
+    ``{key: (sample, ...)}``: each sample's name and the names its read files give, without
+    the keys two samples share; ``mapping`` (--map) is added on top and wins, and may give
+    a library several samples.
     """
     owners = {}
     for row in rows:
@@ -118,13 +122,14 @@ def sample_keys(rows, mapping):
     shared = {k: sorted(s) for k, s in owners.items() if len(s) > 1}
     for key, samples in sorted(shared.items()):
         logger.info(f"'{key}' names several samples ({', '.join(samples)}); not used to match libraries")
-    keys = {k: next(iter(s)) for k, s in owners.items() if len(s) == 1}
+    keys = {k: (next(iter(s)),) for k, s in owners.items() if len(s) == 1}
 
     known = {(row.get("sample") or "").strip() for row in rows}
-    for library, sample in mapping.items():
-        if sample not in known:
-            raise TableError(f"--map {library}={sample}: '{sample}' is not a sample of the samplesheet")
-        keys[library] = sample
+    for library, samples in mapping.items():
+        for sample in samples:
+            if sample not in known:
+                raise TableError(f"--map {library}={sample}: '{sample}' is not a sample of the samplesheet")
+        keys[library] = tuple(samples)
     return keys
 
 
@@ -134,19 +139,35 @@ def parse_map(pairs):
         library, sep, sample = pair.partition("=")
         if not sep or not library or not sample:
             raise TableError(f"--map takes LIBRARY=SAMPLE, got {pair!r}")
-        out[library] = sample
+        samples = out.setdefault(library, [])
+        if sample not in samples:
+            samples.append(sample)
     return out
 
 
 def match_library(prefix, keys, mapping):
-    """The sample whose key is the longest start of ``prefix`` (--map keys first), or None."""
-    def fits(key):
-        return prefix == key or (prefix.startswith(key) and prefix[len(key)] in KEY_BOUNDARY)
+    """
+    The samples (a tuple, of one but for a --map library given several) whose key is the
+    longest start of ``prefix`` (--map keys first), or None. Case counts unless no key fits
+    with it ('Ocupat01_OPB' is then sample 'ocupat01').
+    """
+    def fits(key, fold):
+        p, k = (prefix.lower(), key.lower()) if fold else (prefix, key)
+        return p == k or (p.startswith(k) and p[len(k)] in KEY_BOUNDARY)
 
     for candidates in (list(mapping), list(keys)):
-        hits = [k for k in candidates if fits(k)]
-        if hits:
-            return keys[max(hits, key=len)]
+        for fold in (False, True):
+            hits = [k for k in candidates if fits(k, fold)]
+            if not hits:
+                continue
+            longest = max(len(k) for k in hits)
+            found = sorted({keys[k] for k in hits if len(k) == longest})
+            if len(found) > 1:
+                names = sorted({s for samples in found for s in samples})
+                logger.warning(f"Library '{prefix}' fits several samples when case is ignored "
+                               f"({', '.join(names)}); --map {prefix}=<sample> picks one")
+                return None
+            return found[0]
     return None
 
 
@@ -235,15 +256,16 @@ def split_table(names_rows, keys, mapping, barcode_re):
         prefix, barcode = parts
         if prefix not in library_of:
             library_of[prefix] = match_library(prefix, keys, mapping) if prefix else None
-        sample = library_of[prefix]
-        if sample is None:
+        samples = library_of[prefix]
+        if samples is None:
             unmatched[prefix] += 1
             continue
-        per_sample.setdefault(sample, []).append((barcode, values))
+        for sample in samples:
+            per_sample.setdefault(sample, []).append((barcode, values))
 
     libraries = {}
-    for prefix, sample in library_of.items():
-        if sample is not None:
+    for prefix, samples in library_of.items():
+        for sample in samples or ():
             libraries.setdefault(sample, []).append(prefix)
     return per_sample, unmatched, no_barcode, libraries
 
@@ -295,9 +317,13 @@ def main(argv=None):
     parser.add_argument("--samplesheet_out", default=None,
                         help="Write the samplesheet again with its published_barcodes column filled in")
     parser.add_argument("--map", action="append", default=[], metavar="LIBRARY=SAMPLE",
-                        help="A table library and the sample it is, when no read file names it (repeatable)")
+                        help="A table library and the sample it is, when no read file names it (repeatable; "
+                             "a library given several times goes to each sample named)")
     parser.add_argument("--barcode_regex", default=DEFAULT_BARCODE_REGEX,
                         help=f"The barcode at the end of a cell name (default: {DEFAULT_BARCODE_REGEX!r})")
+    parser.add_argument("--detected_samples", action="store_true",
+                        help="Print only the samples the table has cells for: the summary leaves out the "
+                             "others, and the warning naming them becomes a count")
     args = parser.parse_args(argv)
 
     try:
@@ -336,12 +362,16 @@ def main(argv=None):
 
     samples = list(dict.fromkeys((row.get("sample") or "").strip() for row in rows if (row.get("sample") or "").strip()))
     without = [s for s in samples if s not in written]
-    if without:
+    if without and args.detected_samples:
+        logger.info(f"{len(without)} of {len(samples)} samples have no cell in the table; not listed. "
+                    "Their published_barcodes stays as it was.")
+    elif without:
         logger.warning(f"No cell of the table for: {', '.join(without)}. Their published_barcodes stays as it was.")
 
-    width = max(len(s) for s in samples)
+    shown = [s for s in samples if s in written] if args.detected_samples else samples
+    width = max(len(s) for s in shown + ["(no sample)"])
     print(f"\n{'sample'.ljust(width)}  {'cells':>7}  libraries")
-    for s in samples:
+    for s in shown:
         n = len(per_sample.get(s, []))
         print(f"{s.ljust(width)}  {n:>7}  {', '.join(libraries.get(s, [])) or '-'}")
     if unmatched:

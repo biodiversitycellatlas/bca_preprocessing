@@ -47,7 +47,11 @@ What the object gets (``annotate``)
     uns['published_<column>_colors']   the palette, one hex code per category
                                        (scanpy's convention, so sc.pl.* uses it)
     uns['published_barcodes']          n_listed, n_in_object, n_listed_not_in_object,
-                                       matched_on, source
+                                       matched_on, source, and not_in_object: the
+                                       listed cells the object lacks ({'barcode': [...],
+                                       '<column>': [...]}, '' for no annotation), which
+                                       the filtering report looks up among the raw
+                                       barcodes to show the cells the pipeline did not call
 
 Matching
 --------
@@ -79,6 +83,9 @@ logger = logging.getLogger("PublishedBarcodes")
 IN_LIST_COL = "in_published_list"
 COLUMN_PREFIX = "published_"
 UNS_KEY = "published_barcodes"
+# uns[UNS_KEY][NOT_IN_OBJECT_KEY]: the listed cells the object lacks, with their annotations
+NOT_IN_OBJECT_KEY = "not_in_object"
+NOT_IN_OBJECT_BARCODE = "barcode"
 
 # A plain list's first line naming its column rather than a cell
 _HEADER_NAMES = {
@@ -354,6 +361,23 @@ def diagnose(listed: Sequence[str], axis: Sequence[str]) -> str:
 # Annotating an object
 # --------------------------------------------------------------------------
 
+def not_in_object(plist: PublishedList, m: Match) -> Dict[str, np.ndarray]:
+    """
+    The listed cells the object lacks, for uns: ``{'barcode': [...], '<column>': [...]}``,
+    barcodes as the list spells them and each annotation as text ('' for none). The
+    report looks them up among the raw barcodes, so cells the pipeline did not call can
+    be compared with those it did.
+    """
+    missed = [b for b in plist.barcodes if b not in m.to_axis]
+    out = {NOT_IN_OBJECT_BARCODE: np.asarray(missed, dtype=str)}
+    for col in plist.annotations.columns:
+        if col == NOT_IN_OBJECT_BARCODE:
+            continue
+        values = plist.annotations[col]
+        out[col] = np.asarray(["" if values.get(b) is None else str(values.get(b)) for b in missed], dtype=str)
+    return out
+
+
 def annotate(adata, plist: PublishedList, min_match: float = 0.0):
     """
     Mark the listed cells of ``adata`` and carry the list's annotations (see the docstring).
@@ -395,6 +419,7 @@ def annotate(adata, plist: PublishedList, min_match: float = 0.0):
         "n_in_object": int(m.n_found),
         "n_listed_not_in_object": int(m.n_listed - m.n_found),
         "matched_on": m.matched_on,
+        NOT_IN_OBJECT_KEY: not_in_object(plist, m),
     }
     logger.info(
         f"{m.n_found} of {m.n_listed} listed cells are in this object of {adata.n_obs} "
