@@ -504,8 +504,15 @@ class BcaResources {
     /** Exit statuses whose retry needs only more time (SLURM wall-time kill on CRG's genoa64). */
     static final List<Integer> TIME_EXIT_CODES = [140]
 
-    /** Exit statuses whose retry needs only more memory (SIGKILL from the cgroup OOM killer). */
-    static final List<Integer> MEMORY_EXIT_CODES = [137]
+    /** What STARSOLO_ALIGN exits with when STAR stops with "not enough memory for BAM
+     *  sorting": its largest sort bin is above --limitBAMsortRAM. STAR's own exit, 102,
+     *  is also its exit for a bad parameter, which a retry would not mend. 75 is
+     *  EX_TEMPFAIL, "try again later". */
+    static final int STAR_SORT_EXIT_CODE = 75
+
+    /** Exit statuses whose retry needs only more memory (SIGKILL from the cgroup OOM
+     *  killer, and STAR's sort budget falling short, STAR_SORT_EXIT_CODE). */
+    static final List<Integer> MEMORY_EXIT_CODES = [137, STAR_SORT_EXIT_CODE]
 
     /** A field of `task.previousTrace` (a TraceRecord), or of a Map standing in for one. */
     private static Object traceField(Object trace, String name) {
@@ -698,11 +705,16 @@ class BcaResources {
 
     /** The least sort budget a STAR memory request leaves room for, and per GB of
      *  input above that (`sort_per_gb` overrides). STAR stops with "not enough memory
-     *  for BAM sorting" when its largest bin is above --limitBAMsortRAM, an error that
-     *  is not retried; the largest bin was 0.75 GB for 13.5 GB of gzipped FASTQ
-     *  (0.055 GB per GB), so this leaves about twice that. */
+     *  for BAM sorting" when its largest bin is above --limitBAMsortRAM (Log.out:
+     *  "Max memory needed for sorting"). The largest bin was 0.75 GB for 13.5 GB of
+     *  gzipped FASTQ (0.055 GB per GB), and 3.70e9 bytes for 25.4 GiB of MARS-seq
+     *  (0.136 GB per GB): short reads put more BAM records in a GB of FASTQ. A first
+     *  attempt's budget is about this least budget, because starMemory() asks for
+     *  exactly index + held + this, and the margin in held_per_gb goes to the held
+     *  memory, not to the sort. So this carries its own margin, about 1.5 times the
+     *  larger figure. */
     private static final long SORT_MIN_BYTES = 2L * GIB
-    private static final double SORT_PER_INPUT_GB = 0.12d
+    private static final double SORT_PER_INPUT_GB = 0.2d
 
     /**
      * What a STARsolo run holds when it starts sorting the BAM, and the sort budget it

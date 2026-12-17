@@ -13,7 +13,8 @@
     - reset():         clears that directory at startup, so a verdict from an earlier
                        attempt of this session cannot cancel a rerun with new settings.
     - errorStrategy(): 'terminate' (abort the pipeline) or 'ignore' (drop the sample)
-                       for EXIT_CODE, the default rule from conf/base.config otherwise.
+                       for EXIT_CODE, 'retry' for BcaResources.STAR_SORT_EXIT_CODE, the
+                       default rule from conf/base.config otherwise.
     - summarise():     reports the verdicts at the end of the run and writes them to
                        pipeline_info/mapping_rate_check.tsv.
 
@@ -60,6 +61,11 @@ class MappingRateCheck {
     static String errorStrategy(task, Map params) {
         if (task.exitStatus == EXIT_CODE) {
             return params.mapping_rate_action == 'skip_sample' ? 'ignore' : 'terminate'
+        }
+        // STARSOLO_ALIGN's sort budget fell short of STAR's largest bin: retried with
+        // doubled memory (BcaResources.MEMORY_EXIT_CODES), which doubles the budget too
+        if (task.exitStatus == BcaResources.STAR_SORT_EXIT_CODE) {
+            return 'retry'
         }
         return task.exitStatus in RETRY_CODES ? 'retry' : 'finish'
     }

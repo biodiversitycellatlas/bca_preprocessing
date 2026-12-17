@@ -76,7 +76,9 @@ Cases:
   bamsort_no_memory no allocation to derive from leaves STAR its own default
   bamsort_unmeasured  an unmeasurable index falls back to a fraction, not a guess
   bamsort_floor     an index larger than the allocation floors at 1 GB
-  retry_by_exit     a retry doubles time after exit 140, memory after 137, both otherwise
+  retry_by_exit     a retry doubles time after exit 140, memory after 137 or 75 (STAR's sort
+                    budget), both otherwise
+  star_sort_retry   STARSOLO_ALIGN's errorStrategy retries exit 75, not STAR's own 102
   retry_via_task    attemptMemory/attemptTime, the modules' form, read attempt and trace from the task
   retry_final       the last attempt after an earlier retry grows memory and time, whatever the failure
   star_memory       STARSOLO_ALIGN's request covers index, held memory and the least sort budget
@@ -86,6 +88,8 @@ Cases:
   config_shape      the dynamic_memory, dynamic_time and dynamic_cpus maps in
                     nextflow.config parse and are complete
   star_memory_keys  STARSOLO_ALIGN and STARSOLO_ALIGN_BAM_ONLY are both shipped, the first with held_per_gb
+  bamsort_marsseq   the shipped STARSOLO_ALIGN entry leaves a 25.4 GiB MARS-seq sample (xenboc_SRR21093361)
+                    a sort budget above its largest bin, 3697083660 bytes; at 0.12 GB per GB it was short
   geneext_memory_key GENE_EXT has a dynamic_memory entry, at least the old flat 6 GB at its reference size
 EOF
 }
@@ -122,7 +126,7 @@ WORKDIR="$BCA_TEST_LOGDIR/dynamic_resources"
 # The inputs below take ~2.3 GB, and every run gets its own log directory, so left
 # behind they fill the disk within a few runs. They are deleted on any exit (pass,
 # fail or interrupt); Spec.groovy, results.tsv and stderr.log stay for inspection.
-FIXTURES=(small_input big_reference kraken_db solo_out solo_gz fastqs star_logs)
+FIXTURES=(small_input big_reference kraken_db solo_out solo_gz fastqs star_logs marsseq)
 remove_fixtures() {
     local d
     for d in "${FIXTURES[@]}"; do rm -rf "${WORKDIR:?}/$d"; done
@@ -137,6 +141,11 @@ head -c 2097152 /dev/zero >"$WORKDIR/kraken_db/hash.k2d"
 head -c 1048576 /dev/zero >"$WORKDIR/kraken_db/taxo.k2d"
 head -c 4194304 /dev/zero >"$WORKDIR/kraken_db/seqid2taxid.map"
 head -c 8388608 /dev/zero >"$WORKDIR/kraken_db/library/library.fna"
+# The sizes of a MARS-seq sample whose BAM sort was short (xenboc_SRR21093361): 25.36 GiB of
+# FASTQ and a 0.65 GB genome index. Sparse files: only their sizes are read.
+mkdir -p "$WORKDIR/marsseq/index"
+truncate -s 27231194361 "$WORKDIR/marsseq/reads.fastq.gz"
+truncate -s 648205971 "$WORKDIR/marsseq/index/SA"
 # A STARsolo Solo.out: 3 MB in the files a step reads, a 4 MB matrix next to them it does not.
 mkdir -p "$WORKDIR/solo_out/Gene/raw"
 head -c 2097152 /dev/zero >"$WORKDIR/solo_out/Gene/raw/matrix.mtx"
@@ -458,12 +467,23 @@ def retries = [
     chained:  [memAfter(prevTrace(140, 22, 131), 3), timeAfter(prevTrace(140, 22, 131), 3)],
     // a previous trace without requests falls back to the plain ladder
     noTrace:  [memAfter([exit: 140], 2), timeAfter([exit: 140], 2)],
+    // STAR's sort budget fell short of its largest bin (STARSOLO_ALIGN exits 75 for it)
+    starSort: [memAfter(prevTrace(BcaResources.STAR_SORT_EXIT_CODE, 11, 131), 2),
+               timeAfter(prevTrace(BcaResources.STAR_SORT_EXIT_CODE, 11, 131), 2)],
 ]
 def wantRetries = [first: [11L, 131L], timeout: [11L, 262L], oom: [22L, 131L], other: [22L, 262L],
-                   chained: [22L, 262L], noTrace: [22L, 262L]]
+                   chained: [22L, 262L], noTrace: [22L, 262L], starSort: [22L, 131L]]
 check("retry_by_exit", retries == wantRetries,
       retries.collect { k, v -> k + "=" + v[0] + "GB/" + v[1] + "m" }.join(", ") +
       " (want " + wantRetries.collect { k, v -> k + "=" + v[0] + "GB/" + v[1] + "m" }.join(", ") + ")")
+
+// STARSOLO_ALIGN's errorStrategy: its sort error is retried, STAR's own exit 102 (also
+// a bad parameter) is not, and a low mapping rate still stops the run.
+def strategies = [BcaResources.STAR_SORT_EXIT_CODE, 102, 137, 42].collect {
+    MappingRateCheck.errorStrategy([exitStatus: it], [mapping_rate_action: 'abort'])
+}
+check("star_sort_retry", BcaResources.STAR_SORT_EXIT_CODE == 75 && strategies == ['retry', 'finish', 'retry', 'terminate'],
+      "exit 75, 102, 137, 42: " + strategies.join(", ") + " (want retry, finish, retry, terminate)")
 
 // The module-facing form takes the task itself (a Map standing in for TaskConfig).
 def viaTask = [
@@ -587,6 +607,23 @@ check("star_memory_keys", starFull?.mem_gb && starBam?.mem_gb && starFull.floor_
       starFull.held_per_gb instanceof Number && starFull.held_per_gb > 0,
       "STARSOLO_ALIGN " + starFull + ", STARSOLO_ALIGN_BAM_ONLY " + starBam +
       ", prior_factor " + shippedTime.STARSOLO_ALIGN?.prior_factor)
+
+// xenboc_SRR21093361 (MARS-seq, 25.36 GiB of FASTQ, 0.65 GB index) was given 24 GB and a
+// sort budget of 3336642316 bytes; STAR's largest bin was 3697083660 and it stopped. With
+// the least sort budget at 0.12 GB per GB the numbers come back exactly; the shipped
+// entry must leave more than the largest bin.
+def marsIn  = work.resolve("marsseq").resolve("reads.fastq.gz")
+def marsIdx = work.resolve("marsseq").resolve("index")
+def marsBudget = { Map s ->
+    def mem = BcaResources.starMemory(s, marsIn, 32, marsIdx)
+    [mem, BcaResources.bamSortRam(0, new MemoryUnit(mem), marsIdx, s, marsIn)]
+}
+def marsOld = marsBudget(starFull + [sort_per_gb: 0.12d])
+def marsNew = marsBudget(starFull)
+check("bamsort_marsseq", marsOld[0] == "24 GB" && marsOld[1].bytes == 3336642316L &&
+      marsNew[1].bytes > 3697083660L,
+      "at 0.12: " + marsOld[0] + ", " + marsOld[1].note + " (want 24 GB, 3336642316); shipped: " +
+      marsNew[0] + ", " + marsNew[1].note + " (want above 3697083660)")
 
 // GENE_EXT had a flat 6 GB, which MACS2 outgrew; its entry must not ask for less at its reference size.
 def geneExt = shipped.GENE_EXT

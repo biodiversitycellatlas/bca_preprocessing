@@ -49,14 +49,23 @@ task is killed.
 
 The pipeline therefore derives it per task, in
 [`lib/BcaResources.groovy`](../lib/BcaResources.groovy): the allocation, minus the
-genome index STAR keeps resident for the whole run, minus a slack allowance for its
-alignment buffers and the solo structures. The task log records the resulting
-arithmetic on one line:
+genome index STAR keeps resident for the whole run, minus what STAR still holds when
+it sorts (its alignment buffers and the solo structures, estimated from the FASTQs
+with `held_per_gb`), and at most half of what the index leaves. The task log records
+the resulting arithmetic on one line:
 
 ```
-limitBAMsortRAM: 91214942208 = allocation 137438953472 - genome index 41929244672 - slack 4294967296
+limitBAMsortRAM: 5484125964 = allocation 27917287424 - genome index 648205971 - held 21784955489 (0.8 x 25.36 GB input, at least 4294967296)
 ```
+
+STAR checks its largest sort bin against this budget before it sorts, and stops with
+"not enough memory for BAM sorting" when the bin is larger. The figure that error asks
+for is the largest bin plus 1 GB; the bin itself is `Max memory needed for sorting` in
+the task's `Log.out`. `STARSOLO_ALIGN` exits 75 for this error, not STAR's 102, and is
+retried with doubled memory, so the budget doubles too. If a protocol falls short every
+time, raise `sort_per_gb` in `dynamic_memory.STARSOLO_ALIGN` (see
+[Resource Tuning](RESOURCE_TUNING.md)).
 
 Set [`star_limitBAMsortRAM`](CONFIGURATION_PARAMETERS.md) to a non-zero number of
-bytes to pin it instead — which is how to answer a STAR error that names the exact
-figure it wants.
+bytes to pin it instead. A pinned value is used for every sample and on every retry, so
+a sample that needs more than that still fails.
