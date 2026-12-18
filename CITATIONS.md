@@ -166,6 +166,35 @@
 
   > Chen, T., Guestrin, C. XGBoost: A Scalable Tree Boosting System. Proceedings of the 22nd ACM SIGKDD International Conference on Knowledge Discovery and Data Mining, 785–794 (2016).
 
+## Protocols
+
+- [10x Genomics Cell Ranger](https://github.com/10XGenomics/cellranger)
+
+  > Zheng, G. X. Y. et al. (2017). Massively parallel digital transcriptional profiling of single cells. Nature Communications 8: 1-12, doi:10.1038/ncomms14049.
+
+- [BD Rhapsody™ Sequence Analysis Pipeline](https://www.bdbiosciences.com/en-us/products/software/rhapsody-sequence-analysis-pipeline)
+
+  > Becton, Dickinson and Company (2023). BD Rhapsody™ Sequence Analysis Pipeline: performs analysis of single-cell multiomic sequence read (FASTQ) data.
+
+- [cwltool / Common Workflow Language](https://doi.org/10.1145/3486897) (runs the BD Rhapsody pipeline)
+
+  > Crusoe, M. R., Abeln, S., Iosup, A. et al. Methods included: standardizing computational reuse and portability with the Common Workflow Language. Communications of the ACM 65(6), 54–63 (2022).
+
+- [sci-rocket](https://github.com/lauren-saunders-lab/sci-rocket)
+
+  > van Riet, J., Keegan, L. (2023). snakemake-scirocket: a Snakemake workflow which performs processing of sci-RNA-Seq3 data, including sample demultiplexing and downstream alignment and UMI-counting using STARSolo.
+
+- [split-pipe (Parse Biosciences Pipeline)](https://app.trailmaker.parsebiosciences.com)
+  > Parse Biosciences Pipeline, Parse Biosciences, Seattle, USA; available at https://app.trailmaker.parsebiosciences.com
+
+- [Drop-seq](https://doi.org/10.1016/j.cell.2015.05.002) (read layout and the bead synthesis error rule that `bin/dropseq_barcodes.py` reimplements)
+
+  > Macosko, E. Z., Basu, A., Satija, R. et al. Highly parallel genome-wide expression profiling of individual cells using nanoliter droplets. Cell 161(5), 1202–1214 (2015).
+
+- [Drop-seq tools and the Drop-seq Alignment Cookbook](https://github.com/broadinstitute/Drop-seq)
+
+  > Nemesh, J., Wysoker, A., McCarroll lab. Drop-seq tools, Broad Institute (MIT License). The cookbook describes `DetectBeadSynthesisErrors`, whose rule the pipeline follows; no code of Drop-seq tools is used.
+
 ## Git modules
 
 - [10x_saturate](https://github.com/zolotarovgl/10x_saturate)
@@ -190,26 +219,6 @@
 
   > Florian P Breitwieser, Steven L Salzberg, Pavian: interactive analysis of metagenomics data for microbiome studies and pathogen identification, Bioinformatics, Volume 36, Issue 4, February 2020, Pages 1303–1304, https://doi.org/10.1093/bioinformatics/btz715
 
-## External software/pipelines
-
-- [10x Genomics Cell Ranger](https://github.com/10XGenomics/cellranger)
-
-  > Zheng, G. X. Y. et al. (2017). Massively parallel digital transcriptional profiling of single cells. Nature Communications 8: 1-12, doi:10.1038/ncomms14049.
-
-- [BD Rhapsody™ Sequence Analysis Pipeline](https://www.bdbiosciences.com/en-us/products/software/rhapsody-sequence-analysis-pipeline)
-
-  > Becton, Dickinson and Company (2023). BD Rhapsody™ Sequence Analysis Pipeline: performs analysis of single-cell multiomic sequence read (FASTQ) data.
-
-- [cwltool / Common Workflow Language](https://doi.org/10.1145/3486897) (runs the BD Rhapsody pipeline)
-
-  > Crusoe, M. R., Abeln, S., Iosup, A. et al. Methods included: standardizing computational reuse and portability with the Common Workflow Language. Communications of the ACM 65(6), 54–63 (2022).
-
-- [sci-rocket](https://github.com/lauren-saunders-lab/sci-rocket)
-
-  > van Riet, J., Keegan, L. (2023). snakemake-scirocket: a Snakemake workflow which performs processing of sci-RNA-Seq3 data, including sample demultiplexing and downstream alignment and UMI-counting using STARSolo.
-
-- [split-pipe (Parse Biosciences Pipeline)](https://app.trailmaker.parsebiosciences.com)
-  > Parse Biosciences Pipeline, Parse Biosciences, Seattle, USA; available at https://app.trailmaker.parsebiosciences.com
 
 ## Software packaging/containerisation tools
 

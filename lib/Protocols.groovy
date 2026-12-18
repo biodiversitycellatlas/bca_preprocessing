@@ -33,6 +33,7 @@ class Protocols {
         'bd_rhapsody': ['bd_rhapsody_v1', 'bd_rhapsody_enhancedbeads'],
         'sciRNAseq3' : ['sciRNAseq3'],
         'marsseq'    : ['marsseq_v1', 'marsseq_v2'],
+        'dropseq'    : ['dropseq'],
         'scalebio'   : ['scalebio_quantum_rna', 'scalebio_rna_v1_1'],
         'seqspec'    : ['seqspec'],
     ]
@@ -48,15 +49,19 @@ class Protocols {
         'marsseq_read1_design', 'marsseq_read2_design',
     ]
 
-    // MARSSEQ_BUILD_READS writes every barcode it saw to '<sample><suffix>'. STARsolo takes it
-    // as the sample's whitelist (STAR's Velocyto crashes without one); it holds every barcode
-    // of the reads, so the barcode check and alevin-fry (whose permit list it would replace)
-    // run as without a whitelist.
-    static final String MARSSEQ_BARCODES_SUFFIX = '_marsseq_barcodes.txt'
+    // The protocols without a whitelist whose pre-processing writes every barcode it wrote to
+    // '<sample><suffix>': MARSSEQ_BUILD_READS and DROPSEQ_BARCODES. STARsolo takes the list as
+    // the sample's whitelist (STAR's Velocyto crashes without one); it holds every barcode of
+    // the reads, so the barcode check and alevin-fry (whose permit list it would replace) run
+    // as without a whitelist.
+    static final Map<String, String> GENERATED_WHITELIST_SUFFIXES = [
+        'marsseq': '_marsseq_barcodes.txt',
+        'dropseq': '_dropseq_barcodes.txt',
+    ]
 
-    /** A sample's whitelist files without the barcode list MARSSEQ_BUILD_READS generates. */
+    /** A sample's whitelist files without a barcode list its pre-processing generated. */
     static List withoutGeneratedWhitelist(List files) {
-        return (files ?: []).findAll { f -> !f.toString().endsWith(MARSSEQ_BARCODES_SUFFIX) }
+        return (files ?: []).findAll { f -> !GENERATED_WHITELIST_SUFFIXES.values().any { suffix -> f.toString().endsWith(suffix) } }
     }
 
     /** Every protocol the pipeline supports, in the order of FAMILIES. */
@@ -226,12 +231,14 @@ class Protocols {
             warnings.addAll(wl_check.warnings)
         }
 
-        // STAR crashes in Velocyto counting without a whitelist. MARS-seq has none, so STARsolo
-        // takes the barcodes MARSSEQ_BUILD_READS saw; without the rebuild there are none, and
-        // STARSOLO_ALIGN leaves Velocyto out
-        def marsseq_without = ofFamily(protocols as List, 'marsseq').findAll { protocol -> !whitelist(params, protocol, multi).tokens }
-        if (!errors && params.perform_velocity && params.perform_demultiplexing == false && marsseq_without) {
-            warnings << ("'perform_velocity' is set, but with 'perform_demultiplexing' = false the ${marsseq_without.join(' and ')} samples have no\n" +
+        // STAR crashes in Velocyto counting without a whitelist. MARS-seq and Drop-seq have none,
+        // so STARsolo takes the barcodes their pre-processing wrote; without it there are none,
+        // and STARSOLO_ALIGN leaves Velocyto out
+        def generated_without = GENERATED_WHITELIST_SUFFIXES.keySet()
+            .collectMany { fam -> ofFamily(protocols as List, fam) }
+            .findAll { protocol -> !whitelist(params, protocol, multi).tokens }
+        if (!errors && params.perform_velocity && params.perform_demultiplexing == false && generated_without) {
+            warnings << ("'perform_velocity' is set, but with 'perform_demultiplexing' = false the ${generated_without.join(' and ')} samples have no\n" +
                 "barcode list for STARsolo, which crashes in Velocyto counting without one, so they get no RNA-velocity matrices.").toString()
         }
 

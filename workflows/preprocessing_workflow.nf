@@ -12,6 +12,7 @@ include { parse_workflow                } from '../subworkflows/local/pre-proces
 include { tenx_genomics_workflow        } from '../subworkflows/local/pre-processing/preprocs_10x'
 include { sciRNAseq3_nogather_workflow  } from '../subworkflows/local/pre-processing/preprocs_sciRNAseq3_nogather'
 include { marsseq_workflow              } from '../subworkflows/local/pre-processing/preprocs_marsseq'
+include { dropseq_workflow              } from '../subworkflows/local/pre-processing/preprocs_dropseq'
 include { seqspec_workflow              } from '../subworkflows/local/pre-processing/preprocs_seqspec'
 include { oak_workflow                  } from '../subworkflows/local/pre-processing/preprocs_oak'
 include { scalebio_workflow             } from '../subworkflows/local/pre-processing/preprocs_scalebio'
@@ -33,6 +34,7 @@ include { SEQSPEC_LAYOUT                } from '../modules/local/custom/manipula
         - OAK: Demultiplexing the aliquots on their i7/i5 index, then mapping using CellRanger
         - Sci-RNA-seq3: Pre-processing based on the sci-rocket pipeline
         - MARS-seq: Rebuilding the reads so the batch barcode joins the cell barcode and UMI
+        - Drop-seq: Trimming read 1, repairing bead synthesis errors and masking unusable barcodes
         - ScaleBio: Correcting the barcodes over all reads and splitting the samples by RT well
 
         Each sample goes through the pre-processing of its own protocol (meta.protocol), so
@@ -104,7 +106,7 @@ workflow preprocessing_workflow {
         }
 
         // The barcode whitelist of every protocol, as [protocol, [files]]: a list of files, one
-        // per barcode segment in segment order, and empty without one (e.g. MARS-seq). Each
+        // per barcode segment in segment order, and empty without one (e.g. MARS-seq, Drop-seq). Each
         // protocol reads its entry of 'bc_whitelist' as a map, or in a run of one protocol
         // 'bc_whitelist' as a string (lib/Protocols.groovy): one or more URLs or paths. URLs are
         // downloaded, paths are staged into the tasks, so a relative path is read against the
@@ -141,8 +143,8 @@ workflow preprocessing_workflow {
         def ch_mapper_wl = channel.empty()
 
         // Whitelists of their own per sample, as [sample id, [files]]: sciRNAseq3, where
-        // sci-rocket writes each sample's barcodes, and MARS-seq without a given whitelist,
-        // where MARSSEQ_BUILD_READS lists the barcodes it saw
+        // sci-rocket writes each sample's barcodes, and MARS-seq and Drop-seq without a given
+        // whitelist, where MARSSEQ_BUILD_READS / DROPSEQ_BARCODES list the barcodes they wrote
         def ch_wl_own_sample = channel.empty()
         def own_whitelist_protocols = protocols.findAll { protocol -> Protocols.family(protocol) == 'sciRNAseq3' }
 
@@ -163,10 +165,11 @@ workflow preprocessing_workflow {
             oak:         Protocols.family(row[0].protocol) == 'oak'
             sciRNAseq3:  Protocols.family(row[0].protocol) == 'sciRNAseq3'
             marsseq:     Protocols.family(row[0].protocol) == 'marsseq'
+            dropseq:     Protocols.family(row[0].protocol) == 'dropseq'
             seqspec:     Protocols.family(row[0].protocol) == 'seqspec'
         }
         // The given whitelists of the protocols whose pre-processing keeps them as they are
-        def ch_wl_as_given = ch_wl_given.filter { protocol, _files -> Protocols.family(protocol) in ['bd_rhapsody', '10x', 'oak', 'marsseq'] }
+        def ch_wl_as_given = ch_wl_given.filter { protocol, _files -> Protocols.family(protocol) in ['bd_rhapsody', '10x', 'oak', 'marsseq', 'dropseq'] }
         ch_mapper_wl = ch_mapper_wl.mix(ch_wl_as_given)
 
         if ('parse' in families) {
@@ -247,6 +250,25 @@ workflow preprocessing_workflow {
             ch_versions = ch_versions.mix(marsseq_workflow.out.versions)
         }
 
+        if ('dropseq' in families) {
+            // Drop-seq has no barcode whitelist either: its barcodes are random. As for MARS-seq,
+            // STARsolo takes the list of every barcode DROPSEQ_BARCODES wrote, which it counts as
+            // it would without a list, so Velocyto runs. A given whitelist is used as it is;
+            // without the step there is no list, and STARsolo runs with '--soloCBwhitelist None'.
+            dropseq_workflow(ch_family.dropseq)
+            data_output_ch = data_output_ch.mix(dropseq_workflow.out.data_output)
+            if (params.perform_demultiplexing) {
+                def generated = Protocols.ofFamily(protocols, 'dropseq').findAll { protocol -> !whitelist_of[protocol].tokens }
+                own_whitelist_protocols.addAll(generated)
+                ch_wl_own_sample = ch_wl_own_sample.mix(
+                    dropseq_workflow.out.barcodes
+                        .filter { meta, _list -> meta.protocol in generated }
+                        .map { meta, list -> [meta.id, [list]] }
+                )
+            }
+            ch_versions = ch_versions.mix(dropseq_workflow.out.versions)
+        }
+
         if ('scalebio' in families) {
             def protocol = Protocols.ofFamily(protocols, 'scalebio')[0]
             if (!whitelist_of[protocol].tokens) {
@@ -318,7 +340,7 @@ workflow preprocessing_workflow {
         }
 
         // Every sample's whitelist, as [sample id, [files]]: its protocol's, or (sciRNAseq3,
-        // MARS-seq without a given one) its own. The mappers and the barcode check take each
+        // MARS-seq and Drop-seq without a given one) its own. The mappers and the barcode check take each
         // sample's from here.
         def bc_whitelist_by_sample_ch = data_output_ch
             .filter { row -> !(row[0].protocol in own_whitelist_protocols) }

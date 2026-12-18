@@ -63,6 +63,7 @@ More samplesheets are in [`examples/`](../examples/README.md) and under [Example
 | `bd_rhapsody_*` | R2 | R1 | - | - | - | - |
 | `sciRNAseq3` | R2 | R1 | - | p5 name | p7 name | RT names |
 | `marsseq_v1`, `marsseq_v2` | R1 | R2 | - | - | - | - |
+| `dropseq` | R2 | R1 | - | - | - | - |
 | `scalebio_quantum_rna` | R1 | R2 | I1 and I2 | PCR wells (optional) | - | RT wells |
 | `scalebio_rna_v1_1` | R2 | R1 | I2 | PCR wells (optional) | - | RT wells |
 | `seqspec` | the read with the `cdna` region | the read with the barcode and `umi` regions | - | - | - | - |
@@ -70,7 +71,7 @@ More samplesheets are in [`examples/`](../examples/README.md) and under [Example
 What the pipeline does with these columns is described per protocol in [Protocols & barcode whitelists](PROTOCOLS_AND_WHITELISTS.md).
 
 
-### 10x Genomics, BD Rhapsody, MARS-seq
+### 10x Genomics, BD Rhapsody, MARS-seq, Drop-seq
 
 Only the two FASTQ columns, as in the table.
 
@@ -305,6 +306,7 @@ Barcodes:
 - A trailing `-1` (any `-<digits>`) is removed, so Cell Ranger and Seurat barcodes match the pipeline's.
 - They must be spelled as the sample's barcodes are. A library prefix such as `H23_1_ACME_10x_10kc_` is not removed; take it off before the run, see the example below. Barcodes of several parts may be written with or without `_` between them.
 - A barcode listed twice is an error. After a prefix is removed, a duplicate usually means the file holds several libraries.
+- A barcode ending in `N` that is not found is matched on the bases before the `N`, when exactly one of the sample's barcodes of the same length starts with them and no other listed cell took it. This is how Drop-seq tools writes a cell whose bead missed a synthesis cycle, and the pipeline's [Drop-seq](PROTOCOLS_AND_WHITELISTS.md#drop-seq) step writes such a cell with a stand-in base instead. These matches are counted as `exact+N-prefix` in `<id>_published_match.json`.
 
 Table columns:
 - Every column after the first becomes an annotation, for example `cell_type`. Empty values and `NA` are allowed.
@@ -329,6 +331,7 @@ bin/published_lists_from_table.py --table GSE234601_Hhon.umimatrix.cell_annotati
 
 - **Barcode:** the run of `A`, `C`, `G`, `T`, `N` that ends each cell name, with its `-1`. Everything before it is the library. Another barcode form needs `--barcode_regex`.
 - **Library to sample:** a library belongs to the sample whose FASTQ (or CRAM) folder or file name it starts with. `H13_4_ACME_10x_10kc_AAACCCAAGAGAAGGT-1` goes to the sample read from `H13_4_ACME_10x/H13_4_ACME_10x_S1_L001_R2_001.fastq.gz`. A folder that holds several samples' files names none of them. `--map LIBRARY=SAMPLE` assigns a library named otherwise.
+- **A Drop-seq count matrix:** `--dge` reads only the header of a Drop-seq tools DGE matrix (genes as rows, cells as columns) as the cell table, so a matrix of several libraries is split as above, without annotations.
 - **A table of one library:** its cells carry no library prefix, so no sample can be told from them. `--sample SAMPLE` gives every cell to that sample, and `--samplesheet_out` fills in its column as above.
 - **Output:** `<outdir>/<sample>.published.tsv.gz` for each sample with cells, with the table's columns (`cell_type`, `color`, ...). `--samplesheet_out` writes the samplesheet again with `published_barcodes` filled in.
 - **Warnings:** a library that matches no sample, and a sample that gets no cell. A library of two species, is in both species' tables, each holding only the cells assigned to that species. Its other cells are therefore not in the list. A sample may get no cell at all, if the publication did not use that library.

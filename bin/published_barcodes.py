@@ -55,8 +55,11 @@ What the object gets (``annotate``)
 
 Matching
 --------
-Exact first. When fewer than half of the listed barcodes match and either side holds
-'_', the two are compared with it removed: for split-pool protocols STARsolo joins
+Exact first. A listed barcode ending in 'N' that is not on the axis is matched on its
+other bases when exactly one axis barcode shares them: Drop-seq tools names a bead with
+a repaired synthesis error by its first 11 bases + 'N', DROPSEQ_BARCODES by those bases
++ a stand-in base, as STAR holds no N. When fewer than half of the listed barcodes match
+and either side holds '_', the two are compared with it removed: for split-pool protocols STARsolo joins
 the barcode segments with '_' and alevin-fry concatenates them, and a published list
 may follow either. When the match stays poor, ``diagnose`` says why it probably is:
 a prefix left on the list, a different barcode length, non-sequence characters.
@@ -119,7 +122,7 @@ class PublishedList:
 class Match:
     """How a list lines up with a barcode axis."""
     to_axis: Dict[str, str]        # listed barcode -> its spelling on the axis
-    matched_on: str                # 'exact' or 'separator-insensitive'
+    matched_on: str                # 'exact', 'exact+N-prefix' or 'separator-insensitive'
     n_listed: int
 
     @property
@@ -291,11 +294,37 @@ def _take_colours(frame: pd.DataFrame, path: str) -> Dict:
 # Matching
 # --------------------------------------------------------------------------
 
+def _n_prefix_matches(listed: Sequence[str], axis: Sequence[str], taken: Dict[str, str]) -> Dict[str, str]:
+    """
+    Listed barcodes ending in 'N' (Drop-seq tools' name for a repaired bead synthesis error)
+    that have no exact match, lined up with the one axis barcode sharing all their other
+    bases. DROPSEQ_BARCODES writes such a bead as that prefix with a stand-in base, as STAR
+    holds no N. A prefix shared by several axis barcodes, or whose barcode is already the
+    exact match of another listed barcode, stays unmatched.
+    """
+    wanted = {b[:-1]: b for b in listed if b.endswith("N") and len(b) > 1 and b not in taken}
+    if not wanted:
+        return {}
+    used = set(taken.values())
+    by_prefix: Dict[str, Optional[str]] = {}
+    for b in axis:
+        prefix = b[:-1]
+        if prefix in wanted and len(b) == len(wanted[prefix]):
+            by_prefix[prefix] = None if prefix in by_prefix else b   # ambiguous: not used
+    return {wanted[p]: b for p, b in by_prefix.items() if b is not None and b not in used}
+
+
 def match(listed: Sequence[str], axis: Sequence[str]) -> Match:
-    """Line ``listed`` up with the barcode ``axis``: exactly, or with '_' disregarded."""
+    """
+    Line ``listed`` up with the barcode ``axis``: exactly (listed Drop-seq barcodes ending in
+    'N' on their other bases, see _n_prefix_matches), or with '_' disregarded.
+    """
     axis_set = set(axis)
     exact = {b: b for b in listed if b in axis_set}
-    result = Match(exact, "exact", len(listed))
+    n_prefix = _n_prefix_matches(listed, axis, exact)
+    if n_prefix:
+        exact.update(n_prefix)
+    result = Match(exact, "exact+N-prefix" if n_prefix else "exact", len(listed))
     if result.fraction >= _RETRY_BELOW:
         return result
     if not any("_" in b for b in listed[:1000]) and not any("_" in b for b in list(axis)[:1000]):

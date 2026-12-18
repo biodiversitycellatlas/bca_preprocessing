@@ -73,7 +73,7 @@ output_directory/
 ├── pipeline_info/                  # Run configuration, samplesheet, parameters
 ├── genome/                         # Generated reference indices
 │
-├── demultiplex/                    # (Protocol-dependent) demultiplexed FASTQ files, MARS-seq's rebuilt reads
+├── demultiplex/                    # (Protocol-dependent) demultiplexed FASTQ files, MARS-seq's and Drop-seq's rebuilt reads
 ├── fastp/                          # (Protocol-dependent) trimmed FASTQ files
 ├── fastqc/                         # Quality control reports for raw FASTQ files
 │
@@ -217,6 +217,16 @@ prepended to the cell barcode. The resulting barcode read is 14 nt for v1 (CB 1�
 and 19 nt for v2 (CB 1–11, UMI 12–19). `<sample>_marsseq_barcodes.txt` lists every cell barcode
 in it (STARsolo's whitelist), and `<sample>_marsseq_reformat.log` the read lengths, the pairs
 dropped, the commonest batch barcodes and any warnings.
+
+**`demultiplex/<sample>/`** — Drop-seq. Read 1 rewritten to 20 nt (CB 1–12, UMI 13–20), with
+bead synthesis errors repaired; read 2 is used as it is.
+
+| File | Description |
+| ---- | ----------- |
+| `<sample>_dropseq_BC_UMI.fastq.gz` | The new read 1. A barcode with a missing base keeps its first 11 bases plus a stand-in base, and its UMI starts with the barcode's 12th base. Reads that are not counted (low quality, too short, another fixed UMI base) get an N in the barcode. |
+| `<sample>_dropseq_barcodes.txt` | Every cell barcode in the new read 1, sorted, once each, none with an N: STARsolo's whitelist, so that Velocyto runs. It is not a real whitelist, and the barcode check and alevin-fry ignore it. |
+| `<sample>_dropseq_synthesis.tsv` | Every judged barcode: reads, UMIs, fixed UMI positions, class (`ok`, `missing_base`, `other_fixed`), the barcode it was written as, and the Drop-seq tools name (`prefix` + `N`). |
+| `<sample>_dropseq_barcodes.log` | Read 1 lengths, reads repaired and masked per reason, barcodes per class, and any warnings. |
 
 **`fastp/`** — Trimmed FASTQ files (`trimmed_<original_name>`), plus fastp's own HTML and JSON
 reports.

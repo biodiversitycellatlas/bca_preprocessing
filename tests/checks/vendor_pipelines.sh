@@ -79,6 +79,7 @@ def cases = [
     ['external_only', 'Parse without split-pipe',  [protocol: 'parse_biosciences_WT', run_method: ext], ["Set 'splitpipe_installation'"], []],
     ['external_only', 'BD without its pipeline',   [protocol: 'bd_rhapsody_v1', run_method: ext], ["Set 'rhapsody_installation'"], []],
     ['external_only', 'MARS-seq',     [protocol: 'marsseq_v1', run_method: ext],           ["has no vendor pipeline"], []],
+    ['external_only', 'Drop-seq',     [protocol: 'dropseq', run_method: ext],              ["has no vendor pipeline"], []],
     ['external_only', 'sciRNAseq3',   [protocol: 'sciRNAseq3', run_method: ext],           ["has no vendor pipeline"], []],
     ['external_only', 'ScaleBio',     [protocol: 'scalebio_quantum_rna', run_method: ext], ["has no vendor pipeline"], []],
     ['external_only', 'SPLiT-seq',    [protocol: 'splitseq_v1', run_method: ext],          ["has no vendor pipeline"], []],
@@ -133,9 +134,10 @@ def cases = [
     ['clean', 'BD external, complete',    [protocol: 'bd_rhapsody_v1', run_method: ext, rhapsody_installation: bd], [], []],
     ['clean', 'BD standard, nothing set', [protocol: 'bd_rhapsody_v1'], [], []],
     ['clean', 'MARS-seq standard',        [protocol: 'marsseq_v1'], [], []],
+    ['clean', 'Drop-seq standard',        [protocol: 'dropseq'], [], []],
     ['clean', 'blank strings are unset',  [protocol: 'parse_biosciences_WT', splitpipe_installation: '  ', rhapsody_installation: ''], [], []],
     // Left to the protocol checks (lib/Protocols.groovy)
-    ['clean', 'unknown protocol',         [protocol: 'dropseq', run_method: ext], [], []],
+    ['clean', 'unknown protocol',         [protocol: 'indrop', run_method: ext], [], []],
 ]
 
 cases.each { c ->

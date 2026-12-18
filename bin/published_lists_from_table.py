@@ -29,6 +29,9 @@ A/C/G/T/N at the end, with its '-1'), and the prefix is matched to a sample:
                 that are the same cells (the library analysed twice) get the same list.
     --sample    a table of one library, its cells named by barcode alone (or all with
                 the same prefix): every cell goes to this sample, nothing is matched.
+    --dge       the table is a digital expression matrix (genes x cells), as Drop-seq
+                tools writes them and GEO holds them for Drop-seq studies: the cells are
+                its header ('Cells_Head1_TCTATTCCTTAN'), and the lists hold barcodes only.
 
 Each sample with cells gets ``<outdir>/<sample>.published.tsv.gz``: a header
 (``barcode`` and the table's own columns, colours included) and one row per cell, the
@@ -232,6 +235,30 @@ def read_table(path):
     return names, [(r[0], r[1:]) for r in rows[1:]]
 
 
+def read_dge(path):
+    """
+    ``([], [(cell, [])])``: the cells of a digital expression matrix, genes x cells, as
+    Drop-seq tools' DigitalExpression writes it (and GEO holds it): the cell names are its
+    header. Only the header and the first gene's line are read. The header names the gene
+    column ('GENE') when it is as long as the rows, and holds only cells when it is one
+    field shorter (R's write.table).
+    """
+    with _open(path) as fh:
+        header = fh.readline().rstrip("\r\n")
+        first = fh.readline().rstrip("\r\n")
+    if not header.strip():
+        raise TableError(f"{path} is empty: no cells to read.")
+    sep = "\t" if "\t" in header else ","
+    cells = [_unquote(v) for v in header.split(sep)]
+    width = len(first.split(sep)) if first.strip() else len(cells) + 1
+    if width == len(cells):
+        cells = cells[1:]                       # the gene column's name
+    elif width != len(cells) + 1:
+        raise TableError(f"{path}: the header has {len(cells)} fields but the first gene's line {width}; "
+                         "with --dge, expected the same number (a gene column name first) or one more.")
+    return [], [(cell, []) for cell in cells if cell]
+
+
 def split_name(name, barcode_re):
     """``(prefix, barcode)`` of one cell name ('' for a name that is all barcode), or None
     when no barcode ends it."""
@@ -328,6 +355,10 @@ def main(argv=None):
     parser.add_argument("--sample", default=None,
                         help="A table of one library: give every cell to this sample of the samplesheet, "
                              "without matching names (not with --map)")
+    parser.add_argument("--dge", action="store_true",
+                        help="The table is a digital expression matrix, genes x cells (Drop-seq tools' "
+                             "DigitalExpression, e.g. GEO's *.dge.txt.gz): its header names the cells, "
+                             "and the lists carry no annotation")
     parser.add_argument("--barcode_regex", default=DEFAULT_BARCODE_REGEX,
                         help=f"The barcode at the end of a cell name (default: {DEFAULT_BARCODE_REGEX!r})")
     parser.add_argument("--detected_samples", action="store_true",
@@ -345,7 +376,7 @@ def main(argv=None):
             if args.sample not in {(row.get("sample") or "").strip() for row in rows}:
                 raise TableError(f"--sample {args.sample}: not a sample of {args.samplesheet}")
         keys = sample_keys(rows, mapping)
-        names, names_rows = read_table(args.table)
+        names, names_rows = read_dge(args.table) if args.dge else read_table(args.table)
         per_sample, unmatched, no_barcode, libraries = split_table(names_rows, keys, mapping, barcode_re,
                                                                    only_sample=args.sample)
         if args.sample is not None and len([p for p in libraries.get(args.sample, []) if p]) > 1:
