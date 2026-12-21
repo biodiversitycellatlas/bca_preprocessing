@@ -41,25 +41,28 @@ process GENE_EXT {
     # Remove temporary directory if it exists
     if [ -d "tmp" ]; then rm -r tmp; fi
 
-    # Run GeneExt. It runs MACS2 and samtools as child processes and exits 1 when one
-    # fails, also when the out-of-memory killer took it: that is turned back into 137
-    # here, so the task is retried with more memory instead of stopping the run.
+    # GeneExt needs transcript (or mRNA) records. A GTF of exons only gets one per
+    # transcript_id here; one that has them is read as it is.
+    gtf=${ref_gtf}
+    geneext_task.py add-transcripts ${ref_gtf} ref_with_transcripts.gtf
+    if [ -s ref_with_transcripts.gtf ]; then gtf=ref_with_transcripts.gtf; fi
+
+    # Run GeneExt. geneext_task.py outcome turns its exit into the task's: an out-of-memory
+    # kill of MACS2 or samtools (GeneExt exits 1) into 137, so the task is retried with
+    # more memory, and a stop on one of GeneExt's own complaints (it exits 0 without
+    # writing geneext.gtf) into 1, with the complaint quoted.
+    set -o pipefail
     rc=0
     python ${projectDir}/submodules/GeneExt/geneext.py \\
-        -g ${ref_gtf} \\
+        -g \$gtf \\
         -b ${bam_file} \\
         -o geneext.gtf \\
         -t tmp_geneext \\
         -j ${task.cpus} \\
-        -force ${subsamplebam} 2> geneext.err || rc=\$?
+        -force ${subsamplebam} 2> geneext.err | tee geneext.out || rc=\$?
     cat geneext.err >&2
-    if [ "\$rc" -ne 0 ]; then
-        if grep -qE 'Signals[.]SIGKILL|unknown signal 9|non-zero exit status 137' geneext.err; then
-            echo "[ERROR] a GeneExt step was killed (SIGKILL), most likely out of memory at ${task.memory}: exiting 137" >&2
-            exit 137
-        fi
-        exit "\$rc"
-    fi
+    geneext_task.py outcome --rc \$rc --stdout geneext.out --stderr geneext.err \\
+        --gtf geneext.gtf --memory "${task.memory}" || exit \$?
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
