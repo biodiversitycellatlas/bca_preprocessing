@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# description: Check the scripts around Drop-seq tools (knee, GTF names, mapping statistics)
+# description: Check the scripts around Drop-seq tools (knee, GTF names, comparison with STARsolo)
 #
-# The Drop-seq tools vendor pipeline (perform_dropseq_tools) runs two of this pipeline's own
-# scripts: bin/dropseq_tools_knee.py picks the number of cells from the reads per barcode, and
+# The Drop-seq tools vendor pipeline (perform_dropseq_tools) runs three of this pipeline's own
+# scripts: bin/dropseq_tools_knee.py picks the number of cells from the reads per barcode,
 # bin/dropseq_tools_gtf.py gives every GTF record the gene and transcript names Drop-seq tools
-# needs. This check runs each on generated inputs whose answers are known, and the Drop-seq
-# tools row of bin/dashboard_mappingstats.py.
+# needs, and bin/vendor_compare.py compares its count matrix with STARsolo's. This
+# check runs each on generated inputs whose answers are known, and the Drop-seq tools row of
+# bin/dashboard_mappingstats.py.
 #
 # No sequencing data, no Drop-seq tools, no STAR and no cluster are needed.
 
@@ -44,9 +45,15 @@ Cases:
   gtf_shared_name    one name on two genes becomes name__gene_id
   gtf_comma          a comma in a name becomes _
   gtf_names_table    the table of names written next to the reference
-  gtf_rule_shared    gene_names() gives the same names
+  gtf_rule_shared    the comparison script's rule gives the same names
   gtf_log            the log's counts
   gtf_several_contigs a gene on several contigs, which Drop-seq tools skips, is counted with a WARNING
+  compare_runs       the comparison script succeeds
+  compare_cells      cells called by both, by one only, and a repaired barcode (N / X) matched
+  compare_per_cell   per-cell UMI correlation and median ratio
+  compare_genes      per-gene correlation over the cells both called, genes matched by name
+  compare_tsv        the per-cell table, the repaired barcode in both names
+  compare_gz         gzipped matrices give the same answer
   mappingstats       dashboard_mappingstats.py's Drop-seq tools row, from STAR's log and the
                      DGE summary (skipped without pandas)
 USAGE
@@ -94,7 +101,7 @@ done <"$OUT"
 for name in knee_known knee_outputs knee_tail_free knee_fixed knee_far_warning knee_too_few knee_empty_fails \
             gtf_runs gtf_unchanged_rest gtf_names_filled gtf_names_kept gtf_shared_name gtf_comma \
             gtf_names_table gtf_rule_shared gtf_log gtf_several_contigs \
-            mappingstats; do
+            compare_runs compare_cells compare_per_cell compare_genes compare_tsv compare_gz mappingstats; do
     grep -q $'\t'"$name"$'\t' "$OUT" || record FAIL "$name" "case did not run"
 done
 

@@ -5,6 +5,7 @@ run on generated inputs whose answers are known.
 
   bin/dropseq_tools_knee.py     the number of cells from reads per barcode
   bin/dropseq_tools_gtf.py      a GTF given the names Drop-seq tools needs
+  bin/vendor_compare.py         Drop-seq tools' count matrix against STARsolo's
 
 Prints one 'OK|BAD <tab> case <tab> detail' line per case.
 
@@ -170,6 +171,75 @@ report("gtf_log", log.get("records") == "10" and log.get("genes") == "7" and log
        and log.get("genes_renamed_shared_name") == "2", f"{log}")
 report("gtf_several_contigs", log.get("genes_on_several_contigs") == "1" and len(log_warnings) == 1
        and "1 of 7 genes" in log_warnings[0] and "g7" in log_warnings[0], f"{log.get('genes_on_several_contigs')} {log_warnings}")
+
+# ---------------------------------------------------------------------------
+# Compare
+# ---------------------------------------------------------------------------
+PREFIX = "ACGTACGTACG"
+# Drop-seq tools: two cells in both, one repaired (11 bases + N), one only its own
+ds_cells = ["AAAAAAAAAAAA", "CCCCCCCCCCCC", PREFIX + "N", "GGGGGGGGGGGG"]
+# STARsolo: the same cells, the repaired one with a stand-in base, and one only its own
+st_cells = ["AAAAAAAAAAAA", "CCCCCCCCCCCC", PREFIX + "T", "TTTTTTTTTTTT"]
+# Genes: STARsolo's features (gene_id, gene_name; a missing name written as the ID)
+features = [("g1", "g1"), ("g3", "Actb"), ("g4", "Dup"), ("g5", "Dup"), ("g7", "Zero")]
+ds_names = ["g1", "Actb", "Dup__g4", "Dup__g5"]
+# UMIs[gene][cell]; STARsolo counts twice as many for every cell in both. The cells only one
+# called have counts that would reorder the genes if they were summed in, and Zero has none
+ds_counts = [[5, 1, 8, 2], [40, 3, 20, 1], [0, 2, 9, 0], [1, 1, 3, 100]]
+st_counts = [[10, 2, 16, 500], [80, 6, 40, 0], [0, 4, 18, 1], [2, 2, 6, 0], [0, 0, 0, 0]]
+
+
+def write_inputs(gz):
+    suffix = ".gz" if gz else ""
+    dge = os.path.join(WORKDIR, f"cmp{'_gz' if gz else ''}.dge.txt{suffix}")
+    write(dge, "GENE\t" + "\t".join(ds_cells) + "\n" + "".join(
+        f"{n}\t" + "\t".join(str(x) for x in row) + "\n" for n, row in zip(ds_names, ds_counts)), gz=gz)
+    st = os.path.join(WORKDIR, f"starsolo{'_gz' if gz else ''}")
+    os.makedirs(st, exist_ok=True)
+    write(os.path.join(st, f"barcodes.tsv{suffix}"), "\n".join(st_cells) + "\n", gz=gz)
+    write(os.path.join(st, f"features.tsv{suffix}"), "".join(f"{g}\t{n}\tGene Expression\n" for g, n in features), gz=gz)
+    entries = [(gi + 1, ci + 1, x) for gi, row in enumerate(st_counts) for ci, x in enumerate(row) if x]
+    write(os.path.join(st, f"matrix.mtx{suffix}"), "%%MatrixMarket matrix coordinate real general\n%\n"
+          f"{len(features)} {len(st_cells)} {len(entries)}\n" + "".join(f"{g} {c} {x}\n" for g, c, x in entries), gz=gz)
+    return dge, st
+
+
+dge, st = write_inputs(gz=False)
+proc = run("vendor_compare.py", "--pipeline", "dropseqtools", "--vendor", dge, "--starsolo", st, "--sample_id", "cmp")
+report("compare_runs", proc.returncode == 0, proc.stderr.strip()[-200:])
+res = {}
+if proc.returncode == 0:
+    with open(os.path.join(WORKDIR, "cmp_dropseqtools_vs_starsolo.json")) as f:
+        res = json.load(f)
+cells = res.get("cells", {})
+report("compare_cells", cells == {"vendor": 4, "starsolo": 4, "both": 3, "both_not_exact": 1,
+                                  "vendor_only": 1, "starsolo_only": 1}
+       and res.get("barcode_match", {}).get("matched_on") == "exact+N-prefix", f"{cells} {res.get('barcode_match')}")
+per_cell = res.get("umis_per_cell", {})
+report("compare_per_cell", per_cell.get("cells_compared") == 3 and per_cell.get("pearson_log10") == 1.0
+       and per_cell.get("spearman") == 1.0 and per_cell.get("median_ratio_vendor_to_starsolo") == 0.5, f"{per_cell}")
+per_gene = res.get("umis_per_gene", {})
+report("compare_genes", per_gene.get("cells_summed") == 3 and per_gene.get("genes_in_both") == 4
+       and per_gene.get("genes_vendor") == 4 and per_gene.get("genes_starsolo") == 4
+       and per_gene.get("spearman") == 1.0 and per_gene.get("pearson_log10p1", 0) > 0.99, f"{per_gene}")
+rows = []
+if proc.returncode == 0:
+    with open(os.path.join(WORKDIR, "cmp_dropseqtools_vs_starsolo.tsv")) as f:
+        header = next(f).rstrip("\n").split("\t")
+        rows = [dict(zip(header, line.rstrip("\n").split("\t"))) for line in f]
+repaired = [r for r in rows if r["cell_vendor"] == PREFIX + "N"]
+report("compare_tsv", len(rows) == 5 and sorted(r["called_by"] for r in rows) == ["both", "both", "both", "starsolo", "vendor"]
+       and repaired and repaired[0]["barcode_starsolo"] == PREFIX + "T" and repaired[0]["umis_vendor"] == "40"
+       and repaired[0]["umis_starsolo"] == "80", f"{rows}")
+
+dge_gz, st_gz = write_inputs(gz=True)
+proc = run("vendor_compare.py", "--pipeline", "dropseqtools", "--vendor", dge_gz, "--starsolo", st_gz, "--sample_id", "cmp_gz")
+res_gz = {}
+if proc.returncode == 0:
+    with open(os.path.join(WORKDIR, "cmp_gz_dropseqtools_vs_starsolo.json")) as f:
+        res_gz = json.load(f)
+report("compare_gz", proc.returncode == 0 and res_gz.get("cells") == res.get("cells")
+       and res_gz.get("umis_per_gene") == res.get("umis_per_gene"), proc.stderr.strip()[-200:])
 
 # ---------------------------------------------------------------------------
 # Mapping statistics: bin/dashboard_mappingstats.py reads DropSeqTools_pipeline/<sample>/

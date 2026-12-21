@@ -13,6 +13,7 @@ process PARSEBIO_PIPELINE {
     path("*")
     tuple val(meta), path("all-sample/report/sample_all_stats.csv"), emit: sample_stats, optional: true
     tuple val(meta), path("agg_samp_ana_summary.csv"),               emit: agg_summary,  optional: true
+    tuple val(meta), path("all-sample/DGE_filtered"),                emit: dge_filtered, optional: true   // cells x genes, compared with STARsolo's
     path "versions.yml", emit: versions
 
     script:

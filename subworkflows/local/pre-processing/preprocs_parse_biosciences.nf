@@ -28,7 +28,8 @@ workflow parse_workflow {
 
     main:
         def ch_versions = channel.empty()
-        def ch_splitpipe_stats = channel.empty()
+        def ch_vendor_stats  = channel.empty()
+        def ch_vendor_matrix = channel.empty()
 
         // Demultiplex the fastq files based on the sample wells
         if (params.perform_demultiplexing && params.splitpipe_demultiplex_script == null) {
@@ -86,14 +87,16 @@ workflow parse_workflow {
             PARSEBIO_PIPELINE(demux_samplesheet, PARSEBIO_PIPELINE_MKREF.out.reference)
             ch_versions = ch_versions.mix(PARSEBIO_PIPELINE_MKREF.out.versions, PARSEBIO_PIPELINE.out.versions)
 
-            // The two split-pipe reports the mapping statistics are read from
-            ch_splitpipe_stats = PARSEBIO_PIPELINE.out.sample_stats.mix(PARSEBIO_PIPELINE.out.agg_summary)
+            // The two split-pipe reports the mapping statistics are read from, and its cells
+            ch_vendor_stats  = PARSEBIO_PIPELINE.out.sample_stats.mix(PARSEBIO_PIPELINE.out.agg_summary)
+            ch_vendor_matrix = PARSEBIO_PIPELINE.out.dge_filtered
         }
 
     emit:
         data_output     = ch_mapping_input
         bc1_whitelist   = ch_bc1_whitelist
-        splitpipe_stats = ch_splitpipe_stats
+        vendor_stats    = ch_vendor_stats    // [meta, file] the mapping statistics read
+        vendor_matrix   = ch_vendor_matrix   // [meta, matrix] the cells split-pipe called
         versions        = ch_versions
 }
 

@@ -16,7 +16,9 @@ takes as they are:
 This script changes only that: a missing gene_name becomes the gene_id, a missing
 transcript_name the transcript_id, commas in names become '_', and a gene_name shared by
 several gene_ids becomes '<gene_name>__<gene_id>'. Everything else is written unchanged.
-gene_names() applies the same rule to (gene_id, gene_name) pairs.
+gene_names() applies the same rule to (gene_id, gene_name) pairs, so that the genes of
+Drop-seq tools' count matrix can be matched to STARsolo's features
+(bin/vendor_compare.py).
 
 Outputs: the prepared GTF; <prefix>.gene_names.tsv (gene_id, the name Drop-seq tools
 reports, the name as given); and a log of what was changed.

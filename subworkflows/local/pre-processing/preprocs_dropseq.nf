@@ -31,7 +31,8 @@ workflow dropseq_workflow {
         def out_samplesheet = channel.empty()
         def ch_barcodes     = channel.empty()
         def ch_versions     = channel.empty()
-        def ch_vendor_stats = channel.empty()
+        def ch_vendor_stats  = channel.empty()
+        def ch_vendor_matrix = channel.empty()
 
         // Drop-seq tools on the reads as they came (it tags,
         // filters and repairs the barcodes itself). One reference and STAR index for all samples.
@@ -60,8 +61,9 @@ workflow dropseq_workflow {
                 }
             }
 
-            // What the mapping statistics read
-            ch_vendor_stats = DROPSEQ_TOOLS_ALIGN.out.star_log.mix(DROPSEQ_TOOLS_DGE.out.summary)
+            // What the mapping statistics read, and the cells Drop-seq tools called
+            ch_vendor_stats  = DROPSEQ_TOOLS_ALIGN.out.star_log.mix(DROPSEQ_TOOLS_DGE.out.summary)
+            ch_vendor_matrix = DROPSEQ_TOOLS_DGE.out.dge
             ch_versions = ch_versions.mix(
                 DROPSEQ_TOOLS_STAR_INDEX.out.versions,
                 DROPSEQ_TOOLS_MKREF.out.versions,
@@ -98,7 +100,8 @@ workflow dropseq_workflow {
     emit:
         data_output = out_samplesheet
         barcodes    = ch_barcodes   // [meta, every barcode written]; empty without the step
-        vendor_stats = ch_vendor_stats   // [meta, file] the mapping statistics read: STAR log and DGE summary
+        vendor_stats  = ch_vendor_stats    // [meta, file] the mapping statistics read: STAR log and DGE summary
+        vendor_matrix = ch_vendor_matrix   // [meta, matrix] the cells Drop-seq tools called (its DGE)
         versions    = ch_versions
 }
 

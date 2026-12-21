@@ -23,7 +23,9 @@ workflow bd_rhapsody_workflow {
     take:
         ch_samplesheet
     main:
-        def ch_versions = channel.empty()
+        def ch_versions      = channel.empty()
+        def ch_vendor_stats  = channel.empty()
+        def ch_vendor_matrix = channel.empty()
 
         // Enhanced Beads reads start with 0-3 variable bases, the V1 beads have a fixed layout.
         // Decided per sample: a run may hold both bead versions.
@@ -58,6 +60,10 @@ workflow bd_rhapsody_workflow {
             // Reference, yaml and fastq files are emitted together, keeping them in sync per sample
             BDRHAP_PIPELINE(BDRHAP_PIPELINE_YAML.out.pipeline_input)
 
+            // The metrics summary the mapping statistics are read from, and its cells
+            ch_vendor_stats  = BDRHAP_PIPELINE.out.metrics
+            ch_vendor_matrix = BDRHAP_PIPELINE.out.mex
+
             ch_versions = ch_versions.mix(
                 BDRHAP_STAR_INDEX.out.versions,
                 BDRHAP_PIPELINE_MKREF.out.versions,
@@ -70,8 +76,10 @@ workflow bd_rhapsody_workflow {
         }
 
     emit:
-        data_output = preprocs_samplesheet
-        versions    = ch_versions
+        data_output   = preprocs_samplesheet
+        vendor_stats  = ch_vendor_stats    // [meta, file] the mapping statistics read
+        vendor_matrix = ch_vendor_matrix   // [meta, matrix] the cells the BD Rhapsody pipeline called
+        versions      = ch_versions
 }
 
 /*

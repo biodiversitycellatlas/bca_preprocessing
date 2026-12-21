@@ -1350,7 +1350,58 @@
             </div>
           `).join("")}
         </div>
+        ${renderVendorCompare(sample.vendor_compare)}
       `;
+        }
+
+        /**
+         * The vendor pipelines' cells and counts against this STARsolo run
+         * (VENDOR_COMPARE, bin/vendor_compare.py); nothing when none ran.
+         */
+        function renderVendorCompare(comparisons) {
+            if (!comparisons || comparisons.length === 0) return "";
+            const num = v => (v === null || v === undefined || v === "") ? "N/A"
+                : (typeof v === "number" ? v.toLocaleString() : v);
+            const pct = (part, whole) => (whole ? ` (${(100 * part / whole).toFixed(1)}%)` : "");
+            const corr = v => (v === null || v === undefined) ? "N/A" : Number(v).toFixed(3);
+            const rows = comparisons.map(c => {
+                const cells = c.cells || {}, pc = c.umis_per_cell || {}, pg = c.umis_per_gene || {};
+                const bm = c.barcode_match || {};
+                const warn = bm.diagnosis
+                    ? `<tr><td colspan="9" style="color:#a33; white-space:normal;">Few cells of the smaller cell call were lined up by barcode: ${bm.diagnosis}</td></tr>`
+                    : "";
+                return `
+                  <tr>
+                    <td>${c.pipeline}</td>
+                    <td>${num(cells.vendor)}</td>
+                    <td>${num(cells.starsolo)}</td>
+                    <td>${num(cells.both)}${pct(cells.both, Math.min(cells.vendor || 0, cells.starsolo || 0))}</td>
+                    <td>${num(cells.vendor_only)}</td>
+                    <td>${num(cells.starsolo_only)}</td>
+                    <td>${corr(pc.pearson_log10)}</td>
+                    <td>${pc.median_ratio_vendor_to_starsolo == null ? "N/A" : pc.median_ratio_vendor_to_starsolo}</td>
+                    <td>${corr(pg.pearson_log10p1)} (${num(pg.genes_in_both)} genes)</td>
+                  </tr>${warn}`;
+            }).join("");
+            return `
+        <h3>Vendor Pipelines against STARsolo</h3>
+        <p class="group-note">
+          The cells each pipeline called, lined up by barcode, and how well their UMIs agree over the cells
+          both called. The pipelines count reads differently (e.g. exonic only, or without multi-mappers),
+          so the correlations say more than the UMI ratio.
+        </p>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Vendor pipeline</th><th>Its cells</th><th>STARsolo cells</th><th>Called by both (% of the smaller call)</th>
+                <th>Vendor only</th><th>STARsolo only</th><th>UMIs per cell, Pearson (log10)</th>
+                <th>Median UMI ratio (vendor / STARsolo)</th><th>UMIs per gene, Pearson (log10 1+x)</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>`;
         }
 
         /**********************************************************************

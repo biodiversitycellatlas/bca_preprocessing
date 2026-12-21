@@ -12,6 +12,10 @@ This option is limited to the following sequencing technologies:
 | BD-Rhapsody | [BD Rhapsody™ Sequence Analysis Pipeline](https://www.bdbiosciences.com/en-us/products/software/rhapsody-sequence-analysis-pipeline) | :heavy_check_mark: |
 | Drop-seq | [Drop-seq tools](https://github.com/broadinstitute/Drop-seq) | :x: |
 
+Every vendor pipeline is reported the same way: a row per sample in `summary_results/mapping_stats.tsv`
+and, in `standard` runs, its cells compared with each STARsolo run of the same sample, in
+`summary_results/vendor_vs_starsolo/` and the dashboard (see [External pipelines](output.md#external-pipelines)).
+
 ### Profiles
 
 Every other step of the pipeline has both a conda environment and a container, so it runs under any profile. Three vendor pipelines run under one kind of profile only, and the pipeline warns at startup when one of them is enabled under the other kind:

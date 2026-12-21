@@ -781,7 +781,7 @@
                     "exists": true
                 },
                 "perform_dropseq_tools": {
-                    "description": "Also run Drop-seq tools (the McCarroll lab's Drop-seq pipeline) for protocol 'dropseq'.",
+                    "description": "Also run Drop-seq tools for protocol 'dropseq', and compare its counts with STARsolo's.",
                     "type": "boolean"
                 },
                 "dropseq_tools_num_cells": {

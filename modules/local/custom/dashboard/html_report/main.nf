@@ -50,6 +50,7 @@ process GENERATE_DASHBOARD {
     path(geneext_report)
     path(geneext_log)
     path(barcode_checks)
+    path(vendor_compare)    // *_vs_starsolo.json of VENDOR_COMPARE
 
     output:
     path "dashboard.html"  , emit: html
@@ -92,7 +93,8 @@ process GENERATE_DASHBOARD {
         --cellsweep_plots_umap ${cellsweep_plots_umap} \\
         --geneext_report ${geneext_report} \\
         --geneext_log ${geneext_log} \\
-        --barcode_checks ${barcode_checks}
+        --barcode_checks ${barcode_checks} \\
+        --vendor_compare ${vendor_compare}
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

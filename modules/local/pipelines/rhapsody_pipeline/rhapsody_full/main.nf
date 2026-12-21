@@ -13,6 +13,8 @@ process BDRHAP_PIPELINE {
 
     output:
     tuple val(meta), path("${meta.id}"), emit: results
+    tuple val(meta), path("${meta.id}/*_Metrics_Summary.csv"),        emit: metrics, optional: true
+    tuple val(meta), path("${meta.id}/*_RSEC_MolsPerCell_MEX.zip"),   emit: mex,     optional: true   // the called cells, compared with STARsolo's
     path "versions.yml",                 emit: versions
 
     script:

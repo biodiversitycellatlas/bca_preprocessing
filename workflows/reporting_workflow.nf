@@ -13,6 +13,7 @@ include { runProtocols              } from '../subworkflows/local/utils_nfcore_b
 include { PREPARE_DASHBOARD_INPUTS  } from '../modules/local/custom/dashboard/prepare_inputs/main'
 include { GENERATE_DASHBOARD        } from '../modules/local/custom/dashboard/html_report/main'
 include { PERCELL_METRICS           } from '../modules/local/custom/dashboard/per_cell_metrics/main'
+include { VENDOR_COMPARE            } from '../modules/local/custom/dashboard/vendor_compare/main'
 
 
 /*
@@ -56,7 +57,8 @@ workflow reporting_workflow {
         fastqc_results
         kraken_report
         starsolo_raw_mtx
-        vendor_results
+        vendor_results      // [pipeline, meta, file] the mapping statistics read, per vendor pipeline
+        vendor_matrices     // [pipeline, meta, matrix, [whitelist], [wells]] the cells each one called
         barcode_check
 
     main:
@@ -135,6 +137,15 @@ workflow reporting_workflow {
                 seed: "analytical_id,base_id,source\n"
             )
 
+        // Every vendor pipeline's cells against each STARsolo run of the same sample (meta is the
+        // STARsolo run's, so a sample mapped twice, e.g. with GeneExt, is compared twice)
+        VENDOR_COMPARE(
+            vendor_matrices
+                .map { pipeline, meta, matrix, whitelist, wells -> [meta.id, pipeline, matrix, whitelist, wells] }
+                .combine(star_filtered_mtx.map { meta, dir -> [meta.base_id ?: meta.id, meta, dir] }, by: 0)
+                .map { _id, pipeline, matrix, whitelist, wells, meta, dir -> [meta, pipeline, matrix, whitelist, wells, dir] }
+        )
+
         // Run Dashboard Generation
         GENERATE_DASHBOARD(
             samplesheet_file,
@@ -164,7 +175,8 @@ workflow reporting_workflow {
             cs_top_genes.collect().ifEmpty([]),
             geneext_report.collect().ifEmpty([]),
             geneext_log.collect().ifEmpty([]),
-            barcode_check.map { _meta, tsv -> tsv }.collect().ifEmpty([])
+            barcode_check.map { _meta, tsv -> tsv }.collect().ifEmpty([]),
+            VENDOR_COMPARE.out.json.map { _meta, json -> json }.collect().ifEmpty([])
         )
 
         // Every file the mapping statistics scripts read, paired with the path it has
@@ -211,15 +223,8 @@ workflow reporting_workflow {
                     ["${af_counts.call(meta)}/alevin/${call_dir.call(f)}/${f.name}", f]
                 },
 
-                vendor_results.map { pipeline, meta, f ->
-                    pipeline == 'cellranger'
-                        ? ["CellRanger_pipeline/${meta.id}_count/outs", f]
-                        : pipeline == 'dropseqtools'
-                            ? ["DropSeqTools_pipeline/${meta.id}/${f.name}", f]
-                        : f.name == 'sample_all_stats.csv'
-                            ? ["ParseBio_pipeline/${meta.id}/all-sample/report/${f.name}", f]
-                            : ["ParseBio_pipeline/${meta.id}/${f.name}", f]
-                }
+                // Each vendor pipeline's files where its own module publishes them
+                vendor_results.map { pipeline, meta, f -> [VendorPipelines.statsPath(pipeline, meta, f.name), f] }
             )
             // Sorted, so the staged inputs hash the same on every -resume
             .toSortedList { a, b -> a[0].toString() <=> b[0].toString() }
@@ -257,6 +262,7 @@ workflow reporting_workflow {
             PREPARE_DASHBOARD_INPUTS.out.versions,
             GENERATE_DASHBOARD.out.versions,
             MAPPING_STATS.out.versions,
+            VENDOR_COMPARE.out.versions,
             MULTIQC.out.versions
         )
 

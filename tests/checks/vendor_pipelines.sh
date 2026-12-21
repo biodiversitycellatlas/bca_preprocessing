@@ -33,6 +33,7 @@ Cases:
   post_mapping    vendor settings only warn, even a path that does not exist
   engine          a vendor pipeline under a profile it cannot run under warns
   clean           defaults, a complete setup and an unknown protocol give nothing
+  layout          where each vendor pipeline's files sit, and which name their cells by well or index
 EOF
 }
 
@@ -170,11 +171,31 @@ cases.each { c ->
     def detail = problems ? problems.join('; ') : (got.errors + got.warnings).collect { m -> m.readLines()[0] }.join(' | ')
     println "${problems ? 'BAD' : 'OK'}\t${name}\t${label}\t${detail}"
 }
+
+// Where each vendor pipeline's files sit for the mapping statistics, and which pipelines
+// need the whitelist to name their cells (bin/vendor_compare.py)
+def layout = [
+    ['layout', 'Cell Ranger metrics', VendorPipelines.statsPath('cellranger', [id: 'S1'], 'metrics_summary.csv'),
+        'CellRanger_pipeline/S1_count/outs/metrics_summary.csv'],
+    ['layout', 'split-pipe report', VendorPipelines.statsPath('splitpipe', [id: 'S1'], 'sample_all_stats.csv'),
+        'ParseBio_pipeline/S1/all-sample/report/sample_all_stats.csv'],
+    ['layout', 'split-pipe summary', VendorPipelines.statsPath('splitpipe', [id: 'S1'], 'agg_samp_ana_summary.csv'),
+        'ParseBio_pipeline/S1/agg_samp_ana_summary.csv'],
+    ['layout', 'BD Rhapsody metrics', VendorPipelines.statsPath('rhapsody', [id: 'S1'], 'sample_Metrics_Summary.csv'),
+        'BDrhapsody_pipeline/S1/sample_Metrics_Summary.csv'],
+    ['layout', 'Drop-seq tools log', VendorPipelines.statsPath('dropseqtools', [id: 'S1'], 'star.Log.final.out'),
+        'DropSeqTools_pipeline/S1/star.Log.final.out'],
+    ['layout', 'cells by name', VendorPipelines.PIPELINES.keySet().findAll { k -> VendorPipelines.translatesCells(k) }.sort(),
+        ['rhapsody', 'splitpipe']],
+]
+layout.each { name, label, got, want ->
+    println "${got == want ? 'OK' : 'BAD'}\t${name}\t${label}\t${got == want ? got : "${got}, want ${want}"}"
+}
 NF
 
 LOG="$BCA_TEST_LOGDIR/vendor_pipelines.log"
 if (cd "$WORKDIR" && run_logged "$LOG" nextflow -q run main.nf); then
-    for case_name in external_only paths mismatch post_mapping engine clean; do
+    for case_name in external_only paths mismatch post_mapping engine clean layout; do
         expected=$(grep -c "^\s*\['$case_name'," "$WORKDIR/main.nf" || true)
         ok=$(grep -c -P "^OK\t$case_name\t" "$LOG" || true)
         bad=$(grep -P "^BAD\t$case_name\t" "$LOG" | head -2 | tr '\n' ' ' || true)
