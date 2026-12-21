@@ -267,6 +267,7 @@ workflow preprocessing_workflow {
                 )
             }
             ch_versions = ch_versions.mix(dropseq_workflow.out.versions)
+            ch_vendor_results = ch_vendor_results.mix(dropseq_workflow.out.vendor_stats.map { meta, f -> ['dropseqtools', meta, f] })
         }
 
         if ('scalebio' in families) {

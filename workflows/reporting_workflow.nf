@@ -214,6 +214,8 @@ workflow reporting_workflow {
                 vendor_results.map { pipeline, meta, f ->
                     pipeline == 'cellranger'
                         ? ["CellRanger_pipeline/${meta.id}_count/outs", f]
+                        : pipeline == 'dropseqtools'
+                            ? ["DropSeqTools_pipeline/${meta.id}/${f.name}", f]
                         : f.name == 'sample_all_stats.csv'
                             ? ["ParseBio_pipeline/${meta.id}/all-sample/report/${f.name}", f]
                             : ["ParseBio_pipeline/${meta.id}/${f.name}", f]

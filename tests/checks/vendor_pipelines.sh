@@ -69,6 +69,7 @@ def base = [
     protocol: '10xv3', run_method: 'standard', perform_cellranger: false,
     splitpipe_installation: null, splitpipe_conda_env: null, splitpipe_demultiplex_script: null,
     splitpipe_kit: null, rhapsody_installation: null,
+    perform_dropseq_tools: false, dropseq_tools_num_cells: null, dropseq_tools_dge_args: null,
 ]
 def ext = 'external_pipeline_only'
 
@@ -79,7 +80,9 @@ def cases = [
     ['external_only', 'Parse without split-pipe',  [protocol: 'parse_biosciences_WT', run_method: ext], ["Set 'splitpipe_installation'"], []],
     ['external_only', 'BD without its pipeline',   [protocol: 'bd_rhapsody_v1', run_method: ext], ["Set 'rhapsody_installation'"], []],
     ['external_only', 'MARS-seq',     [protocol: 'marsseq_v1', run_method: ext],           ["has no vendor pipeline"], []],
-    ['external_only', 'Drop-seq',     [protocol: 'dropseq', run_method: ext],              ["has no vendor pipeline"], []],
+    // Its own hint, not the last pipeline's (the hints were a chain of ternaries ending in BD's)
+    ['external_only', 'Drop-seq without Drop-seq tools', [protocol: 'dropseq', run_method: ext],
+        ["Set 'perform_dropseq_tools = true' to run Drop-seq tools"], []],
     ['external_only', 'sciRNAseq3',   [protocol: 'sciRNAseq3', run_method: ext],           ["has no vendor pipeline"], []],
     ['external_only', 'ScaleBio',     [protocol: 'scalebio_quantum_rna', run_method: ext], ["has no vendor pipeline"], []],
     ['external_only', 'SPLiT-seq',    [protocol: 'splitseq_v1', run_method: ext],          ["has no vendor pipeline"], []],
@@ -101,6 +104,10 @@ def cases = [
         [], ["'splitpipe_kit' is ignored: it belongs to split-pipe,\nwhich runs for parse_biosciences_WT_mini, parse_biosciences_WT, not for protocol '10xv3'"], 'docker'],
     ['mismatch', 'MARS-seq with perform_cellranger', [protocol: 'marsseq_v2', perform_cellranger: true],
         [], ["'perform_cellranger' is ignored"]],
+    ['mismatch', '10x with Drop-seq tools settings', [protocol: '10xv3', perform_cellranger: true, perform_dropseq_tools: true, dropseq_tools_num_cells: 3000],
+        [], ["'perform_dropseq_tools', 'dropseq_tools_num_cells' are ignored: they belong to Drop-seq tools,\nwhich runs for dropseq, not for protocol '10xv3'"], 'docker'],
+    ['mismatch', 'Drop-seq with perform_cellranger', [protocol: 'dropseq', perform_cellranger: true],
+        [], ["'perform_cellranger' is ignored"]],
     // Not this protocol's pipeline, so its path is not checked
     ['mismatch', 'Parse with a missing rhapsody_installation', [protocol: 'parse_biosciences_WT', rhapsody_installation: missing],
         [], ["'rhapsody_installation' is ignored"]],
@@ -111,6 +118,8 @@ def cases = [
     ['post_mapping', 'Cell Ranger and a missing split-pipe path', [protocol: 'parse_biosciences_WT', run_method: 'post_mapping', perform_cellranger: true, splitpipe_installation: missing],
         [], ["'perform_cellranger', 'splitpipe_installation' are ignored with 'run_method' = 'post_mapping'"]],
     ['post_mapping', 'nothing set', [protocol: 'sciRNAseq3', run_method: 'post_mapping'], [], []],
+    ['post_mapping', 'Drop-seq tools', [protocol: 'dropseq', run_method: 'post_mapping', perform_dropseq_tools: true, dropseq_tools_dge_args: 'READ_MQ=0'],
+        [], ["'perform_dropseq_tools', 'dropseq_tools_dge_args' are ignored with 'run_method' = 'post_mapping'"]],
 
     // Each vendor pipeline under a profile it cannot run under; the sixth element is
     // workflow.containerEngine (null, the default, when no container engine is enabled)
@@ -135,6 +144,9 @@ def cases = [
     ['clean', 'BD standard, nothing set', [protocol: 'bd_rhapsody_v1'], [], []],
     ['clean', 'MARS-seq standard',        [protocol: 'marsseq_v1'], [], []],
     ['clean', 'Drop-seq standard',        [protocol: 'dropseq'], [], []],
+    // Drop-seq tools has a conda environment and a container, so it runs under either
+    ['clean', 'Drop-seq external, Drop-seq tools', [protocol: 'dropseq', run_method: ext, perform_dropseq_tools: true], [], []],
+    ['clean', 'Drop-seq tools, docker',   [protocol: 'dropseq', perform_dropseq_tools: true, dropseq_tools_num_cells: 4000], [], [], 'docker'],
     ['clean', 'blank strings are unset',  [protocol: 'parse_biosciences_WT', splitpipe_installation: '  ', rhapsody_installation: ''], [], []],
     // Left to the protocol checks (lib/Protocols.groovy)
     ['clean', 'unknown protocol',         [protocol: 'indrop', run_method: ext], [], []],

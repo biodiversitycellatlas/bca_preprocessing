@@ -213,6 +213,10 @@ def others = [
     ['vendor', 'settings of no protocol in the run', {
         def got = VendorPipelines.check([run_method: 'standard', rhapsody_installation: '/x'], 'docker', ['10xv3', 'marsseq_v1'])
         got.errors.isEmpty() && got.warnings.size() == 1 && got.warnings[0].contains("not for protocols 10xv3, marsseq_v1") ? [] : ["${got}".toString()] }],
+    ['vendor', 'external, each protocol its own hint', {
+        def got = VendorPipelines.check([run_method: 'external_pipeline_only'], null, ['10xv3', 'dropseq'])
+        got.errors.size() == 1 && got.errors[0].contains("Set 'perform_cellranger = true' to run Cell Ranger; or Set 'perform_dropseq_tools = true' to run Drop-seq tools") \
+            && !got.errors[0].contains('rhapsody') ? [] : ["${got}".toString()] }],
     ['vendor', 'no list reads the parameter', {
         def got = VendorPipelines.check([run_method: 'external_pipeline_only', protocol: 'marsseq_v1'])
         got.errors.size() == 1 && got.errors[0].contains("protocol 'marsseq_v1' has no vendor pipeline") ? [] : ["${got}".toString()] }],

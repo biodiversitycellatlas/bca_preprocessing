@@ -10,6 +10,7 @@ This option is limited to the following sequencing technologies:
 | sci-RNA-seq3 | [sci-rocket](https://github.com/odomlab2/sci-rocket/tree/main) | :heavy_check_mark: |
 | Parse Biosciences | [split-pipe](https://support.parsebiosciences.com/hc/en-us/articles/27066395947412-How-Do-I-Analyze-my-Parse-Biosciences-Data) | :heavy_check_mark: |
 | BD-Rhapsody | [BD Rhapsody™ Sequence Analysis Pipeline](https://www.bdbiosciences.com/en-us/products/software/rhapsody-sequence-analysis-pipeline) | :heavy_check_mark: |
+| Drop-seq | [Drop-seq tools](https://github.com/broadinstitute/Drop-seq) | :x: |
 
 ### Profiles
 
@@ -22,6 +23,16 @@ Every other step of the pipeline has both a conda environment and a container, s
 | BD Rhapsody | `conda` (or `mamba`), with `singularity` or `apptainer` on the compute nodes | cwltool starts the BD Rhapsody containers itself (`--singularity`), which it cannot do from inside a container. |
 
 ---
+
+
+## Drop-seq tools (Drop-seq)
+
+Nothing to install: Drop-seq tools 3.0.2 (from Bioconda) runs from the pipeline's own container or
+conda environment, with STAR, samtools and htslib, under any profile. Set
+`perform_dropseq_tools = true` to run it. The pipeline builds the reference Drop-seq tools needs
+from `ref_fasta` and `ref_gtf`, maps every sample with `Drop-seq_alignment.sh` and counts it
+with `DigitalExpression`. See [Drop-seq tools](PROTOCOLS_AND_WHITELISTS.md#drop-seq-tools-vendor-pipeline)
+for how the cells are chosen and what differs from STARsolo.
 
 
 ## sci-rocket (sci-RNA-seq3)

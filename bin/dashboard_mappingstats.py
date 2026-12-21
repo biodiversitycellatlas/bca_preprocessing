@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
-Aggregate QC log metrics from STARsolo, ParseBio, CellRanger, sci-rocket and
-alevin-fry pipelines into a single TSV with universal column names.
+Aggregate QC log metrics from STARsolo, ParseBio, CellRanger, Drop-seq tools, sci-rocket
+and alevin-fry pipelines into a single TSV with universal column names.
 
 Optionally writes a JSON file with CellReads-derived percentages per sample (STARsolo-only).
 
@@ -12,6 +12,7 @@ Run on a results directory that contains subfolders like:
     mapping_STARsolo/
     ParseBio_pipeline/
     CellRanger_pipeline/
+    DropSeqTools_pipeline/
     sci-rocket/
     mapping_alevin/
 
@@ -978,6 +979,58 @@ def parse_cellranger_sample(cr_dir: Path) -> Dict[str, object]:
 
 
 # ---------------------------------------------------------------------------
+# Drop-seq tools helpers
+# ---------------------------------------------------------------------------
+
+def parse_dropseqtools_sample(sample_dir: Path) -> Dict[str, object]:
+    """
+    Parse one Drop-seq tools sample directory (DropSeqTools_pipeline/<sample>/): STAR's
+    Log.final.out from Drop-seq_alignment.sh (its input reads are those that passed the
+    barcode quality filter) and DigitalExpression's summary (one row per cell).
+    """
+    row: Dict[str, object] = {
+        "Sample": sample_dir.name,
+        "Software": "DropSeqTools_pipeline",
+        "N reads/sample": None,
+        "% uniquely mapped reads": None,
+        "% multi-mapped reads": None,
+        "N cells": None,
+        "Mean Reads per Cell": None,
+        "Median UMI Counts per Cell": None,
+        "Median Genes per Cell": None,
+    }
+
+    log_final = first_existing([sample_dir / "star.Log.final.out"])
+    if log_final is not None:
+        metrics = parse_star_logfinal(log_final)
+        for key in ("N reads/sample", "% uniquely mapped reads", "% multi-mapped reads"):
+            row[key] = metrics.get(key)
+    else:
+        print(f"[WARNING] Drop-seq tools STAR log not found in {sample_dir}")
+
+    summary = first_existing(sorted(sample_dir.glob("*.dge.summary.txt")))
+    if summary is None:
+        print(f"[WARNING] Drop-seq tools DGE summary not found in {sample_dir}")
+        return row
+    try:
+        # A Picard metrics file: '#' lines, then a header with CELL_BARCODE, NUM_GENIC_READS,
+        # NUM_TRANSCRIPTS and NUM_GENES, then one row per cell
+        df = pd.read_csv(summary, sep="\t", comment="#", skip_blank_lines=True)
+        df = df.dropna(subset=["CELL_BARCODE"])
+        row["N cells"] = int(len(df))
+        if len(df):
+            row["Median UMI Counts per Cell"] = int(df["NUM_TRANSCRIPTS"].median())
+            row["Median Genes per Cell"] = int(df["NUM_GENES"].median())
+            reads = clean_int(row["N reads/sample"])
+            if reads:
+                row["Mean Reads per Cell"] = int(reads / len(df))
+    except Exception as e:  # noqa: BLE001
+        print(f"[WARNING] Failed to parse Drop-seq tools summary {summary}: {e}")
+
+    return row
+
+
+# ---------------------------------------------------------------------------
 # STARsolo traversal
 # ---------------------------------------------------------------------------
 
@@ -1175,6 +1228,13 @@ def collect_all_log_metrics(
                 summary_rows.append(parse_cellranger_sample(d))
     else:
         print(f"[WARNING] No CellRanger directory found at {cellranger_root}")
+
+    # Drop-seq tools
+    dropseq_root = root / "DropSeqTools_pipeline"
+    if dropseq_root.exists():
+        for d in sorted(dropseq_root.glob("*")):
+            if d.is_dir():
+                summary_rows.append(parse_dropseqtools_sample(d))
 
     # sci-rocket
     sci_root = root / "sci-rocket"

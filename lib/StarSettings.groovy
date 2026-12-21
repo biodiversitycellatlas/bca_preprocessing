@@ -77,6 +77,18 @@ class StarSettings {
     }
 
     /**
+    * Drop-seq tools' STRAND_STRATEGY for a STAR strand (strand()): the reads count on the
+    * gene's strand (Forward), the opposite one (Reverse) or either (Unstranded).
+    */
+    static String dropseqToolsStrand(String soloStrand) {
+        switch (soloStrand) {
+            case 'Reverse':    return 'ANTISENSE'
+            case 'Unstranded': return 'BOTH'
+            default:           return 'SENSE'
+        }
+    }
+
+    /**
     * STAR's extra arguments: the protocol's (conf/seqtech_parameters.config), then the
     * custom ones (star_extraargs). STAR refuses an option given twice, so a custom option
     * replaces the protocol's option of the same name, at its place, with all its values.

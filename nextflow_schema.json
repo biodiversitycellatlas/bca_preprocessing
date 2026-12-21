@@ -779,6 +779,24 @@
                     "type": "string",
                     "format": "directory-path",
                     "exists": true
+                },
+                "perform_dropseq_tools": {
+                    "description": "Also run Drop-seq tools (the McCarroll lab's Drop-seq pipeline) for protocol 'dropseq'.",
+                    "type": "boolean"
+                },
+                "dropseq_tools_num_cells": {
+                    "description": "Number of cells Drop-seq tools reports (DigitalExpression NUM_CORE_BARCODES). Unset: the knee of the cumulative reads per barcode curve.",
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "dropseq_tools_dge_args": {
+                    "description": "Extra DigitalExpression arguments, e.g. 'READ_MQ=0' to also count reads with a mapping quality below 10.",
+                    "type": "string"
+                },
+                "dropseq_tools_bead_repair": {
+                    "description": "Repair bead substitution and synthesis errors in Drop-seq tools (Drop-seq_alignment.sh -b).",
+                    "type": "boolean",
+                    "default": true
                 }
             }
         },

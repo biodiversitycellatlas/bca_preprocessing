@@ -193,7 +193,7 @@
 
 - [Drop-seq tools and the Drop-seq Alignment Cookbook](https://github.com/broadinstitute/Drop-seq)
 
-  > Nemesh, J., Wysoker, A., McCarroll lab. Drop-seq tools, Broad Institute (MIT License). The cookbook describes `DetectBeadSynthesisErrors`, whose rule the pipeline follows; no code of Drop-seq tools is used.
+  > Nemesh, J., Wysoker, A., McCarroll lab. Drop-seq tools, Broad Institute (MIT License).
 
 ## Git modules
 

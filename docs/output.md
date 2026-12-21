@@ -96,7 +96,8 @@ output_directory/
 │
 ├── CellRanger_pipeline/            # (Optional) External Cell Ranger outputs
 ├── ParseBio_pipeline/              # (Optional) External split-pipe outputs
-└── BDrhapsody_pipeline/            # (Optional) External BD Rhapsody outputs
+├── BDrhapsody_pipeline/            # (Optional) External BD Rhapsody outputs
+└── DropSeqTools_pipeline/          # (Optional) Drop-seq tools outputs
 ```
 
 ---
@@ -159,7 +160,9 @@ Generated reference files, reusable across runs on the same species.
 | `rrna_regions.tsv` | `PREPARE_ADDFEATURE` | The added rRNA regions the rRNA metrics count, 0-based: the loci of `ref_gtf_addfeature` (`feature`), the records of `ref_fasta_addfeature` (`added_contig`), and the records dropped as copies (`duplicate_contig`). See [Added rRNA reference](CONFIGURATION_PARAMETERS.md#added-rrna-reference). |
 | `addfeature_report.tsv` | `PREPARE_ADDFEATURE` | Each added record, kept or dropped as a copy and of what, and each `ref_gtf_addfeature` contig ignored because neither FASTA holds it. |
 | `ref_geneext.gtf` | `MERGE_REF_GTF_GENEEXT` | The GeneExt annotation, used by the GeneExt remap (`perform_geneext = true`). |
-| `cellranger_ref/` | `CELLRANGER_MKREF` | Cell Ranger reference, only when `perform_cellranger = true`. |
+| `cellranger_ref/` | `CR_PIPELINE_MKREF` | Cell Ranger reference, only when `perform_cellranger = true`. |
+| `dropseq_tools_ref/` | `DROPSEQ_TOOLS_MKREF` | Drop-seq tools reference, only when `perform_dropseq_tools = true`: `ref.fasta` (+ `.fai`, `.dict`), `ref.gtf` with a gene and transcript name on every record, `ref.refFlat`, `ref.reduced.gtf` and the `ref.*.intervals` files. `ref.gene_names.tsv` lists each gene's name in Drop-seq tools' matrix and in `ref_gtf`, and `ref.gtf_preparation.log` counts the names filled in. |
+| `star_index_<gtf_name>_dropseqtools/` | `DROPSEQ_TOOLS_STAR_INDEX` | The STAR index Drop-seq tools maps to, only when `perform_dropseq_tools = true`. |
 
 > [!TIP]
 > Building a STAR index is expensive. Point `star_index` at an existing index to skip
@@ -929,6 +932,24 @@ BCA pipeline channel.
 | `CellRanger_pipeline/` | 10x Genomics Cell Ranger | Containerised; no manual installation needed. Standard `outs/` tree per sample. |
 | `ParseBio_pipeline/<sample>/` | Parse Biosciences split-pipe | Requires a local installation. |
 | `BDrhapsody_pipeline/` | BD Rhapsody Sequence Analysis Pipeline | Requires a local installation. |
+| `DropSeqTools_pipeline/<sample>/` | McCarroll lab Drop-seq tools | Containerised; no manual installation needed. See below. |
+
+<details markdown="1">
+<summary><code>DropSeqTools_pipeline/&lt;sample&gt;/</code></summary>
+
+Drop-seq tools maps the merged raw reads, not the reads `DROPSEQ_BARCODES` prepared for STARsolo.
+
+| File | Produced by | Description |
+| ---- | ----------- | ----------- |
+| `final.bam`, `final.bam.bai` | `DROPSEQ_TOOLS_ALIGN` | `Drop-seq_alignment.sh`'s BAM: reads tagged with cell barcode (`XC`), UMI (`XM`) and gene, beads repaired unless `dropseq_tools_bead_repair = false`. |
+| `star.Log.final.out` | `DROPSEQ_TOOLS_ALIGN` | STAR's mapping summary. Its input reads are those that passed Drop-seq tools' barcode quality filter. |
+| `*_summary.txt`, `*_report.txt`, `synthesis_error_stats.txt` | `DROPSEQ_TOOLS_ALIGN` | Drop-seq tools' reports: barcode and UMI quality filtering, adapter and polyA trimming, and the bead synthesis and substitution error repair. |
+| `<sample>_cell_readcounts.txt.gz` | `DROPSEQ_TOOLS_DGE` | Reads per cell barcode (`BamTagHistogram TAG=XC`). |
+| `<sample>_knee.json`, `<sample>_knee.log` | `DROPSEQ_TOOLS_DGE` | How many cells were counted and why: the knee of the reads per barcode (or `dropseq_tools_num_cells`), the cumulative reads curve to plot it, and any warning. |
+| `<sample>.dge.txt.gz` | `DROPSEQ_TOOLS_DGE` | `DigitalExpression`'s count matrix: genes in rows (by the names in `ref.gene_names.tsv`), cells in columns. A repaired barcode ends in `N`. |
+| `<sample>.dge.summary.txt` | `DROPSEQ_TOOLS_DGE` | Per cell: genic reads, UMIs (`NUM_TRANSCRIPTS`) and genes. |
+
+</details>
 
 See [Installing external pipelines](INSTALLATION_EXTERNAL_PIPELINES.md).
 

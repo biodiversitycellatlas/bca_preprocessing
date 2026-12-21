@@ -595,16 +595,21 @@ to a gene, and the report's Genes tab says why a sample has no domains to filter
 | `rhapsody_installation` | Optional          | Path to the BD-Rhapsody pipeline installation folder. |
 | `splitpipe_installation`| Optional        | Path to the split-pipe installation folder. |
 | `splitpipe_conda_env`   | Required (if `splitpipe_installation` is provided)         | Path to the split-pipe conda environment created by following these [instructions](INSTALLATION_EXTERNAL_PIPELINES.md), required if running the split-pipe pipeline. |
+| `perform_dropseq_tools` | Optional          | Boolean flag to run the McCarroll lab's Drop-seq tools (v3.0.2) on Drop-seq samples, next to STARsolo. Default is `false`. Its container and conda environment are part of the pipeline: nothing to install. |
+| `dropseq_tools_num_cells` | Optional        | The number of cells Drop-seq tools counts in every sample (`DigitalExpression NUM_CORE_BARCODES`), instead of the knee found from the reads per barcode. Default is `null` (the knee). |
+| `dropseq_tools_dge_args` | Optional         | More `DigitalExpression` options, for example `"LOCUS_FUNCTION_LIST=INTRONIC"` to count intronic reads as well. Default is `null` (Drop-seq tools' defaults). |
+| `dropseq_tools_bead_repair` | Optional      | Run Drop-seq tools' bead synthesis and substitution error repair (`Drop-seq_alignment.sh -b`). Default is `true`. |
 
 Each vendor pipeline runs only for its own protocols: Cell Ranger for 10x Genomics and OAK,
-split-pipe for Parse Biosciences, the BD Rhapsody pipeline for BD Rhapsody. These settings are
+split-pipe for Parse Biosciences, the BD Rhapsody pipeline for BD Rhapsody, Drop-seq tools for
+Drop-seq. These settings are
 checked at startup:
 
 - An installation path that is given but does not exist stops the run, as does
   `splitpipe_installation` without `splitpipe_conda_env`.
 - `run_method = "external_pipeline_only"` stops the run when no vendor pipeline would run. That
-  happens when none is enabled, or when the protocol has none (MARS-seq, Drop-seq, sciRNAseq3,
-  ScaleBio, seqspec).
+  happens when none is enabled, or when the protocol has none (MARS-seq, sciRNAseq3, ScaleBio,
+  SPLiT-seq, seqspec).
 - A setting of another protocol's vendor pipeline (for example `perform_cellranger` with Parse)
   is ignored, with a warning.
 - With `run_method = "post_mapping"` the vendor pipelines are not rerun, so any vendor setting

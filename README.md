@@ -180,7 +180,8 @@ output_directory/
 │
 ├── CellRanger_pipeline/            # (Optional) External Cell Ranger outputs
 ├── ParseBio_pipeline/              # (Optional) External split-pipe outputs
-└── BDrhapsody_pipeline/            # (Optional) External BD Rhapsody outputs
+├── BDrhapsody_pipeline/            # (Optional) External BD Rhapsody outputs
+└── DropSeqTools_pipeline/          # (Optional) Drop-seq tools outputs
 ```
 
 ## Citations

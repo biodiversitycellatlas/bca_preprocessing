@@ -46,11 +46,25 @@ class VendorPipelines {
             protocols: ['bd_rhapsody_v1', 'bd_rhapsody_enhancedbeads'],
             settings : ['rhapsody_installation'],
         ],
+        // 'dropseq_tools_bead_repair' is on by default, so it is not a sign the pipeline was asked for
+        dropseqtools: [
+            name     : 'Drop-seq tools',
+            protocols: ['dropseq'],
+            settings : ['perform_dropseq_tools', 'dropseq_tools_num_cells', 'dropseq_tools_dge_args'],
+        ],
+    ]
+
+    // What 'external_pipeline_only' asks a user to set, per vendor pipeline
+    static final Map<String, String> ENABLE_HINTS = [
+        cellranger  : "Set 'perform_cellranger = true' to run Cell Ranger",
+        splitpipe   : "Set 'splitpipe_installation' and 'splitpipe_conda_env' to run split-pipe",
+        rhapsody    : "Set 'rhapsody_installation' to run the BD Rhapsody pipeline",
+        dropseqtools: "Set 'perform_dropseq_tools = true' to run Drop-seq tools",
     ]
 
     // Protocols the pipeline supports that have no vendor pipeline
     static final List<String> NO_VENDOR_PROTOCOLS = [
-        'marsseq_v1', 'marsseq_v2', 'dropseq', 'sciRNAseq3', 'scalebio_quantum_rna', 'scalebio_rna_v1_1', 'splitseq_v1', 'seqspec'
+        'marsseq_v1', 'marsseq_v2', 'sciRNAseq3', 'scalebio_quantum_rna', 'scalebio_rna_v1_1', 'splitseq_v1', 'seqspec'
     ]
 
     // A flag is given when true, a path or name when it is not blank
@@ -129,6 +143,9 @@ class VendorPipelines {
                 errors << "'splitpipe_installation' is set, but 'splitpipe_conda_env' is not: split-pipe runs from that conda environment (see docs/INSTALLATION_EXTERNAL_PIPELINES.md).".toString()
             }
         }
+        if ('dropseqtools' in owned) {
+            enabled.dropseqtools = given(params.perform_dropseq_tools)
+        }
         if ('rhapsody' in owned && given(params.rhapsody_installation)) {
             enabled.rhapsody = true
             if (!pathExists(params.rhapsody_installation)) {
@@ -160,11 +177,7 @@ class VendorPipelines {
 
         if (method == 'external_pipeline_only' && !enabled.any { _key, on -> on }) {
             def stop  = "'run_method' = 'external_pipeline_only' runs only the pre-processing and the vendor pipeline"
-            def fixes = owned.collect { key ->
-                key == 'cellranger' ? "Set 'perform_cellranger = true' to run Cell Ranger"
-                    : key == 'splitpipe' ? "Set 'splitpipe_installation' and 'splitpipe_conda_env' to run split-pipe"
-                    : "Set 'rhapsody_installation' to run the BD Rhapsody pipeline"
-            }
+            def fixes = owned.collect { key -> ENABLE_HINTS[key] }
             errors << (fixes
                 ? "${stop},\nbut no vendor pipeline is enabled for ${protocol_text}. ${fixes.join('; or ')}, or use 'run_method' = 'standard'."
                 : "${stop},\nbut ${protocol_text} ${run_protocols.size() == 1 ? 'has' : 'have'} no vendor pipeline, so only the pre-processing would run. Use 'run_method' = 'standard'."
