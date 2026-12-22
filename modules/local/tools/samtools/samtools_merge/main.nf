@@ -27,12 +27,15 @@ process SAMTOOLS_MERGE {
     if [ "\$input_count" -eq 1 ]; then
         echo "Only one BAM found. Skipping merge and symlinking..."
         ln -s ${bams} merged_genome.bam
+        samtools index -@ ${task.cpus} merged_genome.bam
     else
         echo "Merging \$input_count BAM files..."
-        samtools merge -@ ${task.cpus} merged_genome.bam ${bams}
+        # Indexed while it is written, which saves reading the merged BAM back.
+        # The ##idx## suffix names the index, and .bai makes it a BAI rather than a CSI
+        samtools merge -@ ${task.cpus} --write-index \\
+            -o merged_genome.bam##idx##merged_genome.bam.bai \\
+            ${bams}
     fi
-
-    samtools index -@ ${task.cpus} merged_genome.bam
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
