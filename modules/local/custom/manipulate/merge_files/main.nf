@@ -93,4 +93,19 @@ process MERGE_FASTQS {
         pigz: \$(pigz --version 2>&1 | sed 's/pigz //')
     END_VERSIONS
     """
+
+    stub:
+    """
+    IND=( ${fastq_indices} )
+    printf '' | gzip > ${meta.id}_merged_cDNA.fastq.gz
+    printf '' | gzip > ${meta.id}_merged_BC_UMI.fastq.gz
+    if [ \${#IND[@]} -gt 0 ]; then
+        if echo ${fastq_indices} | tr ' ' '\\n' | grep -qE 'I1|_R3|_index1'; then printf '' | gzip > ${meta.id}_merged_I1.fastq.gz; fi
+        if echo ${fastq_indices} | tr ' ' '\\n' | grep -qE 'I2|_R4|_index2'; then printf '' | gzip > ${meta.id}_merged_I2.fastq.gz; fi
+    fi
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        pigz: stub
+    END_VERSIONS
+    """
 }

@@ -15,9 +15,10 @@ Which read goes in which samplesheet column, and the format of the `p5`, `p7` an
 7. [BD Rhapsody](#bd-rhapsody)
 8. [sci-RNA-seq3](#sci-rna-seq3)
 9. [MARS-seq](#mars-seq)
-10. [ScaleBio](#scalebio)
-11. [seqspec](#seqspec)
-12. [Known limitations](#known-limitations)
+10. [Drop-seq](#drop-seq)
+11. [ScaleBio](#scalebio)
+12. [seqspec](#seqspec)
+13. [Known limitations](#known-limitations)
 
 ---
 
@@ -32,6 +33,7 @@ Which read goes in which samplesheet column, and the format of the `p5`, `p7` an
 | BD Rhapsody         | `bd_rhapsody_v1`, `bd_rhapsody_enhancedbeads`          | remove variable bases (Enhanced Beads only)     | -                                    |
 | sci-RNA-seq3        | `sciRNAseq3`                                           | demultiplex with sci-rocket, trim with fastp    | `p5`, `p7`, `rt`                     |
 | MARS-seq            | `marsseq_v1`, `marsseq_v2`                             | rebuild the reads                               | -                                    |
+| Drop-seq (also Seq-Well, Nadia) | `dropseq`                                  | trim read 1, repair bead synthesis errors       | -                                    |
 | ScaleBio            | `scalebio_quantum_rna`, `scalebio_rna_v1_1`            | correct barcodes, split samples on RT (+PCR) wells, trim | `fastq_indices`, `rt`, `p5` (optional) |
 | Other               | `seqspec`                                              | none; fastp with `perform_trimming = true`      | -                                    |
 
@@ -60,6 +62,7 @@ In a configuration or params file, `bc_whitelist` can also be a map from protoco
 | `bd_rhapsody_enhancedbeads`   | `A96_cell_key1` `A96_cell_key2` `A96_cell_key3` (V1 beads), or `B384_cell_key1` `B384_cell_key2` `B384_cell_key3` (V2/V3 beads) |
 | `sciRNAseq3`                  | the sci-rocket barcode definition file, see [sci-RNA-seq3](#sci-rna-seq3)      |
 | `marsseq_v1`, `marsseq_v2`    | none, leave empty                                                              |
+| `dropseq`                     | none, leave empty: Drop-seq barcodes are random, see [Drop-seq](#drop-seq)     |
 | `scalebio_quantum_rna`        | bead 1, bead 2, bead 3, RT, PCR lists, see [ScaleBio](#barcode-lists)          |
 | `scalebio_rna_v1_1`           | ligation, RT, PCR (i5) lists, see [ScaleBio](#barcode-lists)                   |
 | `seqspec`                     | `bc_whitelist`, or else the onlists of the seqspec file's barcode regions      |
@@ -177,6 +180,44 @@ The rebuild's log (`demultiplex/<sample>/<sample>_marsseq_reformat.log`) gives t
 **Several runs.** Give each sequencing run its own `sample`: the 4 nt batch barcodes are reused between sequencing batches, so merging runs merges the cells of different plates. A data set that mixes the layouts (e.g. one batch of 6 nt cell barcodes) can set `marsseq_v1` and `marsseq_v2` per sample in the samplesheet's `protocol` column.
 
 **RNA velocity.** Works through the barcode list. With `perform_demultiplexing = false` there is no list (nor a rebuilt barcode read), and STARsolo leaves Velocyto out: `perform_velocity` warns at startup.
+
+
+## Drop-seq
+
+`dropseq` is Drop-seq as published by Macosko et al. (Cell 2015) and processed by the McCarroll lab's [Drop-seq tools](https://github.com/broadinstitute/Drop-seq). Seq-Well and Dolomite Bio's Nadia use the same ChemGenes beads and read layout, so they run as `dropseq` too. inDrop is a different chemistry and is not covered.
+
+| Read 1 (1-based) | cell barcode | UMI   | poly-T |
+| ---------------- | ------------ | ----- | ------ |
+| positions        | 1-12         | 13-20 | 21-    |
+
+**Samplesheet.** Read 2 (cDNA) in `fastq_cDNA`, read 1 (barcode + UMI) in `fastq_BC_UMI`. Read 1 is often sequenced longer than 20 nt (21-25 nt, or 32 nt with the extra bases masked to N in some public uploads); its bases after 20 are ignored.
+
+**Whitelist.** None exists: every bead is made in 12 split-and-pool cycles, and carries one random barcode of 4^12. Leave `bc_whitelist` empty: cells are called from the raw matrix by the pipeline's cell-calling step (`cellfilter_method`). As for [MARS-seq](#mars-seq), STARsolo takes the list of every barcode `DROPSEQ_BARCODES` wrote (`<sample>_dropseq_barcodes.txt`) as its whitelist, with exact matching, so it counts the same reads as without a whitelist and RNA velocity works; the barcode check and alevin-fry (which then picks cells by its knee) run without a whitelist. Without a whitelist, STARsolo corrects no barcode. A `bc_whitelist` given for `dropseq` is used as it is, by both mappers and the barcode check. To reproduce a publication's cells, give its barcodes per sample in the samplesheet's `published_barcodes` column instead ([Published cell lists](SAMPLESHEET.md#published-cell-lists)).
+
+**Pre-processing.** `DROPSEQ_BARCODES` (`bin/dropseq_barcodes.py`) reads only read 1 and writes it again, record for record, so read 2 goes on unchanged:
+
+- **trimmed** to 20 nt, the barcode and the UMI;
+- **masked**, with an N in the barcode, which STARsolo does not count, when the barcode or UMI holds an N or a base below `dropseq_min_barcode_quality` (10; Drop-seq tools' `FilterBam` drops these reads), or read 1 is shorter than 20 nt;
+- **bead synthesis errors repaired.** A bead that missed one of its 12 synthesis cycles carries an 11 nt barcode: read 1 then shows the first UMI base at position 12 (a different base on every molecule) and the first base of the poly-T at position 20, so the bead appears as up to four barcodes that share their first 11 bases, each with UMIs that nearly all end in T. Without a repair each such cell is split in four, and the pieces are often too small to be called. Of the commonest barcodes (`dropseq_synthesis_num_barcodes`, by default twice the sample's `expected_cells`), each with at least `dropseq_synthesis_min_umis` (20) distinct UMIs is judged on the bases of its UMIs. A UMI position is *fixed* when one base makes up at least `dropseq_umi_bias` (0.8) of them:
+
+  | Fixed positions | Class | Written as |
+  | --- | --- | --- |
+  | none | `ok` | read |
+  | only position 8, as T | `missing_base` | the barcode's first 11 bases + a stand-in base; the UMI becomes the barcode's 12th base + its first 7 bases. The bead's barcodes merge into one cell, and its UMIs are its own again. |
+  | any other | `other_fixed` | masked |
+
+  This is the rule of the Drop-seq Alignment Cookbook (v1.2, 2016, as used by Macosko et al. and Fincher et al. 2018; its `DetectBeadSynthesisErrors`), implemented from its description: no code of Drop-seq tools is used. Drop-seq tools names a repaired barcode by its 11 bases + `N`. STAR holds no N in a barcode, so the pipeline's 12th base is a stand-in: of A, C, G and T, the one whose barcode has the fewest reads among the barcodes not repaired (reads that carried that barcode join the cell; the log counts them, usually none). A published list in Drop-seq tools' names still matches: a listed barcode ending in N is matched on its first 11 bases ([Published cell lists](SAMPLESHEET.md#published-cell-lists)). Drop-seq tools 2.0 and later also try to find each bead's intended barcode and repair substitution errors; those steps are not done here. Set `dropseq_repair_synthesis = false` to judge and report the barcodes without changing any.
+
+The step writes to `demultiplex/<sample>/`:
+
+- `<sample>_dropseq_BC_UMI.fastq.gz`: the new read 1;
+- `<sample>_dropseq_barcodes.txt`: every barcode written, none with an N: STARsolo's whitelist;
+- `<sample>_dropseq_synthesis.tsv`: every judged barcode, its reads and UMIs, its fixed positions (e.g. `8T`), its class, what it was written as, and its Drop-seq tools name;
+- `<sample>_dropseq_barcodes.log`: the read 1 lengths seen, the reads masked per reason, the judged barcodes per class and the reads repaired. Its warnings, also in the run's log, flag a read 1 as long as a cDNA read (the reads swapped, or a run split wrongly), random-looking barcodes, more than 5 % of reads 1 too short or 30 % masked for quality, and more than 30 % of judged barcodes with a missing base or 10 % with another fixed base. Beads usually show 10-20 % with a missing base.
+
+**STARsolo.** `CB_UMI_Simple` with the barcode at 1-12 and the UMI at 13-20, and `--soloBarcodeReadLength 0`, so a read 1 longer than 20 nt also maps with `perform_demultiplexing = false`. `--clipAdapterType CellRanger4` clips the template-switch oligo at the start of read 2, which shares its first 23 nt with Drop-seq's (`AAGCAGTGGTATCAACGCAGAGTGAATGGG`), and the poly-A at its end.
+
+**RNA velocity.** Works through the barcode list, as for MARS-seq. With `perform_demultiplexing = false` there is no list (nor a prepared read 1), STARsolo runs with `--soloCBwhitelist None` and leaves Velocyto out, and `perform_velocity` warns at startup.
 
 
 ## ScaleBio

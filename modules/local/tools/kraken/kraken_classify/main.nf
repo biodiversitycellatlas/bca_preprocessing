@@ -46,4 +46,13 @@ process KRAKEN {
         kraken2: \$(kraken2 --version | head -n1 | sed 's/Kraken version //')
     END_VERSIONS
     """
+
+    stub:
+    """
+    printf '100.00\\t1\\t0\\tU\\t0\\tunclassified\\n' > ${meta.id}.k2report
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        kraken2: stub
+    END_VERSIONS
+    """
 }

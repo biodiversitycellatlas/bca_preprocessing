@@ -28,8 +28,8 @@ Within each custom configuration file the following variables can be defined:
 |------------------------|-------------------|-------------|
 | `input`                | __Required__      | Path to the samplesheet, see [Samplesheet](SAMPLESHEET.md). |
 | `outdir`               | __Required__      | Path to the results/output directory; created if missing. |
-| `bc_whitelist`         | __Required__      | Path or link to the barcode whitelist file(s), multiple ones separated by whitespace. If links are given, they are automatically downloaded (and unzipped if applicable) for any protocol. Not used by `"marsseq_v1"`/`"marsseq_v2"`, which run without a whitelist. In a configuration or params file it can also be a map from protocol to whitelist(s), e.g. `['10xv3': "a.txt", 'splitseq_v1': "bc1.txt bc2.txt bc3.txt"]`; a samplesheet with several protocols needs the map. See [Several protocols in one run](SAMPLESHEET.md#several-protocols-in-one-run). |
-| `protocol`              | __Required__     | Required unless the samplesheet has a `protocol` column, which gives each sample its own (see [Several protocols in one run](SAMPLESHEET.md#several-protocols-in-one-run)). Specifies the sequencing technology used (must be one of the following: `"oak_v1"`, `"10xv2"`, `"10xv3"`, `"10xv4"`, `"parse_biosciences_WT_mini"` or `"parse_biosciences_WT"`, `"splitseq_v1"`, `"bd_rhapsody_v1"`, `"bd_rhapsody_enhancedbeads"`, `"sciRNAseq3"`, `"marsseq_v1"`, `"marsseq_v2"`, `"scalebio_quantum_rna"`, `"scalebio_rna_v1_1"` or `"seqspec"`). |
+| `bc_whitelist`         | __Required__      | Path or link to the barcode whitelist file(s), multiple ones separated by whitespace. If links are given, they are automatically downloaded (and unzipped if applicable) for any protocol. Not used by `"marsseq_v1"`/`"marsseq_v2"`, which run without a whitelist. `"dropseq"` has none either and runs without one unless it is given. In a configuration or params file it can also be a map from protocol to whitelist(s), e.g. `['10xv3': "a.txt", 'splitseq_v1': "bc1.txt bc2.txt bc3.txt"]`; a samplesheet with several protocols needs the map. See [Several protocols in one run](SAMPLESHEET.md#several-protocols-in-one-run). |
+| `protocol`              | __Required__     | Required unless the samplesheet has a `protocol` column, which gives each sample its own (see [Several protocols in one run](SAMPLESHEET.md#several-protocols-in-one-run)). Specifies the sequencing technology used (must be one of the following: `"oak_v1"`, `"10xv2"`, `"10xv3"`, `"10xv4"`, `"parse_biosciences_WT_mini"` or `"parse_biosciences_WT"`, `"splitseq_v1"`, `"bd_rhapsody_v1"`, `"bd_rhapsody_enhancedbeads"`, `"sciRNAseq3"`, `"marsseq_v1"`, `"marsseq_v2"`, `"dropseq"`, `"scalebio_quantum_rna"`, `"scalebio_rna_v1_1"` or `"seqspec"`). |
 | `ref_fasta`            | __Required__      | Path to the genome FASTA file used for mapping reads. |
 | `ref_gtf`              | __Required__      | Path to the GTF/GFF file formatted for STARsolo. |
 | `ref_fasta_addfeature` | Optional          | Extra sequences appended to `ref_fasta` for mapping, e.g. a consensus rDNA unit missing from the assembly. Every read on them counts as rRNA. Records that copy sequence already in `ref_fasta` are dropped. See [Added rRNA reference](#added-rrna-reference). |
@@ -45,6 +45,11 @@ Within each custom configuration file the following variables can be defined:
 | `marsseq_read1_design` | Optional        | (MARS-seq only) Layout of read 1 for `MARSSEQ_BUILD_READS`, e.g. `"5I4BM"`. A last segment without a length takes the rest of the read. Default is the protocol's, `"5I4BM"` (set in `conf/seqtech_parameters.config`). See [MARS-seq](PROTOCOLS_AND_WHITELISTS.md#mars-seq). |
 | `marsseq_read2_design` | Optional        | (MARS-seq only) Layout of read 2, e.g. `"7W8R"`; bases after the last segment are ignored. Default is the protocol's: `"6W4R"` (`marsseq_v1`), `"7W8R"` (`marsseq_v2`). |
 | `marsseq_min_cdna_length` | Optional     | (MARS-seq only) Shortest mapping region kept when the read 1 design ends open-ended; shorter pairs are dropped. Default is `25`. |
+| `dropseq_repair_synthesis` | Optional    | (Drop-seq only) Repair bead synthesis errors in `DROPSEQ_BARCODES`: barcodes whose UMIs end in a fixed T lose their last base and merge on the other 11, and barcodes with another fixed UMI base are dropped. `false` only trims and quality-masks read 1. Default is `true`. See [Drop-seq](PROTOCOLS_AND_WHITELISTS.md#drop-seq). |
+| `dropseq_min_barcode_quality` | Optional | (Drop-seq only) Reads with a cell barcode or UMI base below this Phred quality, or an N, are not counted. Default is `10`. |
+| `dropseq_synthesis_num_barcodes` | Optional | (Drop-seq only) How many barcodes, by reads, are judged for synthesis errors. Default is twice the sample's `expected_cells`. |
+| `dropseq_synthesis_min_umis` | Optional  | (Drop-seq only) Barcodes with fewer distinct UMIs are not judged. Default is `20`. |
+| `dropseq_umi_bias` | Optional          | (Drop-seq only) Share of a barcode's UMIs with one base at a position for that position to count as fixed. Default is `0.8`. |
 | `bc_whitelist_parse_splitwells` | Required (Parse) | (Parse Biosciences only) split-pipe's round-1 CSV (`bci,sequence,uid,well,stype`), e.g. `bc_data_n26_R1_v3_4.csv`. It tells which well each round-1 barcode belongs to, for the built-in demultiplexing and for `parse_collapse_bc1`. Not needed when both are off. |
 | `parse_collapse_bc1`   | Optional          | (Parse Biosciences only) Rewrite each read's round-1 barcode to its well's oligo-dT barcode before mapping, so the oligo-dT, random-hexamer and targeted reads of a cell are counted as one cell. Without it, every cell is split over two or more barcodes. Default is `true`. See [Parse Biosciences](PROTOCOLS_AND_WHITELISTS.md#parse-biosciences). |
 | `splitseq_wells`       | Optional          | (SPLiT-seq only) A round-1 well CSV (`bci,sequence,uid,well,stype`) for the RT-well demultiplexing and `splitseq_collapse_bc1`. Unset, it is derived from the 96 barcodes of `bc_whitelist`: barcodes *i* (oligo-dT) and *i*+48 (random hexamer) share well *i*, `A1`-`D12`. See [SPLiT-seq](PROTOCOLS_AND_WHITELISTS.md#split-seq). |
@@ -241,7 +246,7 @@ The mapping rate does not depend on the barcodes. With the whitelist of another 
 - `BARCODE_CHECK` reads the first `barcode_check_reads` reads of the barcode FASTQ the mappers get, so after any demultiplexing. It cuts each barcode segment at the positions of the protocol's STARsolo layout (`star_soloTypestring`, or the seqspec file) and matches it against its whitelist file.
 - A read counts when every segment is on its list. Matching is exact, so the share is a few points below STARsolo's `Reads With Valid Barcodes`, which also counts barcodes corrected by one mismatch. Exact matching keeps a wrong and a right list far apart: a random 16-nt barcode matches a list of 6.8 million barcodes with one mismatch in about 8% of reads, but exactly in 0.2%.
 - The length of the barcode read is compared with the layout. A read shorter than the layout fails. A read longer than barcode + UMI passes with a note for the single-segment layouts (for example 28 nt reads with the 26 nt layout of `10xv2`).
-- Nothing is checked, and the sample goes on, for a protocol without a whitelist (MARS-seq, or 10x without `bc_whitelist`), for a custom `star_soloTypestring` whose positions are not counted from the read start, when the number of whitelist files differs from the number of barcode segments, and for a sample with fewer than 1,000 reads.
+- Nothing is checked, and the sample goes on, for a protocol without a whitelist (MARS-seq, Drop-seq, or 10x without `bc_whitelist`), for a custom `star_soloTypestring` whose positions are not counted from the read start, when the number of whitelist files differs from the number of barcode segments, and for a sample with fewer than 1,000 reads.
 
 **Shares measured on real reads.** The default threshold sits between the two groups:
 
@@ -401,7 +406,7 @@ memory; see [Resource tuning](RESOURCE_TUNING.md#starsolo_align).
 
 | Variable               | Required/Optional | Description |
 |------------------------|-------------------|-------------|
-| `perform_geneext`      | Optional          | Boolean flag to enable or disable the gene extension step after mapping. GeneExt is built from full-data STARsolo alignments, then every mapper of `mapping_software` is re-mapped against the extended annotation (`_geneext_starsolo` or `_geneext_subsampled_starsolo`, and `_geneext_alevinfry`). Works with every `mapping_software`; see [Which runs GeneExt adds](#which-runs-geneext-adds). Default is `false`. |
+| `perform_geneext`      | Optional          | Boolean flag to enable or disable the gene extension step after mapping. GeneExt is built from full-data STARsolo alignments, then every mapper of `mapping_software` is re-mapped against the extended annotation (`_geneext_starsolo` or `_geneext_subsampled_starsolo`, and `_geneext_alevinfry`). Works with every `mapping_software`; see [Which runs GeneExt adds](#which-runs-geneext-adds). GeneExt needs `transcript` (or `mRNA`) records in `ref_gtf`: a GTF of exons only gets one per `transcript_id`, and a GTF in which no record carries a `transcript_id` is refused at startup. Default is `false`. |
 | `geneext_downstream`   | Optional          | Only consulted with `perform_geneext`. `"geneext_only"` maps, reports and analyses downstream (doublets, CellSweep, AnnData, metacells) only the runs against the extended annotation; `"both"` also the standard-annotation runs, for a side-by-side comparison at roughly twice the cost. Default is `"geneext_only"`. |
 | `geneext_gtf`          | Optional          | Only used with `run_method = "post_mapping"` **and** `perform_geneext`; ignored otherwise. The extended annotation of the run being picked up, used instead of running GeneExt again: the read metrics of the GeneExt runs are recomputed against it, and the GeneExt report and log next to it (`<geneext_gtf>.Report.html`, `<geneext_gtf>.GeneExt.log`) are added to the dashboard when present. Defaults to `<previous_outdir>/gene_ext/geneext.gtf`; the run stops if that file does not exist. |
 | `geneext_subsample_nreads` | Optional      | Per-sample cap on the reads reaching GeneExt, applied to each sample's BAM *before* they are merged. Default is `50000000`; `0` disables it. See [Balancing the samples](#balancing-the-samples-that-reach-geneext). |
@@ -590,16 +595,21 @@ to a gene, and the report's Genes tab says why a sample has no domains to filter
 | `rhapsody_installation` | Optional          | Path to the BD-Rhapsody pipeline installation folder. |
 | `splitpipe_installation`| Optional        | Path to the split-pipe installation folder. |
 | `splitpipe_conda_env`   | Required (if `splitpipe_installation` is provided)         | Path to the split-pipe conda environment created by following these [instructions](INSTALLATION_EXTERNAL_PIPELINES.md), required if running the split-pipe pipeline. |
+| `perform_dropseq_tools` | Optional          | Boolean flag to run the McCarroll lab's Drop-seq tools (v3.0.2) on Drop-seq samples, next to STARsolo. Default is `false`. Its container and conda environment are part of the pipeline: nothing to install. |
+| `dropseq_tools_num_cells` | Optional        | The number of cells Drop-seq tools counts in every sample (`DigitalExpression NUM_CORE_BARCODES`), instead of the knee found from the reads per barcode. Default is `null` (the knee). |
+| `dropseq_tools_dge_args` | Optional         | More `DigitalExpression` options, for example `"LOCUS_FUNCTION_LIST=INTRONIC"` to count intronic reads as well. Default is `null` (Drop-seq tools' defaults). |
+| `dropseq_tools_bead_repair` | Optional      | Run Drop-seq tools' bead synthesis and substitution error repair (`Drop-seq_alignment.sh -b`). Default is `true`. |
 
 Each vendor pipeline runs only for its own protocols: Cell Ranger for 10x Genomics and OAK,
-split-pipe for Parse Biosciences, the BD Rhapsody pipeline for BD Rhapsody. These settings are
+split-pipe for Parse Biosciences, the BD Rhapsody pipeline for BD Rhapsody, Drop-seq tools for
+Drop-seq. These settings are
 checked at startup:
 
 - An installation path that is given but does not exist stops the run, as does
   `splitpipe_installation` without `splitpipe_conda_env`.
 - `run_method = "external_pipeline_only"` stops the run when no vendor pipeline would run. That
   happens when none is enabled, or when the protocol has none (MARS-seq, sciRNAseq3, ScaleBio,
-  seqspec).
+  SPLiT-seq, seqspec).
 - A setting of another protocol's vendor pipeline (for example `perform_cellranger` with Parse)
   is ignored, with a warning.
 - With `run_method = "post_mapping"` the vendor pipelines are not rerun, so any vendor setting

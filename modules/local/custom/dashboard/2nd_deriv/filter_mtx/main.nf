@@ -57,4 +57,18 @@ process FILTER_MATRICES {
         scipy: \$(python3 -c "import scipy; print(scipy.__version__)")
     END_VERSIONS
     """
+
+    stub:
+    """
+    mkdir -p filtered
+    printf '%%%%MatrixMarket matrix coordinate integer general\\n0 0 0\\n' | gzip > filtered/matrix.mtx.gz
+    printf '' | gzip > filtered/barcodes.tsv.gz
+    printf '' | gzip > filtered/features.tsv.gz
+    echo '{}' > ${meta.id}_secondderiv_statistics.json
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+        scipy: stub
+    END_VERSIONS
+    """
 }

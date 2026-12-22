@@ -63,4 +63,13 @@ process SAMTOOLS_SUBSAMPLE {
         samtools: \$(samtools --version | sed '1!d; s/samtools //')
     END_VERSIONS
     """
+
+    stub:
+    """
+    touch ${meta.id}_subsampled.bam
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        samtools: stub
+    END_VERSIONS
+    """
 }

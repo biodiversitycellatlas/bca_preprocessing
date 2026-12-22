@@ -41,4 +41,15 @@ process PAVIAN {
         r-base: \$(Rscript --version 2>&1 | sed 's/^.*version //; s/ .*\$//')
     END_VERSIONS
     """
+
+    stub:
+    """
+    for f in ${kraken_out}; do
+        echo '<html><body>stub sankey</body></html>' > \${f}.sankey.html
+    done
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        r-base: stub
+    END_VERSIONS
+    """
 }

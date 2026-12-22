@@ -43,4 +43,15 @@ process PARSEBIO_COLLAPSE_BC1 {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    """
+    printf '' | gzip > ${meta.id}_R2.bc1collapsed.fastq.gz
+    echo ACGTACGT > parse_bc1_T_whitelist.txt
+    printf 'sample\\t${meta.id}\\n' > ${meta.id}_bc1_collapse.log
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }

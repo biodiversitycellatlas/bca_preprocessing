@@ -107,4 +107,18 @@ process OAK_DEMUX {
         seqtk: \$(echo \$(seqtk 2>&1 | grep Version | sed 's/Version: //'))
     END_VERSIONS
     """
+
+    stub:
+    def has_i1 = [fastq_indices].flatten().findAll { it }.any { it.name ==~ /.*_I1(_001)?\.f(ast)?q(\.gz)?/ }
+    """
+    printf '' | gzip > ${meta.id}_S1_L001_R1_001.fastq.gz
+    printf '' | gzip > ${meta.id}_S1_L001_R2_001.fastq.gz
+    ${has_i1 ? "printf '' | gzip > ${meta.id}_S1_L001_I1_001.fastq.gz" : ''}
+    printf '' | gzip > ${meta.id}_S1_L001_I2_001.fastq.gz
+    printf 'step\\tbarcode\\treads\\n' > ${meta.id}_oak_demux.log
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        seqtk: stub
+    END_VERSIONS
+    """
 }

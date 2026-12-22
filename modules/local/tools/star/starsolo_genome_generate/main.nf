@@ -86,4 +86,16 @@ process STARSOLO_INDEX {
         star: \$(STAR --version)
     END_VERSIONS
     """
+
+    stub:
+    """
+    mkdir -p GenomeDir
+    for f in Genome SA SAindex chrName.txt chrLength.txt chrStart.txt chrNameLength.txt exonInfo.tab geneInfo.tab genomeParameters.txt sjdbList.out.tab; do
+        echo stub > GenomeDir/\$f
+    done
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        star: stub
+    END_VERSIONS
+    """
 }

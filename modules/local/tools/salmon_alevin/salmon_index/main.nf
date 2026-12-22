@@ -40,4 +40,14 @@ process SALMON_INDEX {
         salmon: \$(salmon --version | sed 's/salmon //')
     END_VERSIONS
     """
+
+    stub:
+    """
+    mkdir -p salmon_index${index_suffix}${k_suffix}
+    echo stub > salmon_index${index_suffix}${k_suffix}/info.json
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        salmon: stub
+    END_VERSIONS
+    """
 }

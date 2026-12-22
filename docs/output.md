@@ -73,7 +73,7 @@ output_directory/
 ├── pipeline_info/                  # Run configuration, samplesheet, parameters
 ├── genome/                         # Generated reference indices
 │
-├── demultiplex/                    # (Protocol-dependent) demultiplexed FASTQ files, MARS-seq's rebuilt reads
+├── demultiplex/                    # (Protocol-dependent) demultiplexed FASTQ files, MARS-seq's and Drop-seq's rebuilt reads
 ├── fastp/                          # (Protocol-dependent) trimmed FASTQ files
 ├── fastqc/                         # Quality control reports for raw FASTQ files
 │
@@ -96,7 +96,8 @@ output_directory/
 │
 ├── CellRanger_pipeline/            # (Optional) External Cell Ranger outputs
 ├── ParseBio_pipeline/              # (Optional) External split-pipe outputs
-└── BDrhapsody_pipeline/            # (Optional) External BD Rhapsody outputs
+├── BDrhapsody_pipeline/            # (Optional) External BD Rhapsody outputs
+└── DropSeqTools_pipeline/          # (Optional) Drop-seq tools outputs
 ```
 
 ---
@@ -159,7 +160,9 @@ Generated reference files, reusable across runs on the same species.
 | `rrna_regions.tsv` | `PREPARE_ADDFEATURE` | The added rRNA regions the rRNA metrics count, 0-based: the loci of `ref_gtf_addfeature` (`feature`), the records of `ref_fasta_addfeature` (`added_contig`), and the records dropped as copies (`duplicate_contig`). See [Added rRNA reference](CONFIGURATION_PARAMETERS.md#added-rrna-reference). |
 | `addfeature_report.tsv` | `PREPARE_ADDFEATURE` | Each added record, kept or dropped as a copy and of what, and each `ref_gtf_addfeature` contig ignored because neither FASTA holds it. |
 | `ref_geneext.gtf` | `MERGE_REF_GTF_GENEEXT` | The GeneExt annotation, used by the GeneExt remap (`perform_geneext = true`). |
-| `cellranger_ref/` | `CELLRANGER_MKREF` | Cell Ranger reference, only when `perform_cellranger = true`. |
+| `cellranger_ref/` | `CR_PIPELINE_MKREF` | Cell Ranger reference, only when `perform_cellranger = true`. |
+| `dropseq_tools_ref/` | `DROPSEQ_TOOLS_MKREF` | Drop-seq tools reference, only when `perform_dropseq_tools = true`: `ref.fasta` (+ `.fai`, `.dict`), `ref.gtf` with a gene and transcript name on every record, `ref.refFlat`, `ref.reduced.gtf` and the `ref.*.intervals` files. `ref.gene_names.tsv` lists each gene's name in Drop-seq tools' matrix and in `ref_gtf`, and `ref.gtf_preparation.log` counts the names filled in. |
+| `star_index_<gtf_name>_dropseqtools/` | `DROPSEQ_TOOLS_STAR_INDEX` | The STAR index Drop-seq tools maps to, only when `perform_dropseq_tools = true`. |
 
 > [!TIP]
 > Building a STAR index is expensive. Point `star_index` at an existing index to skip
@@ -217,6 +220,16 @@ prepended to the cell barcode. The resulting barcode read is 14 nt for v1 (CB 1�
 and 19 nt for v2 (CB 1–11, UMI 12–19). `<sample>_marsseq_barcodes.txt` lists every cell barcode
 in it (STARsolo's whitelist), and `<sample>_marsseq_reformat.log` the read lengths, the pairs
 dropped, the commonest batch barcodes and any warnings.
+
+**`demultiplex/<sample>/`** — Drop-seq. Read 1 rewritten to 20 nt (CB 1–12, UMI 13–20), with
+bead synthesis errors repaired; read 2 is used as it is.
+
+| File | Description |
+| ---- | ----------- |
+| `<sample>_dropseq_BC_UMI.fastq.gz` | The new read 1. A barcode with a missing base keeps its first 11 bases plus a stand-in base, and its UMI starts with the barcode's 12th base. Reads that are not counted (low quality, too short, another fixed UMI base) get an N in the barcode. |
+| `<sample>_dropseq_barcodes.txt` | Every cell barcode in the new read 1, sorted, once each, none with an N: STARsolo's whitelist, so that Velocyto runs. It is not a real whitelist, and the barcode check and alevin-fry ignore it. |
+| `<sample>_dropseq_synthesis.tsv` | Every judged barcode: reads, UMIs, fixed UMI positions, class (`ok`, `missing_base`, `other_fixed`), the barcode it was written as, and the Drop-seq tools name (`prefix` + `N`). |
+| `<sample>_dropseq_barcodes.log` | Read 1 lengths, reads repaired and masked per reason, barcodes per class, and any warnings. |
 
 **`fastp/`** — Trimmed FASTQ files (`trimmed_<original_name>`), plus fastp's own HTML and JSON
 reports.
@@ -892,6 +905,8 @@ bin/generate_dashboard.py --result-dir /path/to/output_directory --output dashbo
 | `per-cell_metrics/<id>_metrics.csv` | Per-cell metrics table, one row per barcode. The columns are described below. |
 | `per-cell_metrics/<id>_metrics.json` | The same metrics as embedded in the dashboard. |
 | `per-cell_metrics/*.png` | Per-cell metric plots. |
+| `vendor_vs_starsolo/<run>_<pipeline>_vs_starsolo.json` | A vendor pipeline's cells against one STARsolo run of the same sample (`VENDOR_COMPARE`, see [External pipelines](#external-pipelines)). |
+| `vendor_vs_starsolo/<run>_<pipeline>_vs_starsolo.tsv` | The same, per cell. |
 
 The per-cell read columns come from `rRNA_mtDNA/<id>_barcode_reads.tsv.gz`, so they use the same
 definitions as `rRNA_mtDNA/`, and the called cells add up to its called-cell rows. Percentages
@@ -911,14 +926,70 @@ run from 0 to 100.
 ## External pipelines
 
 Produced only when the corresponding vendor pipeline is enabled. These run alongside the BCA
-pipeline on the same input, as a validation reference — their outputs do **not** feed into any
-BCA pipeline channel.
+pipeline on the same input, as a validation reference. Their counts are not used by any later
+step. Every vendor pipeline is reported the same way:
+
+- its mapping figures are added to `summary_results/mapping_stats.tsv`, one row per sample and
+  vendor pipeline;
+- in `standard` runs, `VENDOR_COMPARE` lines up the cells it called with those of each STARsolo
+  run of the same sample (with GeneExt and `geneext_downstream = "both"`, the standard and the
+  GeneExt run), and the dashboard shows the result under *Mapping*, as a table *Vendor Pipelines
+  against STARsolo*.
+
+<details markdown="1">
+<summary><code>summary_results/vendor_vs_starsolo/</code></summary>
+
+Named by the STARsolo run and the vendor pipeline (`cellranger`, `splitpipe`, `rhapsody`,
+`dropseqtools`), e.g. `S1_starsolo_cellranger_vs_starsolo.json`.
+
+| File | Description |
+| ---- | ----------- |
+| `<run>_<pipeline>_vs_starsolo.json` | The vendor pipeline's cells against the STARsolo run's filtered matrix: the cells called by both or by one (`cells`), how they were lined up (`barcode_match`), the correlation of UMIs per shared cell and their median ratio (`umis_per_cell`), and the correlation of UMIs per gene summed over the shared cells (`umis_per_gene`). When fewer than half the cells of the smaller cell call line up, `barcode_match.diagnosis` says why that probably is. |
+| `<run>_<pipeline>_vs_starsolo.tsv` | One row per cell called by either: the vendor's name for it, its barcode in each matrix, its UMIs in each, and who called it (`both`, `vendor`, `starsolo`). |
+
+The pipelines count reads differently (STARsolo's `GeneFull_Ex50pAS` counts introns and
+distributes multi-mappers, Drop-seq tools counts unique exonic and UTR reads, and so on), so the
+correlations say more than the UMI ratio. Cells are lined up by barcode, so each vendor's cell
+names are first written as STARsolo writes the barcode:
+
+| Pipeline | Its cells | As STARsolo's barcode |
+| -------- | --------- | --------------------- |
+| Cell Ranger | `AAACCCAAGTAAACAC-1` (`outs/filtered_feature_bc_matrix`) | without the `-1`; only `Gene Expression` features are counted |
+| split-pipe | wells (`all-sample/DGE_filtered/cell_metadata.csv`) | the round-1 well's oligo-dT barcode (`bc_whitelist_parse_splitwells`), then the round-2 and round-3 barcodes at their well index in the sample's whitelist, joined with `_` |
+| BD Rhapsody | `Cell_Index` (`*_RSEC_MolsPerCell_MEX.zip`) | `Cell_Index - 1 = (i1 × n2 + i2) × n3 + i3` with the lengths of the three cell label whitelists (96 or 384): the labels at `i1`, `i2`, `i3`, joined with `_` |
+| Drop-seq tools | barcode (`<sample>.dge.txt.gz`) | as it is; a repaired barcode is matched on its first 11 bases (`N` in Drop-seq tools, a stand-in base in STARsolo) |
+
+Genes are matched by `gene_id` for Cell Ranger and split-pipe, by name for BD Rhapsody, and by
+the names Drop-seq tools gives them (`ref.gene_names.tsv`) for Drop-seq tools.
+
+</details>
 
 | Directory | Pipeline | Notes |
 | --------- | -------- | ----- |
-| `CellRanger_pipeline/` | 10x Genomics Cell Ranger | Containerised; no manual installation needed. Standard `outs/` tree per sample. |
-| `ParseBio_pipeline/<sample>/` | Parse Biosciences split-pipe | Requires a local installation. |
-| `BDrhapsody_pipeline/` | BD Rhapsody Sequence Analysis Pipeline | Requires a local installation. |
+| `CellRanger_pipeline/` | 10x Genomics Cell Ranger | Containerised; no manual installation needed. Standard `outs/` tree per sample (`<sample>_count/outs/`). Read: `metrics_summary.csv` and `filtered_feature_bc_matrix/`. |
+| `ParseBio_pipeline/<sample>/` | Parse Biosciences split-pipe | Requires a local installation. Read: `all-sample/report/sample_all_stats.csv`, `agg_samp_ana_summary.csv` and `all-sample/DGE_filtered/`. |
+| `BDrhapsody_pipeline/<sample>/` | BD Rhapsody Sequence Analysis Pipeline | Requires a local installation. Read: `*_Metrics_Summary.csv` and `*_RSEC_MolsPerCell_MEX.zip`. |
+| `DropSeqTools_pipeline/<sample>/` | McCarroll lab Drop-seq tools | Containerised; no manual installation needed. See below. |
+
+<details markdown="1">
+<summary><code>DropSeqTools_pipeline/&lt;sample&gt;/</code></summary>
+
+Drop-seq tools maps the merged raw reads, not the reads `DROPSEQ_BARCODES` prepared for STARsolo.
+
+| File | Produced by | Description |
+| ---- | ----------- | ----------- |
+| `final.bam`, `final.bam.bai` | `DROPSEQ_TOOLS_ALIGN` | `Drop-seq_alignment.sh`'s BAM: reads tagged with cell barcode (`XC`), UMI (`XM`) and gene, beads repaired unless `dropseq_tools_bead_repair = false`. |
+| `star.Log.final.out` | `DROPSEQ_TOOLS_ALIGN` | STAR's mapping summary. Its input reads are those that passed Drop-seq tools' barcode quality filter. |
+| `*_summary.txt`, `*_report.txt`, `synthesis_error_stats.txt` | `DROPSEQ_TOOLS_ALIGN` | Drop-seq tools' reports: barcode and UMI quality filtering, adapter and polyA trimming, and the bead synthesis and substitution error repair. |
+| `<sample>_cell_readcounts.txt.gz` | `DROPSEQ_TOOLS_DGE` | Reads per cell barcode (`BamTagHistogram TAG=XC`). |
+| `<sample>_knee.json`, `<sample>_knee.log` | `DROPSEQ_TOOLS_DGE` | How many cells were counted and why: the knee of the reads per barcode (or `dropseq_tools_num_cells`), the cumulative reads curve to plot it, and any warning. |
+| `<sample>.dge.txt.gz` | `DROPSEQ_TOOLS_DGE` | `DigitalExpression`'s count matrix: genes in rows (by the names in `ref.gene_names.tsv`), cells in columns. A repaired barcode ends in `N`. |
+| `<sample>.dge.summary.txt` | `DROPSEQ_TOOLS_DGE` | Per cell: genic reads, UMIs (`NUM_TRANSCRIPTS`) and genes. |
+
+Its cells are compared with STARsolo's in `summary_results/vendor_vs_starsolo/`, as every
+vendor pipeline's are.
+
+</details>
 
 See [Installing external pipelines](INSTALLATION_EXTERNAL_PIPELINES.md).
 

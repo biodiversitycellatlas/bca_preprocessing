@@ -55,4 +55,21 @@ process CR_PIPELINE {
         cellranger: \$(cellranger --version 2>&1 | grep -oE '[0-9]+\\.[0-9]+\\.[0-9]+' | head -1)
     END_VERSIONS
     """
+
+    stub:
+    """
+    mkdir -p ${meta.id}_count/outs/filtered_feature_bc_matrix ${meta.id}_count/outs/raw_feature_bc_matrix
+    printf 'Estimated Number of Cells,Mean Reads per Cell\\n' > ${meta.id}_count/outs/metrics_summary.csv
+    for d in filtered_feature_bc_matrix raw_feature_bc_matrix; do
+        printf '%%%%MatrixMarket matrix coordinate integer general\\n0 0 0\\n' | gzip > ${meta.id}_count/outs/\$d/matrix.mtx.gz
+        printf '' | gzip > ${meta.id}_count/outs/\$d/barcodes.tsv.gz
+        printf '' | gzip > ${meta.id}_count/outs/\$d/features.tsv.gz
+    done
+    echo '<html><body>stub</body></html>' > ${meta.id}_count/outs/web_summary.html
+    touch ${meta.id}_count/outs/possorted_genome_bam.bam
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        cellranger: stub
+    END_VERSIONS
+    """
 }

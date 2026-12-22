@@ -36,4 +36,16 @@ process SPLITSEQ_WELLS {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    """
+    echo ACGTACGT > splitseq_bc1.txt
+    echo ACGTACGT > splitseq_bc2.txt
+    echo ACGTACGT > splitseq_bc3.txt
+    printf 'well,barcode\\n' > splitseq_wells.csv
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }

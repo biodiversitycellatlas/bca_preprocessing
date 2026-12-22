@@ -49,4 +49,15 @@ process SPLITSEQ_DEMUX {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    """
+    printf '' | gzip > ${meta.id}_group_${meta.id}_R1.fastq.gz
+    printf '' | gzip > ${meta.id}_group_${meta.id}_R2.fastq.gz
+    printf 'sample\\t${meta.id}\\n' > ${meta.id}_demux.log
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }

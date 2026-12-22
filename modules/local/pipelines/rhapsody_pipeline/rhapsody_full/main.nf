@@ -13,6 +13,8 @@ process BDRHAP_PIPELINE {
 
     output:
     tuple val(meta), path("${meta.id}"), emit: results
+    tuple val(meta), path("${meta.id}/*_Metrics_Summary.csv"),        emit: metrics, optional: true
+    tuple val(meta), path("${meta.id}/*_RSEC_MolsPerCell_MEX.zip"),   emit: mex,     optional: true   // the called cells, compared with STARsolo's
     path "versions.yml",                 emit: versions
 
     script:
@@ -35,6 +37,17 @@ process BDRHAP_PIPELINE {
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
         cwltool: \$(cwltool --version 2>&1 | sed 's/^.*cwltool //')
+    END_VERSIONS
+    """
+
+    stub:
+    """
+    mkdir -p ${meta.id}
+    printf 'Category,Metric,Value\\n' > ${meta.id}/${meta.id}_Metrics_Summary.csv
+    touch ${meta.id}/${meta.id}_RSEC_MolsPerCell_MEX.zip
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        cwltool: stub
     END_VERSIONS
     """
 }

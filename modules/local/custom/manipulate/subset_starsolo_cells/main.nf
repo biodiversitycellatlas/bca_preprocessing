@@ -61,4 +61,18 @@ process SUBSET_STARSOLO_CELLS {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    def stats_json_stub = "${meta.id}_${StarsoloMatrix.stem(matrix_name)}_statistics.json"
+    """
+    mkdir -p filtered
+    printf '%%%%MatrixMarket matrix coordinate integer general\\n0 0 0\\n' | gzip > filtered/matrix.mtx.gz
+    printf '' | gzip > filtered/barcodes.tsv.gz
+    printf '' | gzip > filtered/features.tsv.gz
+    echo '{}' > ${stats_json_stub}
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }

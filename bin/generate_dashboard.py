@@ -224,6 +224,9 @@ def parse_args() -> argparse.Namespace:
     # ── Pipeline mode: barcode check before mapping (per base sample) ────────
     parser.add_argument("--barcode_checks", nargs="*", help="*.barcode_check.tsv files of BARCODE_CHECK")
 
+    # ── Pipeline mode: vendor pipelines against STARsolo (per STARsolo run) ──
+    parser.add_argument("--vendor_compare", nargs="*", help="*_vs_starsolo.json files of VENDOR_COMPARE")
+
     return parser.parse_args()
 
 
@@ -552,6 +555,35 @@ def parse_barcode_checks(paths: Optional[List[str]]) -> Dict[str, Dict[str, str]
         except Exception:
             pass
     return checks
+
+
+def parse_vendor_compare(paths: Optional[List[str]]) -> Dict[str, List[Dict[str, Any]]]:
+    """Read VENDOR_COMPARE's comparisons, keyed on the STARsolo run they compared.
+
+    Each ``<run>_<pipeline>_vs_starsolo.json`` (bin/vendor_compare.py) holds one vendor
+    pipeline's cells and counts against one STARsolo run of the same sample; a run is
+    listed with every vendor pipeline it was compared with, in pipeline order.
+    """
+    by_run: Dict[str, List[Dict[str, Any]]] = {}
+    for path in sorted(paths or []):
+        if not path or not os.path.exists(path):
+            continue
+        try:
+            with open(path, "r") as fh:
+                data = json.load(fh)
+        except Exception:
+            continue
+        run = data.get("starsolo_run") or data.get("sample_id")
+        if not run:
+            continue
+        by_run.setdefault(run, []).append({
+            "pipeline":      data.get("pipeline_name") or data.get("pipeline", ""),
+            "cells":         data.get("cells", {}),
+            "umis_per_cell": data.get("umis_per_cell", {}),
+            "umis_per_gene": data.get("umis_per_gene", {}),
+            "barcode_match": data.get("barcode_match", {}),
+        })
+    return by_run
 
 
 def barcode_precheck_values(check: Optional[Dict[str, str]]) -> Tuple[str, str]:
@@ -1745,6 +1777,9 @@ def main() -> None:
         barcode_checks = parse_barcode_checks(
             [os.path.join(args.result_dir, "pipeline_info", "barcode_check.tsv")]
         )
+        vendor_compare = parse_vendor_compare(
+            glob.glob(os.path.join(args.result_dir, "summary_results", "vendor_vs_starsolo", "*_vs_starsolo.json"))
+        )
 
         print(
             f"Standalone mode: discovered {len(active_samples)} analytical samples.",
@@ -1780,6 +1815,7 @@ def main() -> None:
         geneext_report = (args.geneext_report or [None])[0]
         geneext_log    = (args.geneext_log    or [None])[0]
         barcode_checks = parse_barcode_checks(args.barcode_checks)
+        vendor_compare = parse_vendor_compare(args.vendor_compare)
 
         file_map = _build_file_map_from_cli(args, active_samples)
         print(
@@ -2131,6 +2167,8 @@ def main() -> None:
             },
             "taxonomy_sankey": extract_sankey_data(files.get("sankey")),
             "per_cell_sampling": per_cell_sampling,
+            # The vendor pipelines' cells against this STARsolo run, empty for alevin-fry
+            "vendor_compare": vendor_compare.get(s_id, []),
         })
 
         # ── Knee data ────────────────────────────────────────────────────────

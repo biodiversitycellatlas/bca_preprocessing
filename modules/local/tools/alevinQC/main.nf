@@ -35,4 +35,13 @@ process ALEVIN_QC {
         r-base: \$(Rscript --version 2>&1 | sed 's/^.*version //; s/ .*\$//')
     END_VERSIONS
     """
+
+    stub:
+    """
+    echo '<html><body>stub alevinQC</body></html>' > ${meta.id}_alevinFry_QC.html
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        r-base: stub
+    END_VERSIONS
+    """
 }

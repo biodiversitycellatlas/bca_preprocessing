@@ -50,4 +50,15 @@ process SCDBLFINDER {
         scDblFinder: \$(Rscript -e 'cat(as.character(packageVersion("scDblFinder")))')
     END_VERSIONS
     """
+
+    stub:
+    """
+    printf 'Barcode\\tscDblFinder_DropletType\\tscDblFinder_Score\\n' > ${meta.id}_scDblFinder_results.tsv
+    printf 'Droplet_type\\tCount\\n' > ${meta.id}_scDblFinder_summary.tsv
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        r-base: stub
+        scDblFinder: stub
+    END_VERSIONS
+    """
 }

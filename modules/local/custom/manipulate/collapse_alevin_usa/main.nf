@@ -34,4 +34,16 @@ process COLLAPSE_ALEVIN_USA {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    """
+    mkdir -p gene_level
+    printf '%%%%MatrixMarket matrix coordinate real general\\n0 0 0\\n' > gene_level/quants_mat.mtx
+    : > gene_level/quants_mat_rows.txt
+    : > gene_level/quants_mat_cols.txt
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }

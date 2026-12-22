@@ -74,7 +74,8 @@ Cases:
   read.bad_*        a duplicate, a ragged row and an empty file fail, saying why;
                     an unreadable or ambiguous colour column only loses its palette
   match.*           exact, '_'-insensitive (split-pool barcodes) and a prefixed GEO
-                    table, which fails naming both libraries' prefixes
+                    table, which fails naming both libraries' prefixes; Drop-seq
+                    barcodes ending in N matched on their other bases, unless ambiguous
   cells.starsolo    the cell call keeps exactly the listed cells with UMIs, in
                     matrix order, each with its own counts; the statistics say so
   cells.em          the same on a multi-gene (EM) matrix, fractional counts kept
@@ -94,7 +95,9 @@ Cases:
   table.*           a table of several libraries split into one list per sample by
                     FASTQ folder or file name ('H2_1' apart from 'H2_10'); a library
                     of no sample and a sample without cells named; --map,
-                    --samplesheet_out, and --sample for a table of one library
+                    --samplesheet_out, --sample for a table of one library (given
+                    twice, the same list to each sample named), and
+                    --dge for a Drop-seq expression matrix (with or without 'GENE')
   finished.*        annotate_published_results.py on a finished run's results (one
                     sample, one pooled group, a filtered object) gives the objects,
                     summaries and report of a run given the lists; counts and the
@@ -331,6 +334,21 @@ python_cases() {
                 [b[:8] + '_' + b[8:12] + '_' + b[12:] for b in F.barcodes()],
                 [b for b in F.barcodes()[:4]]))" \
         "'_'-joined and concatenated barcodes match both ways, in the axis's spelling"
+
+    # Drop-seq tools names a bead with a repaired synthesis error by its first 11 bases + 'N';
+    # DROPSEQ_BARCODES writes it as those bases + a stand-in base (STAR holds no N)
+    assert "match.n_prefix" \
+        "((lambda m: (m.matched_on == 'exact+N-prefix'
+                      and m.to_axis == {'AAAACCCCGGGT': 'AAAACCCCGGGT', 'TTTTGGGGCCCN': 'TTTTGGGGCCCA'},
+                      f'{m.matched_on}: {m.to_axis}'))(pb.match(['AAAACCCCGGGT', 'TTTTGGGGCCCN'],
+                                                              ['AAAACCCCGGGT', 'TTTTGGGGCCCA', 'CCCCAAAATTTT'])))" \
+        "a Drop-seq barcode ending in N matches the one barcode sharing its other bases"
+    assert "match.n_prefix_ambiguous" \
+        "((lambda m, n: (m.to_axis == {} and n.to_axis == {'ACGTACGTACGA': 'ACGTACGTACGA'} and n.matched_on == 'exact',
+                         f'{m.to_axis}; {n.to_axis}'))(
+            pb.match(['TTTTGGGGCCCN'], ['TTTTGGGGCCCA', 'TTTTGGGGCCCG']),
+            pb.match(['ACGTACGTACGA', 'ACGTACGTACGN'], ['ACGTACGTACGA'])))" \
+        "a prefix two barcodes share, or one already matched exactly, stays unmatched"
 
     refuses "match.prefixed" match_prefixed "H23_1_ACME_10x_10kc_.*H1H23_5_ACME_10x_10kc_|H1H23_5_ACME_10x_10kc_.*H23_1_ACME_10x_10kc_" \
         "$PYTHON" "$LIST_TOOL" cells --list "$FIX/bad_prefixed.tsv" --barcodes "$FIX/raw/barcodes.tsv.gz" \
@@ -832,6 +850,26 @@ EOF
             load(A[0] + '/expected.json'), pb.read_list(A[0] + '/lists_map/S_none.published.tsv.gz')))" \
         "--map gives a library named otherwise to its sample" \
         "$T"
+    # The library after the barcode, as anndata's concat names cells: '<barcode>-1-H2_1' by its
+    # folder, '<barcode>-rep_A' by --map ('rep_A' ends in A, yet is the library, not the barcode)
+    "$PYTHON" - "$T" <<'EOF' >> "$BCA_TEST_LOGDIR/published_barcodes_table_fixture.log" 2>&1
+import sys, gzip, json
+t = sys.argv[1]
+e = json.load(open(f"{t}/expected.json"))
+with gzip.open(f"{t}/suffixed.tsv.gz", "wt") as fh:
+    fh.write("cell\tcell_type\n")
+    fh.writelines(f"{b}-1-H2_1\tT{i % 3}\n" for i, b in enumerate(e["H2_1_10kc"]))
+    fh.writelines(f"{b}-rep_A\tT{i % 3}\n" for i, b in enumerate(e["H2_10_10kc"]))
+EOF
+    step "table.suffixed" table_suffixed "$PYTHON" "$TABLE_TOOL" --table "$T/suffixed.tsv.gz" --samplesheet "$T/sheet.csv" \
+        --outdir "$T/lists_suffixed" --map rep_A=S_H2_10
+    assert "table.suffixed" \
+        "((lambda e, a, b: (a.barcodes == e['H2_1_10kc'] and b.barcodes == e['H2_10_10kc'],
+                           f'{len(a.barcodes)} and {len(b.barcodes)} cells'))(
+            load(A[0] + '/expected.json'), pb.read_list(A[0] + '/lists_suffixed/S_H2_1.published.tsv.gz'),
+            pb.read_list(A[0] + '/lists_suffixed/S_H2_10.published.tsv.gz')))" \
+        "cells named '<barcode>-<library>' are split by the library after the barcode" \
+        "$T"
     # A table of one library, its cells named by barcode alone: --sample gives it to one sample
     "$PYTHON" - "$T" <<'EOF' >> "$BCA_TEST_LOGDIR/published_barcodes_table_fixture.log" 2>&1
 import sys, gzip, json
@@ -852,6 +890,48 @@ EOF
             list(__import__('csv').DictReader(open(A[0] + '/sheet_sample.csv')))))" \
         "--sample gives a table of one library, without prefixes, to that sample" \
         "$T"
+    # Several runs of one library kept as separate samples: --sample given twice gives each the table
+    step "table.samples" table_samples "$PYTHON" "$TABLE_TOOL" --table "$T/one_library.tsv.gz" --samplesheet "$T/sheet.csv" \
+        --outdir "$T/lists_samples" --samplesheet_out "$T/sheet_samples.csv" --sample S_none --sample S_H2_1
+    assert "table.samples" \
+        "((lambda e, a, b, rows: (a.barcodes == b.barcodes == e['H2_10_10kc']
+                                 and list(a.annotations['cell_type']) == list(b.annotations['cell_type'])
+                                 and {r['sample']: r['published_barcodes'] for r in rows}
+                                     == {'S_H2_1': A[0] + '/lists_samples/S_H2_1.published.tsv.gz', 'S_H2_10': '',
+                                         'S_none': A[0] + '/lists_samples/S_none.published.tsv.gz'},
+                                 f'{len(a.barcodes)} cells to S_none and S_H2_1 each'))(
+            load(A[0] + '/expected.json'), pb.read_list(A[0] + '/lists_samples/S_none.published.tsv.gz'),
+            pb.read_list(A[0] + '/lists_samples/S_H2_1.published.tsv.gz'),
+            list(__import__('csv').DictReader(open(A[0] + '/sheet_samples.csv')))))" \
+        "--sample given twice gives the whole table to each sample named" \
+        "$T"
+    # A Drop-seq digital expression matrix (genes x cells): its header names the cells, once
+    # without a gene column name (R's write.table, as GEO's Fincher et al. 2018 matrices) and
+    # once with Drop-seq tools' 'GENE'
+    "$PYTHON" - "$T" <<'EOF' >> "$BCA_TEST_LOGDIR/published_barcodes_table_fixture.log" 2>&1
+import sys, gzip, json
+t = sys.argv[1]
+e = json.load(open(f"{t}/expected.json"))
+cells = [f"Cells_H2_1_{b}" for b in e["H2_1_10kc"]] + [f"Cells_H2_10_{b[:-1]}N" for b in e["H2_10_10kc"]]
+for name, head in (("dge_r", []), ("dge_gene", ["GENE"])):
+    with gzip.open(f"{t}/{name}.dge.txt.gz", "wt") as fh:
+        fh.write("\t".join(f'"{c}"' for c in head + cells) + "\n")
+        fh.write("\t".join(['"g1"'] + ["0"] * len(cells)) + "\n")
+        fh.write("\t".join(['"g2"'] + ["1"] * len(cells)) + "\n")
+EOF
+    local form
+    for form in dge_r dge_gene; do
+        step "table.$form" "table_$form" "$PYTHON" "$TABLE_TOOL" --dge --table "$T/$form.dge.txt.gz" --samplesheet "$T/sheet.csv" \
+            --outdir "$T/lists_$form" --map Cells_H2_1=S_H2_1 --map Cells_H2_10=S_H2_10
+        assert "table.$form" \
+            "((lambda e, a, b: (a.barcodes == e['H2_1_10kc'] and b.barcodes == [x[:-1] + 'N' for x in e['H2_10_10kc']]
+                               and a.annotations.shape[1] == 0,
+                               f'{len(a.barcodes)} and {len(b.barcodes)} cells, no annotation'))(
+                load(A[0] + '/expected.json'), pb.read_list(A[0] + '/lists_$form/S_H2_1.published.tsv.gz'),
+                pb.read_list(A[0] + '/lists_$form/S_H2_10.published.tsv.gz')))" \
+            "--dge reads a DGE matrix's header as the cells, split per sample by prefix" \
+            "$T"
+    done
 }
 
 # --------------------------------------------------------------------------

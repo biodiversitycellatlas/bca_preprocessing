@@ -117,6 +117,7 @@ Runs the protocol's pre-processing and the enabled vendor pipelines, then stops.
 | Cell Ranger | 10x Genomics, OAK | `perform_cellranger = true` |
 | split-pipe | Parse Biosciences | `splitpipe_installation` and `splitpipe_conda_env` |
 | BD Rhapsody | BD Rhapsody | `rhapsody_installation` |
+| Drop-seq tools | Drop-seq | `perform_dropseq_tools = true` |
 
 If no vendor pipeline would run, the run stops at startup. This covers a pipeline that is not
 enabled, and a protocol that has none: MARS-seq, sciRNAseq3, ScaleBio, SPLiT-seq and seqspec. Without the

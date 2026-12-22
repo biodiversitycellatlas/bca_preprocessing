@@ -88,13 +88,13 @@ def checks = [
     ['legacy', 'protocol for every sample', [protocol: '10xv3'], rows.call(['a', 'b']), false, [], [], ['10xv3']],
     ['legacy', 'bc_whitelist with one protocol', [protocol: 'splitseq_v1', bc_whitelist: 'wl.txt'], rows.call(['a']), false, [], [], ['splitseq_v1']],
     ['legacy', 'no protocol', [:], rows.call(['a']), false, ["No protocol given"], [], null],
-    ['legacy', 'unknown protocol', [protocol: 'dropseq'], rows.call(['a']), false, ["Unknown protocol 'dropseq'"], [], null],
+    ['legacy', 'unknown protocol', [protocol: 'indrop'], rows.call(['a']), false, ["Unknown protocol 'indrop'"], [], null],
 
     ['column', 'two protocols', [:], rows.call(['a:10xv3', 'b:seqspec', 'a:10xv3']), true, [], [], ['10xv3', 'seqspec']],
     ['column', 'one protocol, bc_whitelist allowed', [bc_whitelist: 'wl.txt'], rows.call(['a:10xv3', 'b:10xv3']), true, [], [], ['10xv3']],
     ['column', 'parameter ignored', [protocol: '10xv2'], rows.call(['a:10xv3']), true, [], ["'protocol' = '10xv2' is ignored"], ['10xv3']],
     ['column', 'empty cell', [protocol: '10xv3'], rows.call(['a:10xv3', 'b:']), true, ["line 3 (b): the 'protocol' column is empty"], ["is ignored"], null],
-    ['column', 'unknown protocol', [:], rows.call(['a:10xv3', 'b:dropseq']), true, ["line 3 (b): Unknown protocol 'dropseq'"], [], null],
+    ['column', 'unknown protocol', [:], rows.call(['a:10xv3', 'b:indrop']), true, ["line 3 (b): Unknown protocol 'indrop'"], [], null],
     ['column', 'sample with two protocols', [:], rows.call(['a:10xv3', 'a:10xv2']), true, ["sample 'a' gives 'protocol' = '10xv3' in one row and '10xv2'"], [], null],
 
     ['shared', 'string bc_whitelist', [bc_whitelist: 'wl.txt'], rows.call(['a:10xv3', 'b:marsseq_v1']), true,
@@ -108,8 +108,8 @@ def checks = [
     ['shared', 'two ScaleBio protocols', [:], rows.call(['a:scalebio_quantum_rna', 'b:scalebio_rna_v1_1']), true,
         ["Protocols scalebio_quantum_rna and scalebio_rna_v1_1 cannot share a run"], [], null],
     ['shared', 'two Parse protocols', [:], rows.call(['a:parse_biosciences_WT', 'b:parse_biosciences_WT_mini']), true, ["cannot share a run"], [], null],
-    ['shared', 'mixable variants', [:], rows.call(['a:10xv2', 'b:10xv3', 'c:marsseq_v1', 'd:marsseq_v2', 'e:bd_rhapsody_v1', 'f:bd_rhapsody_enhancedbeads', 'g:scalebio_rna_v1_1', 'h:seqspec']), true, [], [],
-        ['10xv2', '10xv3', 'bd_rhapsody_enhancedbeads', 'bd_rhapsody_v1', 'marsseq_v1', 'marsseq_v2', 'scalebio_rna_v1_1', 'seqspec']],
+    ['shared', 'mixable variants', [:], rows.call(['a:10xv2', 'b:10xv3', 'c:marsseq_v1', 'd:marsseq_v2', 'e:bd_rhapsody_v1', 'f:bd_rhapsody_enhancedbeads', 'g:scalebio_rna_v1_1', 'h:seqspec', 'i:dropseq']), true, [], [],
+        ['10xv2', '10xv3', 'bd_rhapsody_enhancedbeads', 'bd_rhapsody_v1', 'dropseq', 'marsseq_v1', 'marsseq_v2', 'scalebio_rna_v1_1', 'seqspec']],
     ['whitelist', 'map entry of a protocol not in the run', [bc_whitelist: ['10xv3': 'a.txt', parse_biosciences_WT: 'wl.txt']], rows.call(['a:10xv3']), true,
         [], ["bc_whitelist['parse_biosciences_WT'] is set, but no sample of the samplesheet has protocol 'parse_biosciences_WT'"], ['10xv3']],
     ['whitelist', 'map with one protocol, no column', [protocol: 'splitseq_v1', bc_whitelist: [splitseq_v1: 'wl.txt']], rows.call(['a']), false, [], [], ['splitseq_v1']],
@@ -123,6 +123,12 @@ def checks = [
         [], ["with 'perform_demultiplexing' = false the marsseq_v1 and marsseq_v2 samples have no", "barcode list for STARsolo"], ['10xv3', 'marsseq_v1', 'marsseq_v2']],
     ['velocity', 'MARS-seq with the rebuild keeps it', [perform_velocity: true, perform_demultiplexing: true], rows.call(['b:marsseq_v1', 'c:marsseq_v2']), true, [], [], ['marsseq_v1', 'marsseq_v2']],
     ['velocity', 'MARS-seq with a given whitelist keeps it', [perform_velocity: true, perform_demultiplexing: false, bc_whitelist: [marsseq_v2: 'wl.txt']], rows.call(['c:marsseq_v2']), true, [], [], ['marsseq_v2']],
+    ['velocity', 'Drop-seq without the barcode step gets no Velocyto', [perform_velocity: true, perform_demultiplexing: false], rows.call(['a:10xv3', 'b:dropseq']), true,
+        [], ["with 'perform_demultiplexing' = false the dropseq samples have no", "barcode list for STARsolo"], ['10xv3', 'dropseq']],
+    ['velocity', 'Drop-seq with the barcode step keeps it', [perform_velocity: true, perform_demultiplexing: true], rows.call(['b:dropseq']), true, [], [], ['dropseq']],
+    ['velocity', 'Drop-seq with a given whitelist keeps it', [perform_velocity: true, perform_demultiplexing: false, bc_whitelist: [dropseq: 'wl.txt']], rows.call(['b:dropseq']), true, [], [], ['dropseq']],
+    ['velocity', 'MARS-seq and Drop-seq warned together', [perform_velocity: true, perform_demultiplexing: false], rows.call(['a:marsseq_v1', 'b:dropseq']), true,
+        [], ["the marsseq_v1 and dropseq samples have no"], ['dropseq', 'marsseq_v1']],
     ['velocity', 'other protocols keep it', [perform_velocity: true, perform_demultiplexing: false], rows.call(['a:10xv3', 'b:10xv2']), true, [], [], ['10xv2', '10xv3']],
 ]
 
@@ -166,6 +172,10 @@ def others = [
     ['whitelist', 'no whitelist', {
         expect.call(Protocols.whitelist([:], 'marsseq_v1', false), [tokens: [], param: "'bc_whitelist'"]) }],
 
+    ['velocity', 'generated barcode lists are not whitelists', {
+        expect.call(Protocols.withoutGeneratedWhitelist(['x/s1_marsseq_barcodes.txt', 'y/s2_dropseq_barcodes.txt', 'z/737K-august-2016.txt']),
+            ['z/737K-august-2016.txt']) }],
+
     ['indices', 'STAR: protocols agree', {
         def s = Protocols.starIndexSettings([seqtech_parameters: st], ['10xv3', 'seqspec'])
         expect.call([s.genomeSAindexNbases, s.genomeSAsparseD, s.error], [12, 3, null]) }],
@@ -203,6 +213,10 @@ def others = [
     ['vendor', 'settings of no protocol in the run', {
         def got = VendorPipelines.check([run_method: 'standard', rhapsody_installation: '/x'], 'docker', ['10xv3', 'marsseq_v1'])
         got.errors.isEmpty() && got.warnings.size() == 1 && got.warnings[0].contains("not for protocols 10xv3, marsseq_v1") ? [] : ["${got}".toString()] }],
+    ['vendor', 'external, each protocol its own hint', {
+        def got = VendorPipelines.check([run_method: 'external_pipeline_only'], null, ['10xv3', 'dropseq'])
+        got.errors.size() == 1 && got.errors[0].contains("Set 'perform_cellranger = true' to run Cell Ranger; or Set 'perform_dropseq_tools = true' to run Drop-seq tools") \
+            && !got.errors[0].contains('rhapsody') ? [] : ["${got}".toString()] }],
     ['vendor', 'no list reads the parameter', {
         def got = VendorPipelines.check([run_method: 'external_pipeline_only', protocol: 'marsseq_v1'])
         got.errors.size() == 1 && got.errors[0].contains("protocol 'marsseq_v1' has no vendor pipeline") ? [] : ["${got}".toString()] }],

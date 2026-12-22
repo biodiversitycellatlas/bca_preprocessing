@@ -53,4 +53,16 @@ process MARSSEQ_BUILD_READS {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    """
+    printf '' | gzip > ${meta.id}_marsseq_cDNA.fastq.gz
+    printf '' | gzip > ${meta.id}_marsseq_BC_UMI.fastq.gz
+    printf 'sample\\t${meta.id}\\n' > ${meta.id}_marsseq_reformat.log
+    echo ACGTACGTACGT > ${meta.id}_marsseq_barcodes.txt
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }

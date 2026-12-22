@@ -36,4 +36,14 @@ process CR_PIPELINE_MKREF {
         cellranger: \$(cellranger --version 2>&1 | grep -oE '[0-9]+\\.[0-9]+\\.[0-9]+' | head -1)
     END_VERSIONS
     """
+
+    stub:
+    """
+    mkdir -p cellranger_ref
+    echo '{}' > cellranger_ref/reference.json
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        cellranger: stub
+    END_VERSIONS
+    """
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
-Aggregate QC log metrics from STARsolo, ParseBio, CellRanger, sci-rocket and
-alevin-fry pipelines into a single TSV with universal column names.
+Aggregate QC log metrics from STARsolo, ParseBio, CellRanger, BD Rhapsody, Drop-seq tools,
+sci-rocket and alevin-fry pipelines into a single TSV with universal column names.
 
 Optionally writes a JSON file with CellReads-derived percentages per sample (STARsolo-only).
 
@@ -12,6 +12,8 @@ Run on a results directory that contains subfolders like:
     mapping_STARsolo/
     ParseBio_pipeline/
     CellRanger_pipeline/
+    BDrhapsody_pipeline/
+    DropSeqTools_pipeline/
     sci-rocket/
     mapping_alevin/
 
@@ -978,6 +980,157 @@ def parse_cellranger_sample(cr_dir: Path) -> Dict[str, object]:
 
 
 # ---------------------------------------------------------------------------
+# Drop-seq tools helpers
+# ---------------------------------------------------------------------------
+
+def parse_dropseqtools_sample(sample_dir: Path) -> Dict[str, object]:
+    """
+    Parse one Drop-seq tools sample directory (DropSeqTools_pipeline/<sample>/): STAR's
+    Log.final.out from Drop-seq_alignment.sh (its input reads are those that passed the
+    barcode quality filter) and DigitalExpression's summary (one row per cell).
+    """
+    row: Dict[str, object] = {
+        "Sample": sample_dir.name,
+        "Software": "DropSeqTools_pipeline",
+        "N reads/sample": None,
+        "% uniquely mapped reads": None,
+        "% multi-mapped reads": None,
+        "N cells": None,
+        "Mean Reads per Cell": None,
+        "Median UMI Counts per Cell": None,
+        "Median Genes per Cell": None,
+    }
+
+    log_final = first_existing([sample_dir / "star.Log.final.out"])
+    if log_final is not None:
+        metrics = parse_star_logfinal(log_final)
+        for key in ("N reads/sample", "% uniquely mapped reads", "% multi-mapped reads"):
+            row[key] = metrics.get(key)
+    else:
+        print(f"[WARNING] Drop-seq tools STAR log not found in {sample_dir}")
+
+    summary = first_existing(sorted(sample_dir.glob("*.dge.summary.txt")))
+    if summary is None:
+        print(f"[WARNING] Drop-seq tools DGE summary not found in {sample_dir}")
+        return row
+    try:
+        # A Picard metrics file: '#' lines, then a header with CELL_BARCODE, NUM_GENIC_READS,
+        # NUM_TRANSCRIPTS and NUM_GENES, then one row per cell
+        df = pd.read_csv(summary, sep="\t", comment="#", skip_blank_lines=True)
+        df = df.dropna(subset=["CELL_BARCODE"])
+        row["N cells"] = int(len(df))
+        if len(df):
+            row["Median UMI Counts per Cell"] = int(df["NUM_TRANSCRIPTS"].median())
+            row["Median Genes per Cell"] = int(df["NUM_GENES"].median())
+            reads = clean_int(row["N reads/sample"])
+            if reads:
+                row["Mean Reads per Cell"] = int(reads / len(df))
+    except Exception as e:  # noqa: BLE001
+        print(f"[WARNING] Failed to parse Drop-seq tools summary {summary}: {e}")
+
+    return row
+
+
+# ---------------------------------------------------------------------------
+# BD Rhapsody helpers
+# ---------------------------------------------------------------------------
+
+def read_rhapsody_metrics(path: Path) -> Dict[str, str]:
+    """
+    The values of a BD Rhapsody <run>_Metrics_Summary.csv, keyed by column name (lower case).
+
+    The file holds '#'-headed sections ('## Sequencing Quality ##', '## Cells RSEC ##', ...),
+    each a CSV header and one row per library or bioproduct type. Of several rows the combined
+    or mRNA one is taken; of the cell sections the RSEC one (DBEC only adds targeted panels).
+    """
+    values: Dict[str, str] = {}
+    sections: List[Tuple[str, List[str], List[List[str]]]] = []
+    name, header, rows = "", None, []
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line.startswith("#"):
+            if header is not None:
+                sections.append((name, header, rows))
+            header, rows = None, []
+            title = line.strip("#").strip()
+            if title and not line.startswith("####"):
+                name = title
+            continue
+        if not line:
+            continue
+        fields = [f.strip() for f in line.split(",")]
+        if header is None:
+            header = fields
+        else:
+            rows.append(fields)
+    if header is not None:
+        sections.append((name, header, rows))
+
+    def preferred(rows_: List[List[str]]) -> Optional[List[str]]:
+        for key in ("combined", "mrna", "rna"):
+            for row in rows_:
+                if row and key in row[0].lower():
+                    return row
+        return rows_[0] if rows_ else None
+
+    # RSEC sections before DBEC ones, so their values are kept when both give a column
+    ordered = sorted(sections, key=lambda sec: 1 if "dbec" in sec[0].lower() else 0)
+    for _name, header_, rows_ in ordered:
+        row = preferred(rows_)
+        if row is None:
+            continue
+        for column, value in zip(header_, row):
+            values.setdefault(column.lower(), value)
+    return values
+
+
+def pick_metric(values: Mapping[str, str], *candidates: str) -> Optional[str]:
+    """The first of ``candidates`` (column names, any case; 'pct' also read as 'percent') present."""
+    for name in candidates:
+        for key in (name.lower(), name.lower().replace("pct_", "percent_")):
+            if values.get(key) not in (None, ""):
+                return values[key]
+    return None
+
+
+def parse_rhapsody_sample(sample_dir: Path) -> Dict[str, object]:
+    """
+    Parse one BD Rhapsody sample directory (BDrhapsody_pipeline/<sample>/): the pipeline's
+    <run>_Metrics_Summary.csv.
+    """
+    row: Dict[str, object] = {
+        "Sample": sample_dir.name,
+        "Software": "BDrhapsody_pipeline",
+        "N reads/sample": None,
+        "% uniquely mapped reads": None,
+        "N cells": None,
+        "Mean Reads per Cell": None,
+        "Median UMI Counts per Cell": None,
+        "Median Genes per Cell": None,
+        "Total Genes Detected": None,
+        "Saturation": None,
+    }
+    summary = first_existing(sorted(sample_dir.glob("*_Metrics_Summary.csv")))
+    if summary is None:
+        print(f"[WARNING] BD Rhapsody metrics summary not found in {sample_dir}")
+        return row
+    try:
+        values = read_rhapsody_metrics(summary)
+        row["N reads/sample"] = clean_int(pick_metric(values, "Total_Reads_in_FASTQ", "Total_Reads"))
+        unique = clean_float(pick_metric(values, "Pct_Reads_Aligned_Uniquely", "Pct_Aligned_Uniquely"))
+        row["% uniquely mapped reads"] = convert_to_pct(unique / 100) if unique is not None else None
+        row["N cells"] = clean_int(pick_metric(values, "Total_Cells", "Putative_Cell_Count", "Number_of_Putative_Cells"))
+        row["Mean Reads per Cell"] = clean_int(pick_metric(values, "Mean_Reads_per_Cell"))
+        row["Median UMI Counts per Cell"] = clean_int(pick_metric(values, "Median_Molecules_per_Cell"))
+        row["Median Genes per Cell"] = clean_int(pick_metric(values, "Median_Bioproducts_per_Cell"))
+        row["Total Genes Detected"] = clean_int(pick_metric(values, "Total_Bioproducts_Detected"))
+        row["Saturation"] = clean_float(pick_metric(values, "Sequencing_Saturation", "Pct_Sequencing_Saturation"))
+    except Exception as e:  # noqa: BLE001
+        print(f"[WARNING] Failed to parse BD Rhapsody metrics {summary}: {e}")
+    return row
+
+
+# ---------------------------------------------------------------------------
 # STARsolo traversal
 # ---------------------------------------------------------------------------
 
@@ -1175,6 +1328,20 @@ def collect_all_log_metrics(
                 summary_rows.append(parse_cellranger_sample(d))
     else:
         print(f"[WARNING] No CellRanger directory found at {cellranger_root}")
+
+    # BD Rhapsody
+    rhapsody_root = root / "BDrhapsody_pipeline"
+    if rhapsody_root.exists():
+        for d in sorted(rhapsody_root.glob("*")):
+            if d.is_dir():
+                summary_rows.append(parse_rhapsody_sample(d))
+
+    # Drop-seq tools
+    dropseq_root = root / "DropSeqTools_pipeline"
+    if dropseq_root.exists():
+        for d in sorted(dropseq_root.glob("*")):
+            if d.is_dir():
+                summary_rows.append(parse_dropseqtools_sample(d))
 
     # sci-rocket
     sci_root = root / "sci-rocket"

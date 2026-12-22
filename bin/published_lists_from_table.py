@@ -11,9 +11,14 @@ metadata) usually hold every library of a species in one file, each cell named
     H13_4_ACME_10x_10kc_AAACCCAAGAGAAGGT-1   epithelia_ventral  epithelia  orchid1   header has no field
     Plac01_H1_H13_10XscRNAseq_10kc_AAACCCACACTTGGCG-1  ...                            for the row names)
 
+Some tables put the library after the barcode instead, as anndata's concat (index_unique)
+writes them: ``AAACCCAAGAGCTTTC-bob_1``.
+
 The pipeline wants one list per sample, holding only the barcode, so each row is split
-into its library prefix and its barcode (``--barcode_regex``, by default the run of
-A/C/G/T/N at the end, with its '-1'), and the prefix is matched to a sample:
+into its library and its barcode (``--barcode_regex``, by default a run of A/C/G/T/N with
+its '-1'), and the library is matched to a sample. The barcode ends the name
+('<library>_<barcode>') or starts it ('<barcode>-<library>'); when both fit, the longer
+barcode wins, so 'AAACCCAAGAGCTTTC-rep_A' is library 'rep_A', not barcode 'A':
 
     keys        every sample is known by its name, the folder of each of its FASTQs or
                 CRAMs (H13_4_ACME_10x/H13_4_ACME_10x_S1_L001_R2_001.fastq.gz gives
@@ -29,6 +34,12 @@ A/C/G/T/N at the end, with its '-1'), and the prefix is matched to a sample:
                 that are the same cells (the library analysed twice) get the same list.
     --sample    a table of one library, its cells named by barcode alone (or all with
                 the same prefix): every cell goes to this sample, nothing is matched.
+                Given several times, each sample named gets every cell: samples that
+                are the same cells, such as the sequencing runs of one library kept as
+                separate samples, get the same list.
+    --dge       the table is a digital expression matrix (genes x cells), as Drop-seq
+                tools writes them and GEO holds them for Drop-seq studies: the cells are
+                its header ('Cells_Head1_TCTATTCCTTAN'), and the lists hold barcodes only.
 
 Each sample with cells gets ``<outdir>/<sample>.published.tsv.gz``: a header
 (``barcode`` and the table's own columns, colours included) and one row per cell, the
@@ -232,34 +243,75 @@ def read_table(path):
     return names, [(r[0], r[1:]) for r in rows[1:]]
 
 
-def split_name(name, barcode_re):
-    """``(prefix, barcode)`` of one cell name ('' for a name that is all barcode), or None
-    when no barcode ends it."""
-    m = barcode_re.search(name)
-    if not m or not m.group(0):
+def read_dge(path):
+    """
+    ``([], [(cell, [])])``: the cells of a digital expression matrix, genes x cells, as
+    Drop-seq tools' DigitalExpression writes it (and GEO holds it): the cell names are its
+    header. Only the header and the first gene's line are read. The header names the gene
+    column ('GENE') when it is as long as the rows, and holds only cells when it is one
+    field shorter (R's write.table).
+    """
+    with _open(path) as fh:
+        header = fh.readline().rstrip("\r\n")
+        first = fh.readline().rstrip("\r\n")
+    if not header.strip():
+        raise TableError(f"{path} is empty: no cells to read.")
+    sep = "\t" if "\t" in header else ","
+    cells = [_unquote(v) for v in header.split(sep)]
+    width = len(first.split(sep)) if first.strip() else len(cells) + 1
+    if width == len(cells):
+        cells = cells[1:]                       # the gene column's name
+    elif width != len(cells) + 1:
+        raise TableError(f"{path}: the header has {len(cells)} fields but the first gene's line {width}; "
+                         "with --dge, expected the same number (a gene column name first) or one more.")
+    return [], [(cell, []) for cell in cells if cell]
+
+
+def leading_regex(barcode_regex):
+    """``barcode_regex`` anchored at the start of a name instead of its end."""
+    pattern = barcode_regex[:-1] if barcode_regex.endswith("$") else barcode_regex
+    return re.compile(f"^(?:{pattern.lstrip('^')})")
+
+
+def split_name(name, barcode_re, leading_re=None):
+    """
+    ``(library, barcode)`` of one cell name ('' for a name that is all barcode), or None when
+    no barcode ends or starts it. The barcode ends the name ('<library>_<barcode>', Seurat's
+    add.cell.ids) or starts it, a boundary character following it ('<barcode>-<library>',
+    anndata's concat); when both fit, the longer one is the barcode.
+    """
+    end = barcode_re.search(name)
+    if end and not end.group(0):
+        end = None
+    start = leading_re.match(name) if leading_re else None
+    if start and (not start.group(0) or start.end() == len(name) or name[start.end()] not in KEY_BOUNDARY):
+        start = None
+    if start and (end is None or len(start.group(0)) > len(end.group(0))):
+        return name[start.end():].lstrip(KEY_BOUNDARY), start.group(0)
+    if end is None:
         return None
-    return name[:m.start()].rstrip(KEY_BOUNDARY), m.group(0)
+    return name[:end.start()].rstrip(KEY_BOUNDARY), end.group(0)
 
 
-def split_table(names_rows, keys, mapping, barcode_re, only_sample=None):
+def split_table(names_rows, keys, mapping, barcode_re, only_samples=(), leading_re=None):
     """
     ``(per_sample, unmatched, no_barcode, libraries)``: ``{sample: [(barcode, values)]}``
     in table order, ``Counter`` of the prefixes no sample takes, the names with no barcode,
-    and ``{sample: [prefix, ...]}``. With ``only_sample`` every cell goes to that sample.
+    and ``{sample: [prefix, ...]}``. With ``only_samples`` every cell goes to each of them.
     """
     per_sample = OrderedDict()
     unmatched = Counter()
     no_barcode = []
     library_of = {}
     for name, values in names_rows:
-        parts = split_name(name, barcode_re)
+        parts = split_name(name, barcode_re, leading_re)
         if parts is None:
             no_barcode.append(name)
             continue
         prefix, barcode = parts
         if prefix not in library_of:
-            if only_sample:
-                library_of[prefix] = (only_sample,)
+            if only_samples:
+                library_of[prefix] = tuple(only_samples)
             else:
                 library_of[prefix] = match_library(prefix, keys, mapping) if prefix else None
         samples = library_of[prefix]
@@ -325,11 +377,17 @@ def main(argv=None):
     parser.add_argument("--map", action="append", default=[], metavar="LIBRARY=SAMPLE",
                         help="A table library and the sample it is, when no read file names it (repeatable; "
                              "a library given several times goes to each sample named)")
-    parser.add_argument("--sample", default=None,
+    parser.add_argument("--sample", action="append", default=[],
                         help="A table of one library: give every cell to this sample of the samplesheet, "
-                             "without matching names (not with --map)")
+                             "without matching names (not with --map). Repeatable: each sample named gets "
+                             "every cell, e.g. the sequencing runs of one library kept as separate samples")
+    parser.add_argument("--dge", action="store_true",
+                        help="The table is a digital expression matrix, genes x cells (Drop-seq tools' "
+                             "DigitalExpression, e.g. GEO's *.dge.txt.gz): its header names the cells, "
+                             "and the lists carry no annotation")
     parser.add_argument("--barcode_regex", default=DEFAULT_BARCODE_REGEX,
-                        help=f"The barcode at the end of a cell name (default: {DEFAULT_BARCODE_REGEX!r})")
+                        help="The barcode at the end of a cell name, or at its start when the library follows "
+                             f"it (default: {DEFAULT_BARCODE_REGEX!r})")
     parser.add_argument("--detected_samples", action="store_true",
                         help="Print only the samples the table has cells for: the summary leaves out the "
                              "others, and the warning naming them becomes a count")
@@ -337,20 +395,27 @@ def main(argv=None):
 
     try:
         barcode_re = re.compile(args.barcode_regex if args.barcode_regex.endswith("$") else args.barcode_regex + "$")
+        leading_re = leading_regex(args.barcode_regex)
         fields, rows = read_samplesheet(args.samplesheet)
         mapping = parse_map(args.map)
-        if args.sample is not None:
+        only_samples = list(dict.fromkeys(args.sample))
+        if only_samples:
             if mapping:
-                raise TableError("--sample gives the whole table to one sample: leave out --map")
-            if args.sample not in {(row.get("sample") or "").strip() for row in rows}:
-                raise TableError(f"--sample {args.sample}: not a sample of {args.samplesheet}")
+                raise TableError("--sample gives the whole table to the samples named: leave out --map")
+            known = {(row.get("sample") or "").strip() for row in rows}
+            for sample in only_samples:
+                if sample not in known:
+                    raise TableError(f"--sample {sample}: not a sample of {args.samplesheet}")
         keys = sample_keys(rows, mapping)
-        names, names_rows = read_table(args.table)
+        names, names_rows = read_dge(args.table) if args.dge else read_table(args.table)
         per_sample, unmatched, no_barcode, libraries = split_table(names_rows, keys, mapping, barcode_re,
-                                                                   only_sample=args.sample)
-        if args.sample is not None and len([p for p in libraries.get(args.sample, []) if p]) > 1:
-            logger.warning(f"--sample {args.sample}: the cell names carry several library prefixes "
-                           f"({', '.join(p for p in libraries[args.sample] if p)}); all are given to it")
+                                                                   only_samples=only_samples,
+                                                                   leading_re=leading_re)
+        prefixes = [p for p in libraries.get(only_samples[0], []) if p] if only_samples else []
+        if len(prefixes) > 1:
+            logger.warning(f"--sample {', '.join(only_samples)}: the cell names carry several library names "
+                           f"({', '.join(prefixes)}); all are given to "
+                           f"{'it' if len(only_samples) == 1 else 'each'}")
         for sample, cells in per_sample.items():
             check_duplicates(sample, cells)
     except TableError as err:
@@ -358,11 +423,11 @@ def main(argv=None):
         return 2
 
     if no_barcode:
-        logger.warning(f"{len(no_barcode)} cell names end in no barcode (e.g. '{no_barcode[0]}'); "
+        logger.warning(f"{len(no_barcode)} cell names neither end nor start with a barcode (e.g. '{no_barcode[0]}'); "
                        "left out. Is --barcode_regex right for this table?")
     for prefix, n in unmatched.most_common():
         if not prefix:
-            logger.warning(f"{n} cells carry no library prefix, so no sample can be told from their names; "
+            logger.warning(f"{n} cells carry no library name, so no sample can be told from their names; "
                            "left out. A table of one library goes to its sample with --sample <sample>, or "
                            "is a list already: give it to its sample as it is.")
             continue

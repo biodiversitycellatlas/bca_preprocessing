@@ -89,4 +89,14 @@ process PERCELL_METRICS {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    """
+    echo '{}' > ${meta.id}_metrics.json
+    touch ${meta.id}_UMIs_vs_genes.png
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }

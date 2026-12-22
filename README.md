@@ -39,6 +39,7 @@ This nextflow pipeline is designed to pre-process single-cell and single-nucleus
 - OAK
 - sci-RNA-seq3
 - MARS-seq
+- Drop-seq (also Seq-Well and Nadia, which use the same beads)
 - ScaleBio
 - and others, when providing a [seqspec](https://github.com/pachterlab/seqspec) file
 
@@ -159,7 +160,7 @@ output_directory/
 ├── pipeline_info/                  # Run configuration, samplesheet, parameters
 |
 ├── genome/                         # Generated reference indices
-├── demultiplex/                    # Demultiplexed FASTQ files, MARS-seq's rebuilt reads (Protocol-dependent)
+├── demultiplex/                    # Demultiplexed FASTQ files, MARS-seq's and Drop-seq's rebuilt reads (Protocol-dependent)
 ├── fastp/                          # Trimmed FASTQ files (Protocol-dependent)
 ├── fastqc/                         # Quality control reports for raw FASTQ files
 ├── mapping_STARsolo/               # STARsolo alignments, matrices and statistics
@@ -179,7 +180,8 @@ output_directory/
 │
 ├── CellRanger_pipeline/            # (Optional) External Cell Ranger outputs
 ├── ParseBio_pipeline/              # (Optional) External split-pipe outputs
-└── BDrhapsody_pipeline/            # (Optional) External BD Rhapsody outputs
+├── BDrhapsody_pipeline/            # (Optional) External BD Rhapsody outputs
+└── DropSeqTools_pipeline/          # (Optional) Drop-seq tools outputs
 ```
 
 ## Citations

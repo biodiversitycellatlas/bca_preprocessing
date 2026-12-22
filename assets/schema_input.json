@@ -27,6 +27,7 @@
                     "sciRNAseq3",
                     "marsseq_v1",
                     "marsseq_v2",
+                    "dropseq",
                     "scalebio_quantum_rna",
                     "scalebio_rna_v1_1",
                     "seqspec"

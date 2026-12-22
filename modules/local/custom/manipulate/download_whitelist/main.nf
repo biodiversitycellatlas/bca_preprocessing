@@ -39,4 +39,17 @@ process DOWNLOAD_WHITELIST {
         wget: \$(wget --version | head -n1 | sed 's/^GNU Wget //; s/ .*\$//')
     END_VERSIONS
     """
+
+    stub:
+    """
+    urls=( ${whitelist_urls} )
+    for i in "\${!urls[@]}"; do
+        out=\$(printf "bc_whitelist_%03d.txt" "\$i")
+        echo ACGTACGTACGTACGT > "\$out"
+    done
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        wget: stub
+    END_VERSIONS
+    """
 }

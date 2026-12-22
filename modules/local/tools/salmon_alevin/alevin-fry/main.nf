@@ -245,4 +245,20 @@ ${cb_decode}
         alevin-fry: \$(alevin-fry --version | sed 's/alevin-fry //')
     END_VERSIONS
     """
+
+    stub:
+    """
+    mkdir -p ${meta.id}_run/aux_info ${meta.id}_out_permit ${meta.id}_counts/alevin
+    printf '{\\n    "salmon_version": "stub",\\n    "num_processed": 1000,\\n    "num_mapped": 900,\\n    "percent_mapped": 90.0\\n}\\n' > ${meta.id}_run/aux_info/meta_info.json
+    echo '{}' > ${meta.id}_counts/quant.json
+    printf 'barcode\\n' > ${meta.id}_counts/cell_meta.tsv
+    printf '%%%%MatrixMarket matrix coordinate real general\\n0 0 0\\n' > ${meta.id}_counts/alevin/quants_mat.mtx
+    : > ${meta.id}_counts/alevin/quants_mat_rows.txt
+    : > ${meta.id}_counts/alevin/quants_mat_cols.txt
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        salmon: stub
+        alevin-fry: stub
+    END_VERSIONS
+    """
 }

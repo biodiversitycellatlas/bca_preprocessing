@@ -48,4 +48,14 @@ process FASTP {
         fastp: \$(fastp --version 2>&1 | sed 's/fastp //')
     END_VERSIONS
     """
+
+    stub:
+    """
+    printf '' | gzip > trimmed_${fastq_cDNA}
+    printf '' | gzip > trimmed_${fastq_BC_UMI}
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        fastp: stub
+    END_VERSIONS
+    """
 }

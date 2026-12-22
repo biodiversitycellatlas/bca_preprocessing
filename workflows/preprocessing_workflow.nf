@@ -12,6 +12,7 @@ include { parse_workflow                } from '../subworkflows/local/pre-proces
 include { tenx_genomics_workflow        } from '../subworkflows/local/pre-processing/preprocs_10x'
 include { sciRNAseq3_nogather_workflow  } from '../subworkflows/local/pre-processing/preprocs_sciRNAseq3_nogather'
 include { marsseq_workflow              } from '../subworkflows/local/pre-processing/preprocs_marsseq'
+include { dropseq_workflow              } from '../subworkflows/local/pre-processing/preprocs_dropseq'
 include { seqspec_workflow              } from '../subworkflows/local/pre-processing/preprocs_seqspec'
 include { oak_workflow                  } from '../subworkflows/local/pre-processing/preprocs_oak'
 include { scalebio_workflow             } from '../subworkflows/local/pre-processing/preprocs_scalebio'
@@ -33,6 +34,7 @@ include { SEQSPEC_LAYOUT                } from '../modules/local/custom/manipula
         - OAK: Demultiplexing the aliquots on their i7/i5 index, then mapping using CellRanger
         - Sci-RNA-seq3: Pre-processing based on the sci-rocket pipeline
         - MARS-seq: Rebuilding the reads so the batch barcode joins the cell barcode and UMI
+        - Drop-seq: Trimming read 1, repairing bead synthesis errors and masking unusable barcodes
         - ScaleBio: Correcting the barcodes over all reads and splitting the samples by RT well
 
         Each sample goes through the pre-processing of its own protocol (meta.protocol), so
@@ -104,7 +106,7 @@ workflow preprocessing_workflow {
         }
 
         // The barcode whitelist of every protocol, as [protocol, [files]]: a list of files, one
-        // per barcode segment in segment order, and empty without one (e.g. MARS-seq). Each
+        // per barcode segment in segment order, and empty without one (e.g. MARS-seq, Drop-seq). Each
         // protocol reads its entry of 'bc_whitelist' as a map, or in a run of one protocol
         // 'bc_whitelist' as a string (lib/Protocols.groovy): one or more URLs or paths. URLs are
         // downloaded, paths are staged into the tasks, so a relative path is read against the
@@ -141,17 +143,19 @@ workflow preprocessing_workflow {
         def ch_mapper_wl = channel.empty()
 
         // Whitelists of their own per sample, as [sample id, [files]]: sciRNAseq3, where
-        // sci-rocket writes each sample's barcodes, and MARS-seq without a given whitelist,
-        // where MARSSEQ_BUILD_READS lists the barcodes it saw
+        // sci-rocket writes each sample's barcodes, and MARS-seq and Drop-seq without a given
+        // whitelist, where MARSSEQ_BUILD_READS / DROPSEQ_BARCODES list the barcodes they wrote
         def ch_wl_own_sample = channel.empty()
         def own_whitelist_protocols = protocols.findAll { protocol -> Protocols.family(protocol) == 'sciRNAseq3' }
 
-        // Pre-processed reads, vendor pipeline results the mapping statistics are read from
-        // (as [pipeline, meta, file]), and the barcode/UMI layout read from the seqspec file
-        // (protocol 'seqspec'), which both mappers and the barcode check take for the samples
-        // of that protocol; empty for the other protocols
-        def data_output_ch    = channel.empty()
-        def ch_vendor_results = channel.empty()
+        // Pre-processed reads, and the barcode/UMI layout read from the seqspec file (protocol
+        // 'seqspec'), which both mappers and the barcode check take for the samples of that
+        // protocol; empty for the other protocols. Every vendor pipeline's subworkflow emits
+        // the files the mapping statistics read (vendor_stats) and the cells it called
+        // (vendor_matrix), each tagged here with the pipeline's key in VendorPipelines.PIPELINES.
+        def data_output_ch     = channel.empty()
+        def ch_vendor_results  = channel.empty()   // [pipeline, meta, file]
+        def ch_vendor_matrices = channel.empty()   // [pipeline, meta, matrix]
         def seqspec_layout_ch = channel.value([])
 
         // Each sample goes through the pre-processing of its protocol
@@ -163,10 +167,11 @@ workflow preprocessing_workflow {
             oak:         Protocols.family(row[0].protocol) == 'oak'
             sciRNAseq3:  Protocols.family(row[0].protocol) == 'sciRNAseq3'
             marsseq:     Protocols.family(row[0].protocol) == 'marsseq'
+            dropseq:     Protocols.family(row[0].protocol) == 'dropseq'
             seqspec:     Protocols.family(row[0].protocol) == 'seqspec'
         }
         // The given whitelists of the protocols whose pre-processing keeps them as they are
-        def ch_wl_as_given = ch_wl_given.filter { protocol, _files -> Protocols.family(protocol) in ['bd_rhapsody', '10x', 'oak', 'marsseq'] }
+        def ch_wl_as_given = ch_wl_given.filter { protocol, _files -> Protocols.family(protocol) in ['bd_rhapsody', '10x', 'oak', 'marsseq', 'dropseq'] }
         ch_mapper_wl = ch_mapper_wl.mix(ch_wl_as_given)
 
         if ('parse' in families) {
@@ -182,7 +187,8 @@ workflow preprocessing_workflow {
                 : given_wl
             ch_mapper_wl = ch_mapper_wl.mix(parse_wl.map { files -> [protocol, files] })
             ch_versions = ch_versions.mix(parse_workflow.out.versions)
-            ch_vendor_results = ch_vendor_results.mix(parse_workflow.out.splitpipe_stats.map { meta, f -> ['splitpipe', meta, f] })
+            ch_vendor_results  = ch_vendor_results.mix(parse_workflow.out.vendor_stats.map { meta, f -> ['splitpipe', meta, f] })
+            ch_vendor_matrices = ch_vendor_matrices.mix(parse_workflow.out.vendor_matrix.map { meta, m -> ['splitpipe', meta, m] })
         }
 
         if ('splitseq' in families) {
@@ -200,20 +206,24 @@ workflow preprocessing_workflow {
             bd_rhapsody_workflow(ch_family.bd_rhapsody)
             data_output_ch = data_output_ch.mix(bd_rhapsody_workflow.out.data_output)
             ch_versions = ch_versions.mix(bd_rhapsody_workflow.out.versions)
+            ch_vendor_results  = ch_vendor_results.mix(bd_rhapsody_workflow.out.vendor_stats.map { meta, f -> ['rhapsody', meta, f] })
+            ch_vendor_matrices = ch_vendor_matrices.mix(bd_rhapsody_workflow.out.vendor_matrix.map { meta, m -> ['rhapsody', meta, m] })
         }
 
         if ('10x' in families) {
             tenx_genomics_workflow(ch_family.tenx)
             data_output_ch = data_output_ch.mix(tenx_genomics_workflow.out.data_output)
             ch_versions = ch_versions.mix(tenx_genomics_workflow.out.versions)
-            ch_vendor_results = ch_vendor_results.mix(tenx_genomics_workflow.out.cellranger_outs.map { meta, outs -> ['cellranger', meta, outs] })
+            ch_vendor_results  = ch_vendor_results.mix(tenx_genomics_workflow.out.vendor_stats.map { meta, f -> ['cellranger', meta, f] })
+            ch_vendor_matrices = ch_vendor_matrices.mix(tenx_genomics_workflow.out.vendor_matrix.map { meta, m -> ['cellranger', meta, m] })
         }
 
         if ('oak' in families) {
             oak_workflow(ch_family.oak)
             data_output_ch = data_output_ch.mix(oak_workflow.out.data_output)
             ch_versions = ch_versions.mix(oak_workflow.out.versions)
-            ch_vendor_results = ch_vendor_results.mix(oak_workflow.out.cellranger_outs.map { meta, outs -> ['cellranger', meta, outs] })
+            ch_vendor_results  = ch_vendor_results.mix(oak_workflow.out.vendor_stats.map { meta, f -> ['cellranger', meta, f] })
+            ch_vendor_matrices = ch_vendor_matrices.mix(oak_workflow.out.vendor_matrix.map { meta, m -> ['cellranger', meta, m] })
         }
 
         if ('sciRNAseq3' in families) {
@@ -245,6 +255,27 @@ workflow preprocessing_workflow {
                 )
             }
             ch_versions = ch_versions.mix(marsseq_workflow.out.versions)
+        }
+
+        if ('dropseq' in families) {
+            // Drop-seq has no barcode whitelist either: its barcodes are random. As for MARS-seq,
+            // STARsolo takes the list of every barcode DROPSEQ_BARCODES wrote, which it counts as
+            // it would without a list, so Velocyto runs. A given whitelist is used as it is;
+            // without the step there is no list, and STARsolo runs with '--soloCBwhitelist None'.
+            dropseq_workflow(ch_family.dropseq)
+            data_output_ch = data_output_ch.mix(dropseq_workflow.out.data_output)
+            if (params.perform_demultiplexing) {
+                def generated = Protocols.ofFamily(protocols, 'dropseq').findAll { protocol -> !whitelist_of[protocol].tokens }
+                own_whitelist_protocols.addAll(generated)
+                ch_wl_own_sample = ch_wl_own_sample.mix(
+                    dropseq_workflow.out.barcodes
+                        .filter { meta, _list -> meta.protocol in generated }
+                        .map { meta, list -> [meta.id, [list]] }
+                )
+            }
+            ch_versions = ch_versions.mix(dropseq_workflow.out.versions)
+            ch_vendor_results  = ch_vendor_results.mix(dropseq_workflow.out.vendor_stats.map { meta, f -> ['dropseqtools', meta, f] })
+            ch_vendor_matrices = ch_vendor_matrices.mix(dropseq_workflow.out.vendor_matrix.map { meta, m -> ['dropseqtools', meta, m] })
         }
 
         if ('scalebio' in families) {
@@ -318,7 +349,7 @@ workflow preprocessing_workflow {
         }
 
         // Every sample's whitelist, as [sample id, [files]]: its protocol's, or (sciRNAseq3,
-        // MARS-seq without a given one) its own. The mappers and the barcode check take each
+        // MARS-seq and Drop-seq without a given one) its own. The mappers and the barcode check take each
         // sample's from here.
         def bc_whitelist_by_sample_ch = data_output_ch
             .filter { row -> !(row[0].protocol in own_whitelist_protocols) }
@@ -327,12 +358,31 @@ workflow preprocessing_workflow {
             .map { _protocol, id, files -> [id, files] }
             .mix(ch_wl_own_sample)
 
+        // Each vendor matrix with what translates its cell names into STARsolo's barcodes
+        // (VendorPipelines.translatesCells): the sample's whitelist, one file per segment in
+        // segment order, and split-pipe's well CSV ('bc_whitelist_parse_splitwells'). Both are
+        // empty for a pipeline that names its cells by their barcode.
+        def splitwells = params.bc_whitelist_parse_splitwells ? [file(params.bc_whitelist_parse_splitwells, checkIfExists: true)] : []
+        def ch_matrix_by_names = ch_vendor_matrices.branch { row ->
+            translated: VendorPipelines.translatesCells(row[0])
+            as_barcodes: true
+        }
+        def ch_vendor_matrices_out = ch_matrix_by_names.as_barcodes
+            .map { pipeline, meta, matrix -> [pipeline, meta, matrix, [], []] }
+            .mix(
+                ch_matrix_by_names.translated
+                    .map { pipeline, meta, matrix -> [meta.id, pipeline, meta, matrix] }
+                    .combine(bc_whitelist_by_sample_ch, by: 0)
+                    .map { _id, pipeline, meta, matrix, wl -> [pipeline, meta, matrix, wl, pipeline == 'splitpipe' ? splitwells : []] }
+            )
+
     emit:
         merged_samplesheet = ch_merged
         data_output     = data_output_ch
         bc_whitelist_by_sample = bc_whitelist_by_sample_ch
         seqspec_layout  = seqspec_layout_ch
-        vendor_results  = ch_vendor_results
+        vendor_results  = ch_vendor_results        // [pipeline, meta, file] the mapping statistics read
+        vendor_matrices = ch_vendor_matrices_out   // [pipeline, meta, matrix, [whitelist], [wells]] compared with STARsolo's
         versions        = ch_versions
 }
 

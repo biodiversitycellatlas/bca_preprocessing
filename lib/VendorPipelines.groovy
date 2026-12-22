@@ -21,6 +21,12 @@
     In a run of several protocols every vendor pipeline of one of them is checked.
 
     See "External pipelines only" in docs/usage.md.
+
+    Every vendor pipeline reports the same way: its subworkflow emits the files the mapping
+    statistics read and the cells it called. statsPath() places each file where
+    bin/dashboard_mappingstats.py looks for it, and translatesCells() says whether the
+    pipeline names its cells by something other than their barcode, so that
+    bin/vendor_compare.py needs the whitelist to line them up with STARsolo's.
 ----------------------------------------------------------------------------------------
 */
 
@@ -29,23 +35,68 @@ import java.nio.file.Path
 
 class VendorPipelines {
 
-    // The protocols each vendor pipeline runs for, and the settings that belong to it
+    // The protocols each vendor pipeline runs for, the settings that belong to it, and where
+    // its results sit in the outdir: outdir/stats_dir ('{id}' is the sample), with the files
+    // named in stats_subdirs one folder further down. translates_cells: its cells are named
+    // by well (split-pipe) or by index (BD Rhapsody) rather than by barcode.
     static final Map<String, Map> PIPELINES = [
         cellranger: [
             name     : 'Cell Ranger',
             protocols: ['10xv2', '10xv3', '10xv4', 'oak_v1'],
             settings : ['perform_cellranger'],
+            outdir   : 'CellRanger_pipeline',
+            stats_dir: '{id}_count/outs',
         ],
         splitpipe: [
             name     : 'split-pipe',
             protocols: ['parse_biosciences_WT_mini', 'parse_biosciences_WT'],
             settings : ['splitpipe_installation', 'splitpipe_conda_env', 'splitpipe_demultiplex_script', 'splitpipe_kit'],
+            outdir   : 'ParseBio_pipeline',
+            stats_dir: '{id}',
+            stats_subdirs  : ['sample_all_stats.csv': 'all-sample/report'],
+            translates_cells: true,
         ],
         rhapsody: [
             name     : 'the BD Rhapsody pipeline',
             protocols: ['bd_rhapsody_v1', 'bd_rhapsody_enhancedbeads'],
             settings : ['rhapsody_installation'],
+            outdir   : 'BDrhapsody_pipeline',
+            stats_dir: '{id}',
+            translates_cells: true,
         ],
+        // 'dropseq_tools_bead_repair' is on by default, so it is not a sign the pipeline was asked for
+        dropseqtools: [
+            name     : 'Drop-seq tools',
+            protocols: ['dropseq'],
+            settings : ['perform_dropseq_tools', 'dropseq_tools_num_cells', 'dropseq_tools_dge_args'],
+            outdir   : 'DropSeqTools_pipeline',
+            stats_dir: '{id}',
+        ],
+    ]
+
+    // Where a vendor pipeline's file sits under the outdir, as bin/dashboard_mappingstats.py
+    // reads it, e.g. 'CellRanger_pipeline/S1_count/outs/metrics_summary.csv'
+    static String statsPath(String pipeline, Map meta, String fileName) {
+        def pipe = PIPELINES[pipeline]
+        if (pipe == null) {
+            throw new IllegalArgumentException("Unknown vendor pipeline '${pipeline}'")
+        }
+        def dir = pipe.stats_dir.toString().replace('{id}', meta.id.toString())
+        def sub = (pipe.stats_subdirs ?: [:])[fileName]
+        return [pipe.outdir, dir, sub, fileName].findAll { part -> part }.join('/')
+    }
+
+    // Whether bin/vendor_compare.py needs the sample's whitelist to name the pipeline's cells
+    static boolean translatesCells(String pipeline) {
+        return PIPELINES[pipeline]?.translates_cells as boolean
+    }
+
+    // What 'external_pipeline_only' asks a user to set, per vendor pipeline
+    static final Map<String, String> ENABLE_HINTS = [
+        cellranger  : "Set 'perform_cellranger = true' to run Cell Ranger",
+        splitpipe   : "Set 'splitpipe_installation' and 'splitpipe_conda_env' to run split-pipe",
+        rhapsody    : "Set 'rhapsody_installation' to run the BD Rhapsody pipeline",
+        dropseqtools: "Set 'perform_dropseq_tools = true' to run Drop-seq tools",
     ]
 
     // Protocols the pipeline supports that have no vendor pipeline
@@ -129,6 +180,9 @@ class VendorPipelines {
                 errors << "'splitpipe_installation' is set, but 'splitpipe_conda_env' is not: split-pipe runs from that conda environment (see docs/INSTALLATION_EXTERNAL_PIPELINES.md).".toString()
             }
         }
+        if ('dropseqtools' in owned) {
+            enabled.dropseqtools = given(params.perform_dropseq_tools)
+        }
         if ('rhapsody' in owned && given(params.rhapsody_installation)) {
             enabled.rhapsody = true
             if (!pathExists(params.rhapsody_installation)) {
@@ -160,11 +214,7 @@ class VendorPipelines {
 
         if (method == 'external_pipeline_only' && !enabled.any { _key, on -> on }) {
             def stop  = "'run_method' = 'external_pipeline_only' runs only the pre-processing and the vendor pipeline"
-            def fixes = owned.collect { key ->
-                key == 'cellranger' ? "Set 'perform_cellranger = true' to run Cell Ranger"
-                    : key == 'splitpipe' ? "Set 'splitpipe_installation' and 'splitpipe_conda_env' to run split-pipe"
-                    : "Set 'rhapsody_installation' to run the BD Rhapsody pipeline"
-            }
+            def fixes = owned.collect { key -> ENABLE_HINTS[key] }
             errors << (fixes
                 ? "${stop},\nbut no vendor pipeline is enabled for ${protocol_text}. ${fixes.join('; or ')}, or use 'run_method' = 'standard'."
                 : "${stop},\nbut ${protocol_text} ${run_protocols.size() == 1 ? 'has' : 'have'} no vendor pipeline, so only the pre-processing would run. Use 'run_method' = 'standard'."

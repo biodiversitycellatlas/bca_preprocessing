@@ -1,0 +1,10 @@
+channels:
+  - conda-forge
+  - bioconda
+
+dependencies:
+  - bioconda::dropseq_tools=3.0.2
+  - bioconda::htslib=1.21
+  - bioconda::samtools=1.21
+  - bioconda::star=2.7.11b
+  - conda-forge::python=3.14

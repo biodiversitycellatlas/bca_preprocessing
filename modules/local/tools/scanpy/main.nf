@@ -60,4 +60,13 @@ process MTX_TO_H5AD {
         ${cellsweep_arg} \\
         ${published_arg}
     """
+
+    stub:
+    """
+    touch ${meta.id}.h5ad
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }

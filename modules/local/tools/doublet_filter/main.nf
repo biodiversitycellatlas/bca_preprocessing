@@ -44,4 +44,14 @@ process DOUBLET_FILTER {
         --summary_txt ${meta.id}_${meta.datatype}_doublet_filter_summary.txt \\
         --image_prefix ${meta.id}_${meta.datatype}_
     """
+
+    stub:
+    """
+    mkdir -p ${meta.id}_${meta.datatype}_doublet_filtered
+    printf '%%%%MatrixMarket matrix coordinate integer general\\n0 0 0\\n' | gzip > ${meta.id}_${meta.datatype}_doublet_filtered/matrix.mtx.gz
+    printf '' | gzip > ${meta.id}_${meta.datatype}_doublet_filtered/barcodes.tsv.gz
+    printf '' | gzip > ${meta.id}_${meta.datatype}_doublet_filtered/features.tsv.gz
+    echo "stub" > ${meta.id}_${meta.datatype}_doublet_filter_summary.txt
+    touch ${meta.id}_${meta.datatype}_doublet_filtering_summary.png
+    """
 }

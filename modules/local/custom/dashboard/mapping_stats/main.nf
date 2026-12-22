@@ -65,4 +65,15 @@ process MAPPING_STATS {
         r-base: \$(Rscript --version 2>&1 | sed 's/^.*version //; s/ .*\$//')
     END_VERSIONS
     """
+
+    stub:
+    """
+    printf 'sample\\n' > mapping_stats.tsv
+    mkdir -p R_images
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+        r-base: stub
+    END_VERSIONS
+    """
 }

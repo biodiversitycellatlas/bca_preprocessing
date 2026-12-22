@@ -33,4 +33,13 @@ process SAMTOOLS_INDEX {
         samtools: \$(samtools --version | sed '1!d; s/samtools //')
     END_VERSIONS
     """
+
+    stub:
+    """
+    touch ${bam_file}.bai
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        samtools: stub
+    END_VERSIONS
+    """
 }

@@ -46,6 +46,7 @@
                         "sciRNAseq3",
                         "marsseq_v1",
                         "marsseq_v2",
+                        "dropseq",
                         "scalebio_quantum_rna",
                         "scalebio_rna_v1_1",
                         "seqspec"
@@ -394,7 +395,7 @@
             "default": "",
             "properties": {
                 "perform_demultiplexing": {
-                    "description": "Demultiplex the FASTQ files of protocols that need it (MARS-seq, OAK, Parse Biosciences, sci-RNA-seq3, and SPLiT-seq samples with 'rt' wells).",
+                    "description": "Demultiplex the FASTQ files of protocols that need it (MARS-seq, OAK, Parse Biosciences, sci-RNA-seq3, and SPLiT-seq samples with 'rt' wells), and prepare the barcode read of Drop-seq samples (DROPSEQ_BARCODES).",
                     "type": "boolean",
                     "default": true
                 },
@@ -416,6 +417,31 @@
                     "default": 25,
                     "minimum": 1,
                     "description": "MARS-seq: shortest mapping region kept when the read 1 design ends in an open-ended 'M' (e.g. '5I4BM'); shorter pairs are dropped."
+                },
+                "dropseq_repair_synthesis": {
+                    "type": "boolean",
+                    "description": "Drop-seq: repair the barcodes of beads that missed their last barcode synthesis cycle (UMIs ending in a fixed T): their barcodes merge into one and the UMI is shifted back. Unset: the protocol's default in conf/seqtech_parameters.config (true)."
+                },
+                "dropseq_min_barcode_quality": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Drop-seq: a barcode or UMI base below this Phred quality masks the read, which STARsolo then does not count (0 = off). Unset: the protocol's default (10)."
+                },
+                "dropseq_synthesis_min_umis": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Drop-seq: barcodes with fewer distinct UMIs are not judged for synthesis errors. Unset: the protocol's default (20)."
+                },
+                "dropseq_synthesis_num_barcodes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Drop-seq: how many of the commonest barcodes are judged for synthesis errors. Unset: twice the sample's expected_cells."
+                },
+                "dropseq_umi_bias": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1,
+                    "description": "Drop-seq: share of a barcode's distinct UMIs one base needs at a position to call that position fixed. Unset: the protocol's default (0.8)."
                 },
                 "perform_10x_saturate": {
                     "type": "boolean",
@@ -753,6 +779,24 @@
                     "type": "string",
                     "format": "directory-path",
                     "exists": true
+                },
+                "perform_dropseq_tools": {
+                    "description": "Also run Drop-seq tools for protocol 'dropseq', and compare its counts with STARsolo's.",
+                    "type": "boolean"
+                },
+                "dropseq_tools_num_cells": {
+                    "description": "Number of cells Drop-seq tools reports (DigitalExpression NUM_CORE_BARCODES). Unset: the knee of the cumulative reads per barcode curve.",
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "dropseq_tools_dge_args": {
+                    "description": "Extra DigitalExpression arguments, e.g. 'READ_MQ=0' to also count reads with a mapping quality below 10.",
+                    "type": "string"
+                },
+                "dropseq_tools_bead_repair": {
+                    "description": "Repair bead substitution and synthesis errors in Drop-seq tools (Drop-seq_alignment.sh -b).",
+                    "type": "boolean",
+                    "default": true
                 }
             }
         },

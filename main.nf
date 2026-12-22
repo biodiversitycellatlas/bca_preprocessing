@@ -68,8 +68,10 @@ workflow BCA_PREPROCESSING {
         def multiqc_report_ch   = channel.empty()
         def preprocs_output_ch  = channel.empty()
 
-        // Cell Ranger / split-pipe results, empty in post_mapping where they are not rerun
+        // Vendor pipeline results and the cells they called, empty in post_mapping where
+        // they are not rerun
         def vendor_results_ch   = channel.empty()
+        def vendor_matrices_ch  = channel.empty()
 
         // The mapping results the downstream workflows run on, either freshly mapped or
         // read back from a previous run; both branches emit the same channel names
@@ -96,6 +98,7 @@ workflow BCA_PREPROCESSING {
             preprocessing_workflow(samplesheet, protocols)
             preprocs_output_ch = preprocessing_workflow.out.data_output
             vendor_results_ch  = preprocessing_workflow.out.vendor_results
+            vendor_matrices_ch = preprocessing_workflow.out.vendor_matrices
             ch_versions = ch_versions.mix(preprocessing_workflow.out.versions)
 
             // Runs mapping for "standard", "geneext_only"
@@ -157,6 +160,7 @@ workflow BCA_PREPROCESSING {
                 mapping_out.kraken_report,
                 mapping_out.starsolo_genefull50_raw,
                 vendor_results_ch,
+                vendor_matrices_ch,
                 mapping_out.barcode_check
             )
 

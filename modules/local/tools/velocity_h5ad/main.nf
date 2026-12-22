@@ -38,4 +38,14 @@ process VELOCITY_H5AD {
         anndata: \$(python3 -c "import anndata; print(anndata.__version__)")
     END_VERSIONS
     """
+
+    stub:
+    """
+    touch ${meta.id}_velocity.h5ad
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+        anndata: stub
+    END_VERSIONS
+    """
 }

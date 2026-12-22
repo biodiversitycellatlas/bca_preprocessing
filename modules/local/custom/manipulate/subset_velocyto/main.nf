@@ -37,4 +37,18 @@ process SUBSET_VELOCYTO_MATRICES {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    """
+    mkdir -p filtered
+    for f in spliced unspliced ambiguous; do
+        printf '%%%%MatrixMarket matrix coordinate integer general\\n0 0 0\\n' | gzip > filtered/\$f.mtx.gz
+    done
+    printf '' | gzip > filtered/barcodes.tsv.gz
+    printf '' | gzip > filtered/features.tsv.gz
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }

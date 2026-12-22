@@ -69,4 +69,20 @@ process SCALEBIO_DEMUX {
         cutadapt: \$(cutadapt --version)
     END_VERSIONS
     """
+
+    stub:
+    def sample_files = library.samples.collect { s ->
+        "printf '' | gzip > out/${s.id}.${chunk}_cDNA.fastq.gz\n    printf '' | gzip > out/${s.id}.${chunk}_BC_UMI.fastq.gz"
+    }.join('\n    ')
+    """
+    mkdir -p out
+    ${sample_files}
+    echo '{}' > out/${chunk}.metrics.json
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+        samtools: stub
+        cutadapt: stub
+    END_VERSIONS
+    """
 }

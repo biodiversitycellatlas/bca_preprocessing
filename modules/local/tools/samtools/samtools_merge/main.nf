@@ -42,4 +42,13 @@ process SAMTOOLS_MERGE {
         samtools: \$(samtools --version | sed '1!d; s/samtools //')
     END_VERSIONS
     """
+
+    stub:
+    """
+    touch merged_genome.bam merged_genome.bam.bai
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        samtools: stub
+    END_VERSIONS
+    """
 }

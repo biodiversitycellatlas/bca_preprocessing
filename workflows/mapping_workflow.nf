@@ -122,6 +122,15 @@ workflow QC_mapping_workflow {
             error(star_index_settings.error)
         }
 
+        // GeneExt needs transcripts, built from the transcript_id of a GTF without them: one
+        // without any transcript_id is refused now, rather than after the mapping
+        if (runs.geneext_input) {
+            def gtf_problem = GtfCheck.geneextProblem(file(params.ref_gtf, checkIfExists: true))
+            if (gtf_problem) {
+                error(gtf_problem)
+            }
+        }
+
         // ref_gtf_addfeature only feeds the read-level rRNA metrics, so both mappers count
         // genes of the base annotation. ref_fasta_addfeature is appended to the genome once
         // its copies of reference sequence are dropped: they would turn every read there
