@@ -198,8 +198,8 @@ def outcome_cases():
     report("outcome_complaint",
            r.returncode == 1 and lines[0].startswith("[ERROR] GeneExt stopped without writing")
            and f"    {SMED_COMPLAINT}" in lines
-           and any(l.strip().startswith('Genome annotation warning: Could not find "transcript" features in ref_input')
-                   for l in lines)
+           and any(line.strip().startswith('Genome annotation warning: Could not find "transcript" features in ref_input')
+                   for line in lines)
            and "SIGKILL" not in r.stderr,
            f"exit {r.returncode}: {r.stderr.strip()}")
 

@@ -185,6 +185,7 @@
   > van Riet, J., Keegan, L. (2023). snakemake-scirocket: a Snakemake workflow which performs processing of sci-RNA-Seq3 data, including sample demultiplexing and downstream alignment and UMI-counting using STARSolo.
 
 - [split-pipe (Parse Biosciences Pipeline)](https://app.trailmaker.parsebiosciences.com)
+
   > Parse Biosciences Pipeline, Parse Biosciences, Seattle, USA; available at https://app.trailmaker.parsebiosciences.com
 
 - [Drop-seq](https://doi.org/10.1016/j.cell.2015.05.002) (read layout and the bead synthesis error rule that `bin/dropseq_barcodes.py` reimplements)
@@ -218,7 +219,6 @@
 - [pavianCore](https://github.com/Enthusiasm23/pavianCore)
 
   > Florian P Breitwieser, Steven L Salzberg, Pavian: interactive analysis of metagenomics data for microbiome studies and pathogen identification, Bioinformatics, Volume 36, Issue 4, February 2020, Pages 1303–1304, https://doi.org/10.1093/bioinformatics/btz715
-
 
 ## Software packaging/containerisation tools
 
