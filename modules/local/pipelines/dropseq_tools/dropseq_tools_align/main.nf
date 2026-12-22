@@ -69,4 +69,19 @@ process DROPSEQ_TOOLS_ALIGN {
         star: \$(STAR --version)
     END_VERSIONS
     """
+
+    stub:
+    """
+    touch final.bam final.bam.bai
+    printf '                                 Started job on |\\tSep 30 10:00:00\\n' > star.Log.final.out
+    printf '                                Finished on |\\tSep 30 10:05:00\\n' >> star.Log.final.out
+    printf '                          Number of input reads |\\t1000\\n' >> star.Log.final.out
+    printf '                        Uniquely mapped reads %% |\\t90.00%%\\n' >> star.Log.final.out
+    printf 'stub\\n' > unaligned_tagged_Cellular.bam_summary.txt
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        dropseq_tools: stub
+        star: stub
+    END_VERSIONS
+    """
 }

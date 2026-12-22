@@ -38,4 +38,14 @@ process KRAKEN_CREATE_DB {
         wget: \$(wget --version | head -n1 | sed 's/^GNU Wget //; s/ .*\$//')
     END_VERSIONS
     """
+
+    stub:
+    """
+    mkdir -p k2_pluspf_16gb
+    touch k2_pluspf_16gb/hash.k2d k2_pluspf_16gb/opts.k2d k2_pluspf_16gb/taxo.k2d
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        wget: stub
+    END_VERSIONS
+    """
 }

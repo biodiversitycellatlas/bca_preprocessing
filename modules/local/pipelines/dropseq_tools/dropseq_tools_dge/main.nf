@@ -71,4 +71,18 @@ process DROPSEQ_TOOLS_DGE {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    """
+    printf 'GENE\\n' | gzip > ${meta.id}.dge.txt.gz
+    printf '## METRICS\\n' > ${meta.id}.dge.summary.txt
+    echo '{}' > ${meta.id}_knee.json
+    : > ${meta.id}_knee.log
+    printf '' | gzip > ${meta.id}_cell_readcounts.txt.gz
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        dropseq_tools: stub
+        python: stub
+    END_VERSIONS
+    """
 }

@@ -39,4 +39,15 @@ process BDRHAP_PIPELINE {
         cwltool: \$(cwltool --version 2>&1 | sed 's/^.*cwltool //')
     END_VERSIONS
     """
+
+    stub:
+    """
+    mkdir -p ${meta.id}
+    printf 'Category,Metric,Value\\n' > ${meta.id}/${meta.id}_Metrics_Summary.csv
+    touch ${meta.id}/${meta.id}_RSEC_MolsPerCell_MEX.zip
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        cwltool: stub
+    END_VERSIONS
+    """
 }

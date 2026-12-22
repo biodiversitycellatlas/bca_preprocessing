@@ -79,4 +79,19 @@ process SECONDDERIV_CELLCALLING {
         pandas: \$(python3 -c "import pandas; print(pandas.__version__)")
     END_VERSIONS
     """
+
+    stub:
+    def umi_curve_stub = mapper == 'alevin-fry' ? "${meta.id}_alevin_UMIperCellSorted.txt" : "${meta.id}_Unique_UMIperCellSorted.txt"
+    """
+    printf '1000\\n500\\n100\\n10\\n' > ${umi_curve_stub}
+    echo '{"sample": "${meta.id}", "cutoff": 100}' > ${meta.id}_knee_data.json
+    echo 100 > ${meta.id}_cutoff.txt
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+        numpy: stub
+        scipy: stub
+        pandas: stub
+    END_VERSIONS
+    """
 }

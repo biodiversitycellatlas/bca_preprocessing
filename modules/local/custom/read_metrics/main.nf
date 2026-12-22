@@ -77,4 +77,16 @@ process CALC_READ_METRICS {
         pysam: \$(python3 -c 'import pysam; print(pysam.__version__)')
     END_VERSIONS
     """
+
+    stub:
+    """
+    printf 'metric\\tvalue\\n' > ${meta.id}_mt_rrna_metrics.txt
+    printf 'metric\\tvalue\\n' > ${meta.id}_antisense_metrics.txt
+    printf 'barcode\\treads\\n' | gzip > ${meta.id}_barcode_reads.tsv.gz
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+        pysam: stub
+    END_VERSIONS
+    """
 }

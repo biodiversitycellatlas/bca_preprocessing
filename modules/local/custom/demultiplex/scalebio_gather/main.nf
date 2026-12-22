@@ -45,4 +45,15 @@ process SCALEBIO_GATHER {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    """
+    printf '' | gzip > ${meta.id}_scalebio_cDNA.fastq.gz
+    printf '' | gzip > ${meta.id}_scalebio_BC_UMI.fastq.gz
+    echo '{}' > ${meta.id}.scalebio_demux.json
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }

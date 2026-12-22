@@ -30,4 +30,14 @@ process RM_VARBASES {
         cutadapt: \$(cutadapt --version)
     END_VERSIONS
     """
+
+    stub:
+    """
+    printf '' | gzip > noVB_${meta.id}_R1_001.fastq.gz
+    printf '' | gzip > noVB_${meta.id}_R2_001.fastq.gz
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        cutadapt: stub
+    END_VERSIONS
+    """
 }

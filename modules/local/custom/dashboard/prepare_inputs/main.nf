@@ -38,4 +38,21 @@ process PREPARE_DASHBOARD_INPUTS {
         bash: \$(bash --version | head -n1 | sed 's/^GNU bash, version //; s/ .*\$//')
     END_VERSIONS
     """
+
+    stub:
+    """
+    for f in $files; do
+        if [[ "\$f" == *"Summary.csv"* ]]; then ln -s "\$f" "${meta.id}_Summary.csv"; fi
+        if [[ "\$f" == *"CellReads.stats"* ]]; then ln -s "\$f" "${meta.id}_CellReads.stats"; fi
+        if [[ "\$f" == *"UMIperCellSorted.txt"* ]]; then ln -s "\$f" "${meta.id}_UMIperCellSorted.txt"; fi
+        if [[ "\$f" == *"meta_info.json"* ]]; then ln -s "\$f" "${meta.id}_meta_info.json"; fi
+        if [[ "\$f" == *"quant.json"* ]]; then ln -s "\$f" "${meta.id}_quant.json"; fi
+        if [[ "\$f" == *"cell_meta.tsv"* ]]; then ln -s "\$f" "${meta.id}_cell_meta.tsv"; fi
+        if [[ "\$f" == *"quants_mat_cols.txt"* ]]; then ln -s "\$f" "${meta.id}_quants_mat_cols.txt"; fi
+    done
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        bash: stub
+    END_VERSIONS
+    """
 }

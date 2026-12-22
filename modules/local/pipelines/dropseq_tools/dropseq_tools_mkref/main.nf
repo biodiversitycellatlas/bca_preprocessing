@@ -74,4 +74,20 @@ process DROPSEQ_TOOLS_MKREF {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    """
+    mkdir -p dropseq_tools_ref
+    cp -L ${ref_fasta} dropseq_tools_ref/ref.fasta
+    cp -L ${ref_gtf} dropseq_tools_ref/ref.gtf
+    touch dropseq_tools_ref/ref.fasta.fai dropseq_tools_ref/ref.dict dropseq_tools_ref/ref.refFlat dropseq_tools_ref/ref.reduced.gtf
+    touch dropseq_tools_ref/ref.genes.intervals dropseq_tools_ref/ref.rRNA.intervals dropseq_tools_ref/ref.gene_names.tsv
+    : > dropseq_tools_ref/ref.gtf_preparation.log
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        dropseq_tools: stub
+        samtools: stub
+        python: stub
+    END_VERSIONS
+    """
 }

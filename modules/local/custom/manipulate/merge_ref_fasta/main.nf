@@ -29,4 +29,18 @@ process MERGE_REF_FASTA {
         bash: \$(bash --version | head -n1 | sed 's/^GNU bash, version //; s/ .*\$//')
     END_VERSIONS
     """
+
+    stub:
+    def do_merge = add_fasta ? true : false
+    """
+    if [ "$do_merge" = "true" ] && [ -s "${add_fasta}" ]; then
+        cat ${base_fasta} ${add_fasta} > ref.fasta
+    else
+        cp ${base_fasta} ref.fasta
+    fi
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        bash: stub
+    END_VERSIONS
+    """
 }

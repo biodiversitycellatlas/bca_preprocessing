@@ -32,4 +32,14 @@ process PARSEBIO_PIPELINE_MKREF {
         split-pipe: \$(split-pipe --version 2>&1 | sed -n '1p')
     END_VERSIONS
     """
+
+    stub:
+    """
+    mkdir -p ref_splitpipe
+    echo stub > ref_splitpipe/genome_params.json
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        split-pipe: stub
+    END_VERSIONS
+    """
 }

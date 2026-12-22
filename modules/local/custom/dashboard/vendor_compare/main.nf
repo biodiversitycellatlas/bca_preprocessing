@@ -47,4 +47,14 @@ process VENDOR_COMPARE {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    """
+    echo '{}' > ${meta.id}_${pipeline}_vs_starsolo.json
+    printf 'cell\\n' > ${meta.id}_${pipeline}_vs_starsolo.tsv
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }

@@ -86,4 +86,14 @@ process CELLSWEEP {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    """
+    touch ${meta.id}_cs_full.h5ad ${meta.id}_ambient_hat_histogram.png ${meta.id}_contamination_by_cluster.png
+    touch ${meta.id}_top_ambient_genes.csv ${meta.id}_umap_comparison.png
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }

@@ -35,4 +35,10 @@ process COMBINE_DOUBLET_RESULTS {
         ${scdblfinder_arg} \\
         -m "${params.doublet_consensus_method}"
     """
+
+    stub:
+    """
+    printf 'Barcode\\tDoublet_Singlet_Combined\\n' > ${meta.id}_combined_doublets_w_combined_assignments.tsv
+    printf 'Droplet_type\\tCount\\n' > ${meta.id}_combined_doublets_summary.tsv
+    """
 }

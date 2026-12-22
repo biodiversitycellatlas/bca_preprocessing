@@ -56,4 +56,16 @@ process DROPSEQ_BARCODES {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    """
+    printf '' | gzip > ${meta.id}_dropseq_BC_UMI.fastq.gz
+    printf 'sample\\t${meta.id}\\n' > ${meta.id}_dropseq_barcodes.log
+    printf 'barcode\\tsynthesis\\n' > ${meta.id}_dropseq_synthesis.tsv
+    echo ACGTACGTACGT > ${meta.id}_dropseq_barcodes.txt
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }

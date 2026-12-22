@@ -30,4 +30,18 @@ process FASTQC {
         fastqc: \$(fastqc --version | sed 's/FastQC v//')
     END_VERSIONS
     """
+
+    stub:
+    """
+    for fq in ${fastq_cDNA} ${fastq_BC_UMI}; do
+        base=\${fq%.gz}
+        base=\${base%.fastq}
+        base=\${base%.fq}
+        touch \${base}_fastqc.zip \${base}_fastqc.html
+    done
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        fastqc: stub
+    END_VERSIONS
+    """
 }

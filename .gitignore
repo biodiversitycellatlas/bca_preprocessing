@@ -22,6 +22,8 @@ execution_reports/
 tests/.logs/
 tests/.cache/
 tests/.envs/
+tests/param_tree/
+
 output/
 
 # Python bytecode from bin/ and tests/lib/

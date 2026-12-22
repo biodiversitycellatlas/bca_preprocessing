@@ -57,4 +57,14 @@ process BARCODE_CHECK {
         gawk: \$(awk --version 2>/dev/null | head -n1 | sed 's/^GNU Awk //; s/,.*\$//')
     END_VERSIONS
     """
+
+    stub:
+    """
+    printf 'sample\\tverdict\\treads\\tpct_match\\tpct_revcomp\\tpct_per_segment\\tread_length\\tlayout_length\\tthreshold\\tnote\\n' > ${meta.id}.barcode_check.tsv
+    printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "${meta.id}" pass 1000 100.0 0.0 100.0 28 28 ${min_barcode_match} "stub" >> ${meta.id}.barcode_check.tsv
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        gawk: stub
+    END_VERSIONS
+    """
 }

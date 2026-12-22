@@ -101,4 +101,13 @@ process GENERATE_DASHBOARD {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    """
+    echo '<html><body>stub dashboard</body></html>' > dashboard.html
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }

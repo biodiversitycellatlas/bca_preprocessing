@@ -41,4 +41,25 @@ process SEQSPEC_LAYOUT {
         seqspec: \$(seqspec --version 2>&1 | sed 's/^seqspec //')
     END_VERSIONS
     """
+
+    stub:
+    def make_onlist = fetch_onlists ? "echo ACGTACGTACGTACGT > onlist_1.txt" : ''
+    """
+    cat <<'END_ENV' > seqspec_layout.env
+    SEQSPEC_STAR_TYPE=CB_UMI_Simple
+    SEQSPEC_STAR_CBMATCH=1MM_multi
+    SEQSPEC_ALEVIN_BC=1,0,16
+    SEQSPEC_ALEVIN_UMI=1,16,28
+    SEQSPEC_ALEVIN_READ=2,0,0
+    SEQSPEC_BARCODE_READ=R1
+    SEQSPEC_CDNA_READ=R2
+    SEQSPEC_N_BARCODES=1
+    END_ENV
+    printf '1\\tbarcode\\tremote\\thttps://stub.invalid/onlist.txt\\n' > onlists.tsv
+    ${make_onlist}
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        seqspec: stub
+    END_VERSIONS
+    """
 }

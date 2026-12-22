@@ -32,4 +32,15 @@ process BDRHAP_PIPELINE_MKREF {
         tar: \$(tar --version | head -n1 | sed 's/^.* //')
     END_VERSIONS
     """
+
+    stub:
+    """
+    mkdir -p BD_Rhapsody_Reference_Files
+    cp -L ${ref_gtf} BD_Rhapsody_Reference_Files/
+    tar -chzf BD_Rhapsody_Reference_Files.tar.gz --exclude='versions.yml' BD_Rhapsody_Reference_Files
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        tar: stub
+    END_VERSIONS
+    """
 }

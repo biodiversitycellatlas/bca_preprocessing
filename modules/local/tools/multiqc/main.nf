@@ -38,4 +38,15 @@ process MULTIQC {
         multiqc: \$(multiqc --version | sed 's/multiqc, version //')
     END_VERSIONS
     """
+
+    stub:
+    """
+    echo '<html><body>stub multiqc</body></html>' > multiqc_report.html
+    mkdir -p multiqc_data
+    touch multiqc_data/multiqc_data.json
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        multiqc: stub
+    END_VERSIONS
+    """
 }

@@ -51,4 +51,15 @@ process SALMON_SPLICI {
         r-base: \$(Rscript --version 2>&1 | sed 's/^.*version //; s/ .*\$//')
     END_VERSIONS
     """
+
+    stub:
+    """
+    mkdir -p splici_index${index_suffix}
+    printf '>stub\\nACGT\\n' > splici_index${index_suffix}/transcriptome_splici_fl4.fa
+    printf 'stub\\tstub\\tS\\n' > splici_index${index_suffix}/transcriptome_splici_fl4_t2g_3col.tsv
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        r-base: stub
+    END_VERSIONS
+    """
 }

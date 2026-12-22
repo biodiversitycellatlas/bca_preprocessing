@@ -102,4 +102,13 @@ process SATURATION_TABLE {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    """
+    printf 'fraction\\tn_reads\\tn_umis\\n' > saturation_output.tsv
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }

@@ -291,4 +291,72 @@ process STARSOLO_ALIGN {
         star: \$(STAR --version)
     END_VERSIONS
     """
+
+    stub:
+    def seqtech_stub = params.seqtech_parameters[meta.protocol]
+    def solo_features = bam_only ? ['Gene'] : setting(seqtech_stub, 'star_soloFeatures').tokenize(' ').findAll { it }
+    def has_whitelist = (bc_whitelist instanceof List ? bc_whitelist : [bc_whitelist]).findAll { wl -> wl }
+    if (params.perform_velocity && !bam_only) {
+        if (!has_whitelist) {
+            solo_features = solo_features.findAll { feature -> feature != 'Velocyto' }
+        } else {
+            if (!solo_features.contains('Gene')) { solo_features = ['Gene'] + solo_features }
+            if (!solo_features.contains('Velocyto')) { solo_features << 'Velocyto' }
+        }
+    }
+    def multi_type = setting(seqtech_stub, 'star_soloMultiMappers', 'Unique').tokenize(' ').find { type -> type != 'Unique' }
+    def cell_filter = bam_only ? 'None' : setting(seqtech_stub, 'star_solocellfilter')
+    def feature_dirs = solo_features.collect { feature ->
+        def raw = "${meta.id}_Solo.out/${feature}/raw"
+        def lines = []
+        if (feature == 'Velocyto') {
+            lines << "mkdir -p ${raw}"
+            lines << "for f in spliced unspliced ambiguous; do printf '%%%%MatrixMarket matrix coordinate integer general\\n0 0 0\\n' | gzip > ${raw}/\$f.mtx.gz; done"
+        } else if (!(bam_only && feature == 'Gene')) {
+            lines << "mkdir -p ${raw}"
+            lines << "printf '%%%%MatrixMarket matrix coordinate integer general\\n0 0 0\\n' | gzip > ${raw}/matrix.mtx.gz"
+            if (multi_type) {
+                lines << "printf '%%%%MatrixMarket matrix coordinate real general\\n0 0 0\\n' | gzip > ${raw}/UniqueAndMult-${multi_type}.mtx.gz"
+            }
+        } else {
+            lines << "mkdir -p ${meta.id}_Solo.out/${feature}"
+        }
+        if (feature != 'Velocyto' && !(bam_only && feature == 'Gene')) {
+            lines << "printf '' | gzip > ${raw}/barcodes.tsv.gz"
+            lines << "printf '' | gzip > ${raw}/features.tsv.gz"
+        } else if (feature == 'Velocyto') {
+            lines << "printf '' | gzip > ${raw}/barcodes.tsv.gz"
+            lines << "printf '' | gzip > ${raw}/features.tsv.gz"
+        }
+        if (cell_filter != 'None' && feature != 'Velocyto') {
+            lines << "mkdir -p ${meta.id}_Solo.out/${feature}/filtered"
+            lines << "printf '%%%%MatrixMarket matrix coordinate integer general\\n0 0 0\\n' | gzip > ${meta.id}_Solo.out/${feature}/filtered/matrix.mtx.gz"
+            lines << "printf '' | gzip > ${meta.id}_Solo.out/${feature}/filtered/barcodes.tsv.gz"
+            lines << "printf '' | gzip > ${meta.id}_Solo.out/${feature}/filtered/features.tsv.gz"
+        }
+        if (feature != 'Velocyto') {
+            lines << "printf 'Number of Reads,1000\\n' > ${meta.id}_Solo.out/${feature}/Summary.csv"
+            if (!bam_only) {
+                lines << "printf 'CB\\tcbMatch\\tcbPerfect\\tcbMMunique\\tcbMMmultiple\\texonic\\tintronic\\tmito\\tgenomeU\\tgenomeM\\tfeatureU\\tfeatureM\\tnGenesUnique\\tnUMIunique\\tnUMImulti\\n' > ${meta.id}_Solo.out/${feature}/CellReads.stats"
+                lines << "printf '1000\\n500\\n100\\n10\\n' > ${meta.id}_Solo.out/${feature}/UMIperCellSorted.txt"
+            }
+        }
+        lines.join('\n    ')
+    }.join('\n    ')
+    def bam_line = (params.star_generateBAM || bam_only) ? "touch ${meta.id}_Aligned.sortedByCoord.out.bam" : ''
+    """
+    printf '                                 Started job on |\\tSep 30 10:00:00\\n' > ${meta.id}_Log.final.out
+    printf '                                Finished on |\\tSep 30 10:05:00\\n' >> ${meta.id}_Log.final.out
+    printf '                          Number of input reads |\\t1000\\n' >> ${meta.id}_Log.final.out
+    printf '                        Uniquely mapped reads %% |\\t90.00%%\\n' >> ${meta.id}_Log.final.out
+    echo stub > ${meta.id}_Log.out
+    echo stub > ${meta.id}_Log.progress.out
+    mkdir -p ${meta.id}_Solo.out
+    ${feature_dirs}
+    ${bam_line}
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        star: stub
+    END_VERSIONS
+    """
 }

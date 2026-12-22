@@ -32,4 +32,18 @@ process MERGE_REF_GTF {
         bash: \$(bash --version | head -n1 | sed 's/^GNU bash, version //; s/ .*\$//')
     END_VERSIONS
     """
+
+    stub:
+    def do_merge = add_gtf ? true : false
+    """
+    if [ "$do_merge" = "true" ]; then
+        cat ${base_gtf} ${add_gtf} > ref.gtf
+    else
+        cp ${base_gtf} ref.gtf
+    fi
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        bash: stub
+    END_VERSIONS
+    """
 }

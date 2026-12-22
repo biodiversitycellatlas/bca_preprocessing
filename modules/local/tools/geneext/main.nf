@@ -69,4 +69,15 @@ process GENE_EXT {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    """
+    cp ${ref_gtf} geneext.gtf
+    echo '<html><body>stub GeneExt report</body></html>' > geneext.gtf.Report.html
+    echo 'stub' > geneext.gtf.GeneExt.log
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }

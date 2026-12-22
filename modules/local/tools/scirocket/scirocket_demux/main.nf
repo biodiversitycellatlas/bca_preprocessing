@@ -55,4 +55,20 @@ process SCIROCKET_DEMUX {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    """
+    mkdir -p demux_reads
+    printf '' | gzip > demux_reads/${meta.id}_R1.fastq.gz
+    printf '' | gzip > demux_reads/${meta.id}_R2.fastq.gz
+    printf '' | gzip > demux_reads/${meta.id}_R1_discarded.fastq.gz
+    printf '' | gzip > demux_reads/${meta.id}_R2_discarded.fastq.gz
+    for wl in p5 p7 ligation rt; do
+        echo ACGTACGT > demux_reads/${meta.id}_whitelist_\${wl}.txt
+    done
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }

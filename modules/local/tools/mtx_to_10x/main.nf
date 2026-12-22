@@ -32,4 +32,12 @@ process MTX_TO_10X {
         --features ${features} \\
         --outdir ${meta.id}_10x
     """
+
+    stub:
+    """
+    mkdir -p ${meta.id}_10x
+    printf '%%%%MatrixMarket matrix coordinate integer general\\n0 0 0\\n' | gzip > ${meta.id}_10x/matrix.mtx.gz
+    printf '' | gzip > ${meta.id}_10x/barcodes.tsv.gz
+    printf '' | gzip > ${meta.id}_10x/features.tsv.gz
+    """
 }

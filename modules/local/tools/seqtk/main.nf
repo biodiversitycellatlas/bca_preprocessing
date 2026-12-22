@@ -50,4 +50,19 @@ process SUBSAMPLE_FASTQS {
         seqtk: \$(echo \$(seqtk 2>&1 | grep Version | sed 's/Version: //'))
     END_VERSIONS
     """
+
+    stub:
+    """
+    printf '' | gzip > ${meta.id}_subsampled_cDNA.fastq.gz
+    printf '' | gzip > ${meta.id}_subsampled_BC_UMI.fastq.gz
+    mkdir -p ${meta.id}_subsampled_indices
+    for idx in ${fastq_indices}; do
+        base=\$(basename \$idx .fastq.gz)
+        printf '' | gzip > ${meta.id}_subsampled_indices/${meta.id}_subsampled_\${base}.fastq.gz
+    done
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        seqtk: stub
+    END_VERSIONS
+    """
 }

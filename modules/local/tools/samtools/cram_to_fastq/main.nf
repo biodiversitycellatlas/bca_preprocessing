@@ -85,4 +85,15 @@ process CRAM_TO_FASTQ {
         samtools: \$(samtools --version | head -1 | sed 's/samtools //')
     END_VERSIONS
     """
+
+    stub:
+    def stem = cram.name.replaceFirst(/\.(cram|bam|sam)$/, '')
+    """
+    printf '' | gzip > ${stem}_R1_001.fastq.gz
+    printf '' | gzip > ${stem}_R2_001.fastq.gz
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        samtools: stub
+    END_VERSIONS
+    """
 }

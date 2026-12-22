@@ -33,4 +33,13 @@ process BDRHAP_PIPELINE_YAML {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    """
+    printf 'Reads:\\n  - class: File\\n    location: ${fastq_cDNA}\\nReference_Archive:\\n  class: File\\n    location: ${bd_ref_path}\\n' > rhapsody_input_${meta.id}.yml
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }

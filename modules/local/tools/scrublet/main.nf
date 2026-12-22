@@ -59,4 +59,15 @@ process SCRUBLET {
         scrublet: \$(python3 -c "import importlib.metadata as m; print(m.version('scrublet'))")
     END_VERSIONS
     """
+
+    stub:
+    """
+    printf 'barcode\\tscrublet_DoubletScores\\tscrublet_DropletType\\n' > ${meta.id}_scrublet_results.tsv
+    touch ${meta.id}_doublet_score_histogram.png
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+        scrublet: stub
+    END_VERSIONS
+    """
 }

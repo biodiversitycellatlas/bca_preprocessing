@@ -31,4 +31,16 @@ process SCALEBIO_PREPARE_BARCODES {
         python: \$(python3 --version | sed 's/Python //g')
     END_VERSIONS
     """
+
+    stub:
+    def segments = layout == 'quantum' ? ['bead1', 'bead2', 'bead3', 'rt', 'pcr'] : ['lig', 'rt', 'pcr']
+    def whitelist_files = segments.withIndex().collect { name, n -> "echo ACGTACGT > whitelist_${n + 1}_${name}.txt" }.join('\n    ')
+    """
+    echo '{"layout": "${layout}", "segments": []}' > barcodes.json
+    ${whitelist_files}
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        python: stub
+    END_VERSIONS
+    """
 }
